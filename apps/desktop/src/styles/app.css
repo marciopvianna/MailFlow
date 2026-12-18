@@ -354,7 +354,8 @@ svg { flex: none; }
   border: 1px solid var(--mf-control-line); border-radius: var(--mf-radius-s); padding: 6px 10px; min-height: 36px; width: 100%;
 }
 .acc-form textarea { resize: vertical; }
-.acc-form label[for="af-sig"] { align-self: start; padding-top: 6px; }
+.acc-form textarea.code { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+.acc-form .sig-prev .isolated { height: 280px; min-height: 0; }
 .acc-form .seg2 { justify-self: start; }
 .acc-form p { margin: 0; }
 /* Tudo em dia: sem limão (limão só para o que pede atenção). */

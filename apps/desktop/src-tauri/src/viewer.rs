@@ -50,6 +50,18 @@ pub fn handle(st: &AppState, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     if let Some(id) = path.strip_prefix("/message/") {
         return message(st, id);
     }
+    if path.starts_with("/signature-preview/") {
+        let doc = st
+            .signature_preview
+            .lock()
+            .map(|d| d.clone())
+            .unwrap_or_default();
+        return if doc.is_empty() {
+            not_found()
+        } else {
+            html_response(doc.into_bytes(), true)
+        };
+    }
     selftest(st.selftest.as_deref(), path)
 }
 

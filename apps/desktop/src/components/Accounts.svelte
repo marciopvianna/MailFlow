@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+  import IsolatedView from './IsolatedView.svelte';
   import {
     MAIL_CHANGE_EVENTS,
     MAIL_EVENTS,
@@ -16,6 +17,7 @@
     mailOutgoingDecide,
     mailSend,
     mailSync,
+    signaturePreview,
     type AccountSettings,
     type ConnectionCheck,
     type MailAccountView,
@@ -37,6 +39,39 @@
   let password = $state('');
   let formBusy = $state(false);
   let formMsg = $state<{ ok: boolean; text: string } | null>(null);
+  // Assinatura: texto simples ou HTML (colado de um gerador de assinaturas).
+  let sigMode = $state<'text' | 'html'>('text');
+  let sigPreview = $state<{ src: string; remote_blocked: number } | null>(null);
+  let sigError = $state<string | null>(null);
+  let sigTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function resetSignature() {
+    sigMode = form.signature_html.trim() ? 'html' : 'text';
+    sigPreview = null;
+    sigError = null;
+    if (sigMode === 'html') void previewSignature();
+  }
+
+  async function previewSignature() {
+    clearTimeout(sigTimer);
+    const html = form.signature_html.trim();
+    if (!html) {
+      sigPreview = null;
+      return;
+    }
+    try {
+      sigPreview = await signaturePreview(html);
+      sigError = null;
+    } catch (e) {
+      sigError = errorMessage(e);
+    }
+  }
+
+  /** Pré-visualização pouco depois de parar de digitar/colar. */
+  function schedulePreview() {
+    clearTimeout(sigTimer);
+    sigTimer = setTimeout(() => void previewSignature(), 400);
+  }
 
   // Envio de teste.
   let sendFor = $state<string | null>(null);
@@ -58,6 +93,7 @@
       smtp: server('', 465, 'tls'),
       sent_copy: 'append',
       signature: '',
+      signature_html: '',
     };
   }
 
@@ -110,6 +146,7 @@
     form = blank();
     password = '';
     formMsg = null;
+    resetSignature();
   }
 
   function openEdit(a: MailAccountView) {
@@ -117,6 +154,7 @@
     form = structuredClone($state.snapshot(a.settings));
     password = '';
     formMsg = null;
+    resetSignature();
   }
 
   function closeForm() {
@@ -154,6 +192,9 @@
     formMsg = null;
     try {
       const settings = $state.snapshot(form);
+      // Só a forma escolhida vale: HTML gera a versão texto sozinho.
+      if (sigMode === 'html') settings.signature = '';
+      else settings.signature_html = '';
       if (editing === 'new') await mailAccountAdd(settings, password);
       else if (editing) await mailAccountUpdate(editing, settings, password || null);
       closeForm();
@@ -294,7 +335,10 @@
       void listen(ev, () => void load()).then((u) => unlisten.push(u));
     }
   });
-  onDestroy(() => unlisten.forEach((u) => u()));
+  onDestroy(() => {
+    unlisten.forEach((u) => u());
+    clearTimeout(sigTimer);
+  });
 </script>
 
 {#if loadError}
@@ -391,19 +435,54 @@
     <input id="af-name" bind:value={form.display_name} maxlength="80" autocomplete="off" />
     <label for="af-email">Endereço</label>
     <input id="af-email" bind:value={form.email} required autocomplete="off" spellcheck="false" onblur={syncUsernames} />
-    <label for="af-sig">Assinatura</label>
-    <textarea
-      id="af-sig"
-      rows="4"
-      maxlength="2000"
-      bind:value={form.signature}
-      placeholder={'Ex.:\nFulano de Tal\nCargo · Empresa\n(11) 0000-0000'}
-      aria-describedby="af-sig-help"
-    ></textarea>
+    <span id="af-sig-mode">Assinatura</span>
+    <span class="seg2" role="group" aria-labelledby="af-sig-mode">
+      <button type="button" aria-pressed={sigMode === 'text'} onclick={() => (sigMode = 'text')}>Texto simples</button>
+      <button type="button" aria-pressed={sigMode === 'html'} onclick={() => { sigMode = 'html'; void previewSignature(); }}>HTML</button>
+    </span>
+    {#if sigMode === 'text'}
+      <span></span>
+      <textarea
+        id="af-sig"
+        rows="4"
+        maxlength="2000"
+        bind:value={form.signature}
+        placeholder={'Ex.:\nFulano de Tal\nCargo · Empresa\n(11) 0000-0000'}
+        aria-label="Assinatura em texto simples"
+        aria-describedby="af-sig-help"
+      ></textarea>
+    {:else}
+      <span></span>
+      <textarea
+        id="af-sig"
+        class="code"
+        rows="6"
+        bind:value={form.signature_html}
+        oninput={schedulePreview}
+        placeholder="Cole aqui o HTML da sua assinatura (por exemplo, gerado no HubSpot ou copiado do Outlook)."
+        aria-label="Assinatura em HTML"
+        aria-describedby="af-sig-help"
+        spellcheck="false"
+      ></textarea>
+      {#if sigError}<span></span><p class="bad" role="alert">{sigError}</p>{/if}
+      {#if sigPreview}
+        <span class="muted small">Pré-visualização</span>
+        <div class="sig-prev"><IsolatedView src={sigPreview.src} title="Pré-visualização da assinatura" /></div>
+        {#if sigPreview.remote_blocked > 0}
+          <span></span>
+          <span class="muted small">
+            {sigPreview.remote_blocked === 1 ? '1 imagem' : `${sigPreview.remote_blocked} imagens`} da assinatura
+            {sigPreview.remote_blocked === 1 ? 'fica' : 'ficam'} em endereços da internet: o destinatário as vê
+            normalmente, mas aqui não aparecem, porque o MailFlow não acessa a rede para exibir conteúdo.
+          </span>
+        {/if}
+      {/if}
+    {/if}
     <span></span>
     <span id="af-sig-help" class="muted small">
-      Vai no fim de todo e-mail enviado por esta conta, depois da linha “-- ” que os leitores de e-mail reconhecem.
-      Nas conversas do MailFlow ela fica oculta.
+      Vai no fim de todo e-mail enviado por esta conta. {sigMode === 'html'
+        ? 'O e-mail sai em HTML (com a assinatura formatada) e em texto simples, para quem não exibe HTML. Scripts e formulários são retirados.'
+        : 'Ela vem depois da linha “-- ”, que os leitores de e-mail reconhecem.'} Nas conversas do MailFlow ela fica oculta.
     </span>
 
     <span id="af-proto">Recebimento</span>

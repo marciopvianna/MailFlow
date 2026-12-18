@@ -68,6 +68,8 @@ pub struct AppState {
     pub started: Instant,
     /// Autoteste de isolamento (só com MAILFLOW_SELFTEST).
     pub selftest: Option<Arc<selftest::SelfTest>>,
+    /// Documento da pré-visualização da assinatura (só memória; servido pelo mfview).
+    pub signature_preview: Mutex<String>,
 }
 
 /// Grava o resultado do autoteste em `logs/` e encerra o processo.
@@ -159,6 +161,7 @@ pub fn run() {
         bench,
         started,
         selftest: selftest::SelfTest::from_env().map(Arc::new),
+        signature_preview: Mutex::new(String::new()),
     };
 
     let app = tauri::Builder::default()
@@ -236,6 +239,7 @@ pub fn run() {
             commands::message_original_meta,
             commands::open_original_window,
             commands::original_view_url,
+            commands::signature_preview,
             commands::folders_list,
             commands::folder_create,
             commands::folder_rename,

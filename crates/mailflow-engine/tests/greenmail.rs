@@ -109,6 +109,7 @@ async fn settings(user: &str, proto: IncomingProtocol, sent_copy: SentCopy) -> A
         },
         sent_copy,
         signature: String::new(),
+        signature_html: String::new(),
     }
 }
 
@@ -366,6 +367,8 @@ async fn queue_sends_once_and_appends_sent_copy() {
     // Assinatura da conta: tem de ir no que é transmitido.
     let mut with_sig = settings(SENDER, IncomingProtocol::Imap, SentCopy::Append).await;
     with_sig.signature = "Remetente Teste\nCargo".into();
+    with_sig.signature_html =
+        r#"<p onclick="x()">Remetente <b>Teste</b></p><script>alert(1)</script>"#.into();
     c.engine.update_account(&id, &with_sig).unwrap();
     let subject = format!("envio-{}", nanos());
     let qid = c
@@ -419,6 +422,12 @@ async fn queue_sends_once_and_appends_sent_copy() {
         text.contains("fim\n\n-- \nRemetente Teste\nCargo"),
         "assinatura ausente"
     );
+    // E a versão HTML traz a assinatura formatada, sem o conteúdo ativo.
+    let raw_s = String::from_utf8_lossy(&raw);
+    assert!(raw_s.contains("multipart/alternative"));
+    let doc = mailflow_mail::html::original(&raw).document;
+    assert!(doc.contains("<b>Teste</b>"), "assinatura HTML ausente");
+    assert!(!raw_s.contains("alert(1)") && !raw_s.contains("onclick"));
 }
 
 // ---------- SMTP falso para falhas ambíguas ----------

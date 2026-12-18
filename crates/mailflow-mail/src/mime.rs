@@ -212,6 +212,8 @@ pub struct Draft {
     pub to: Vec<String>,
     pub subject: String,
     pub text: String,
+    /// Versão HTML (multipart/alternative com o texto), quando há assinatura HTML.
+    pub html: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -241,13 +243,17 @@ pub fn build(draft: &Draft, message_uuid: &str, now: i64) -> Result<Built, MailE
             .map(|e| BAddress::new_address(None::<&str>, e.as_str()))
             .collect(),
     );
-    let raw = MessageBuilder::new()
+    let mut builder = MessageBuilder::new()
         .message_id(message_id.as_str())
         .date(Date::new(now))
         .from(from)
         .to(to)
         .subject(draft.subject.as_str())
-        .text_body(draft.text.as_str())
+        .text_body(draft.text.as_str());
+    if let Some(html) = &draft.html {
+        builder = builder.html_body(html.as_str());
+    }
+    let raw = builder
         .write_to_vec()
         .map_err(|_| MailError::Protocol("mime: falha ao montar"))?;
     let mut raw = raw;
@@ -297,6 +303,7 @@ mod tests {
             to: vec!["b@example.org".into()],
             subject: "Olá, mundo".into(),
             text: "linha 1\n.\nlinha 3".into(),
+            html: None,
         };
         let b = build(&d, "0b1e8f4e-0000-4000-8000-000000000001", 1_700_000_000).unwrap();
         assert_eq!(
@@ -313,6 +320,33 @@ mod tests {
         assert_eq!(s.to[0].email, "b@example.org");
         assert_eq!(s.date, Some(1_700_000_000));
         assert!(!s.has_attachments);
+    }
+
+    #[test]
+    fn build_with_html_is_multipart_alternative() {
+        let d = Draft {
+            from: Addr {
+                name: None,
+                email: "a@example.org".into(),
+            },
+            to: vec!["b@example.org".into()],
+            subject: "x".into(),
+            text: "oi\n\n-- \nFulano".into(),
+            html: Some("<p>oi</p><div>Fulano</div>".into()),
+        };
+        let b = build(&d, "0b1e8f4e-0000-4000-8000-000000000002", 1_700_000_000).unwrap();
+        let msg = MessageParser::default().parse(&b.raw).unwrap();
+        assert!(
+            msg.content_type()
+                .is_some_and(|c| c.subtype() == Some("alternative"))
+        );
+        assert_eq!(
+            msg.body_text(0).unwrap().replace("\r\n", "\n").trim_end(),
+            "oi\n\n-- \nFulano"
+        );
+        assert!(msg.body_html(0).unwrap().contains("<div>Fulano</div>"));
+        // A conversa usa a parte texto: a assinatura some.
+        assert_eq!(conversation_text(&b.raw, 1024).text, "oi");
     }
 
     #[test]

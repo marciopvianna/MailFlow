@@ -858,6 +858,7 @@ mod tests {
                 smtp: server("smtp.example.org"),
                 sent_copy: SentCopy::Append,
                 signature: String::new(),
+                signature_html: String::new(),
             },
             enabled: true,
             created_at: 1,

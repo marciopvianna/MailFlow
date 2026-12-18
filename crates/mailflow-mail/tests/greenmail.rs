@@ -63,6 +63,7 @@ async fn send_to_self(subject: &str) -> Vec<u8> {
         to: vec![USER.into()],
         subject: subject.into(),
         text: "corpo de teste\n.\nfim".into(),
+        html: None,
     };
     let built = mime::build(&draft, &unique("id"), 1_700_000_000).unwrap();
     let env = Envelope {

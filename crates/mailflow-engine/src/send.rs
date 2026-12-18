@@ -84,6 +84,23 @@ impl Engine {
             from: s.email.clone(),
             to: to.clone(),
         };
+        // Assinatura HTML: envio em texto + HTML, com a versão texto derivada.
+        let (text_sig, html) = if s.signature_html.trim().is_empty() {
+            (s.signature.clone(), None)
+        } else {
+            let text_sig = if s.signature.trim().is_empty() {
+                mailflow_mail::html::signature_text(&s.signature_html)
+            } else {
+                s.signature.clone()
+            };
+            (
+                text_sig,
+                Some(mailflow_mail::html::compose_html(
+                    &draft.text,
+                    &s.signature_html,
+                )),
+            )
+        };
         let built = mime::build(
             &Draft {
                 from: Addr {
@@ -92,7 +109,8 @@ impl Engine {
                 },
                 to,
                 subject: draft.subject.clone(),
-                text: mime::with_signature(&draft.text, &s.signature),
+                text: mime::with_signature(&draft.text, &text_sig),
+                html,
             },
             &id,
             now,

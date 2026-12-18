@@ -12,6 +12,8 @@ pub const MAX_USER_LEN: usize = 320;
 pub const MAX_NAME_LEN: usize = 80;
 /// Assinatura em texto simples (caracteres).
 pub const MAX_SIGNATURE_LEN: usize = 2000;
+/// Assinatura HTML (bytes).
+pub const MAX_SIGNATURE_HTML_LEN: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -77,6 +79,11 @@ pub struct AccountSettings {
     /// simples, depois do delimitador padrão `-- `). Vazia: sem assinatura.
     #[serde(default)]
     pub signature: String,
+    /// Assinatura em HTML (ex.: colada de um gerador). Quando preenchida, o
+    /// envio vai em texto + HTML e a versão texto da assinatura é derivada
+    /// dela. A limpeza (sem conteúdo ativo) é feita pelo motor ao salvar.
+    #[serde(default)]
+    pub signature_html: String,
 }
 
 /// Normaliza a assinatura: quebras de linha `\n`, sem espaços no fim das
@@ -92,6 +99,18 @@ fn normalize_signature(s: &str) -> Result<String, CoreError> {
         return Err(bad("assinatura (máximo de 2000 caracteres)"));
     }
     Ok(out)
+}
+
+fn normalize_signature_html(s: &str) -> Result<String, CoreError> {
+    let s = s.replace("\r\n", "\n").replace('\r', "\n");
+    let s = s.trim();
+    if s.len() > MAX_SIGNATURE_HTML_LEN {
+        return Err(bad("assinatura HTML (máximo de 64 KiB)"));
+    }
+    if s.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+        return Err(bad("assinatura HTML"));
+    }
+    Ok(s.to_string())
 }
 
 /// Conta como aparece para a UI (sem segredos).
@@ -198,6 +217,7 @@ impl AccountSettings {
             smtp: self.smtp.validate()?,
             sent_copy,
             signature: normalize_signature(&self.signature)?,
+            signature_html: normalize_signature_html(&self.signature_html)?,
         })
     }
 }
@@ -225,6 +245,7 @@ mod tests {
             smtp: server("smtp.example.org"),
             sent_copy: SentCopy::Append,
             signature: String::new(),
+            signature_html: String::new(),
         }
     }
 
@@ -284,7 +305,9 @@ mod tests {
         let json = serde_json::to_value(settings()).unwrap();
         let mut obj = json.as_object().unwrap().clone();
         obj.remove("signature");
+        obj.remove("signature_html");
         let back: AccountSettings = serde_json::from_value(obj.into()).unwrap();
         assert_eq!(back.signature, "");
+        assert_eq!(back.signature_html, "");
     }
 }

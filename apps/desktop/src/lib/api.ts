@@ -139,6 +139,8 @@ export interface OriginalMeta {
 }
 export const messageOriginalMeta = (id: number) => invoke<OriginalMeta>('message_original_meta', { id });
 export const openOriginalWindow = (id: number) => invoke<void>('open_original_window', { id });
+export const signaturePreview = (html: string) =>
+  invoke<{ src: string; remote_blocked: number }>('signature_preview', { html });
 export const originalViewUrl = (id: number) => invoke<string>('original_view_url', { id });
 export const foldersList = () => invoke<Folder[]>('folders_list');
 export const folderCreate = (name: string, parentId: number | null) =>
@@ -247,6 +249,8 @@ export interface AccountSettings {
   sent_copy: SentCopy;
   /** Texto simples acrescentado a todo e-mail enviado pela conta. */
   signature: string;
+  /** Assinatura em HTML; quando preenchida, o envio vai em texto + HTML. */
+  signature_html: string;
 }
 
 export interface AccountCounts {

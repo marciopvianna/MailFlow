@@ -163,6 +163,37 @@ pub async fn open_original_window(app: tauri::AppHandle, id: i64) -> Res<()> {
     Ok(())
 }
 
+#[derive(Serialize)]
+pub struct SignaturePreview {
+    src: String,
+    remote_blocked: u32,
+}
+
+/// Prepara a pré-visualização da assinatura HTML (ainda não salva): limpa,
+/// guarda em memória e devolve a URL no visualizador isolado. Imagens
+/// remotas ficam bloqueadas, como em todo conteúdo exibido.
+#[tauri::command]
+pub fn signature_preview(state: State<'_, AppState>, html: String) -> Res<SignaturePreview> {
+    if html.len() > mailflow_core::account::MAX_SIGNATURE_HTML_LEN {
+        return Err(CmdError::new(
+            "invalid",
+            "Assinatura grande demais (máximo de 64 KiB).".into(),
+        ));
+    }
+    let (doc, remote_blocked) = mailflow_mail::html::signature_preview(&html);
+    *state
+        .signature_preview
+        .lock()
+        .map_err(|_| CmdError::new("internal", "Pré-visualização indisponível.".into()))? = doc;
+    // O número muda a URL para o iframe recarregar.
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    Ok(SignaturePreview {
+        src: viewer_url(&format!("/signature-preview/{n}")),
+        remote_blocked,
+    })
+}
+
 /// URL do original no visualizador isolado (a janela monta o iframe).
 #[tauri::command]
 pub fn original_view_url(id: i64) -> String {

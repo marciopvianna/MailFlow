@@ -74,6 +74,14 @@ pub struct ConnectionCheck {
     pub smtp: Result<(), String>,
 }
 
+/// A assinatura HTML é guardada já limpa (sem conteúdo ativo).
+fn clean_signature(mut s: AccountSettings) -> AccountSettings {
+    if !s.signature_html.is_empty() {
+        s.signature_html = mailflow_mail::html::sanitize_signature(&s.signature_html);
+    }
+    s
+}
+
 impl Engine {
     pub fn new(store: Arc<Mutex<Store>>, root: PathBuf, secrets: Arc<dyn Secrets>) -> Engine {
         Engine {
@@ -99,7 +107,7 @@ impl Engine {
     ) -> Result<MailAccount, EngineError> {
         let account = MailAccount {
             id: uuid::Uuid::new_v4().hyphenated().to_string(),
-            settings: settings.validate()?,
+            settings: clean_signature(settings.validate()?),
             enabled: true,
             created_at: now,
         };
@@ -108,7 +116,7 @@ impl Engine {
     }
 
     pub fn update_account(&self, id: &str, settings: &AccountSettings) -> Result<(), EngineError> {
-        let s = settings.validate()?;
+        let s = clean_signature(settings.validate()?);
         self.db()?.mail_account_update(id, &s)?;
         Ok(())
     }

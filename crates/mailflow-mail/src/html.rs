@@ -156,6 +156,92 @@ pub fn sanitize(html: &str, cid: HashMap<String, String>) -> Sanitized {
     }
 }
 
+/// Limpa a assinatura HTML do usuário para **envio**: tira conteúdo ativo
+/// (scripts, handlers, formulários, frames, objetos, SVG) e mantém o que uma
+/// assinatura usa: tabelas, estilos inline, links http/https/mailto/tel e
+/// imagens por URL (o destinatário as carrega de lá).
+pub fn sanitize_signature(html: &str) -> String {
+    let generic: HashSet<&str> = [
+        "style",
+        "align",
+        "valign",
+        "width",
+        "height",
+        "bgcolor",
+        "color",
+        "border",
+        "cellpadding",
+        "cellspacing",
+        "colspan",
+        "rowspan",
+        "face",
+        "size",
+        "dir",
+        "class",
+        "role",
+        "aria-label",
+        "alt",
+        "title",
+    ]
+    .into_iter()
+    .collect();
+    let schemes: HashSet<&str> = ["http", "https", "mailto", "tel"].into_iter().collect();
+    let mut b = ammonia::Builder::default();
+    b.add_tags(["font", "center"])
+        .add_generic_attributes(generic)
+        .add_tag_attributes("a", ["target"])
+        .url_schemes(schemes)
+        .strip_comments(true)
+        .attribute_filter(|el, attr, value| -> Option<Cow<'_, str>> {
+            match (el, attr) {
+                // Imagem só por URL absoluta ou embutida.
+                ("img", "src") => {
+                    let l = value.trim().to_ascii_lowercase();
+                    (l.starts_with("https:")
+                        || l.starts_with("http:")
+                        || l.starts_with("data:image/"))
+                    .then_some(Cow::Borrowed(value))
+                }
+                _ => Some(Cow::Borrowed(value)),
+            }
+        });
+    b.clean(html).to_string()
+}
+
+/// Versão texto da assinatura HTML (parte text/plain do envio).
+pub fn signature_text(html: &str) -> String {
+    let text = mail_parser::html_to_text(html);
+    let mut out: Vec<&str> = Vec::new();
+    for line in text.lines().map(str::trim) {
+        // Sem linhas vazias repetidas (tabelas de layout geram muitas).
+        if line.is_empty() && out.last().is_none_or(|l| l.is_empty()) {
+            continue;
+        }
+        out.push(line);
+    }
+    while out.last().is_some_and(|l| l.is_empty()) {
+        out.pop();
+    }
+    out.join("\n")
+}
+
+/// Corpo HTML do envio: o texto digitado (escapado) e a assinatura já limpa.
+pub fn compose_html(body_text: &str, signature_html: &str) -> String {
+    let body = escape(body_text.trim_end()).replace('\n', "<br>\n");
+    format!(
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body>\
+<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px\">{body}</div>\
+<br><div class=\"mailflow_signature\">{signature_html}</div></body></html>"
+    )
+}
+
+/// Pré-visualização da assinatura no visualizador isolado (imagens remotas
+/// bloqueadas e contadas, como no "Ver original").
+pub fn signature_preview(html: &str) -> (String, u32) {
+    let s = sanitize(&sanitize_signature(html), HashMap::new());
+    (format!("{DOC_HEAD}{}{DOC_TAIL}", s.html), s.remote_blocked)
+}
+
 fn is_url_attr(attr: &str) -> bool {
     matches!(
         attr,
@@ -463,6 +549,49 @@ Content-Transfer-Encoding: base64\r\n\r\nQUJDRA==\r\n--m--\r\n";
         let o = original(raw);
         assert!(!o.meta.html);
         assert!(o.document.contains("&lt;b&gt;não&lt;/b&gt; &amp; tal"));
+    }
+
+    const SIG: &str = r#"<table cellpadding="0" style="font-family: Arial;"><tbody><tr>
+        <td><img src="https://example.test/foto.png" width="130" style="max-width: 128px; display: block;"></td>
+        <td aria-label="Vertical Spacer"><h2 style="margin: 0px;"><span>Fulano</span>&nbsp;<span>Tal</span></h2>
+        <p>Cargo</p><a href="mailto:f@example.test" style="color: rgb(0, 0, 0);">f@example.test</a>
+        <a href="https://example.test/blog" target="_blank" onclick="x()">Blog</a>
+        <a href="javascript:alert(1)">mal</a><script>alert(1)</script></td></tr></tbody></table>"#;
+
+    #[test]
+    fn signature_for_sending_keeps_layout_links_and_images() {
+        let s = sanitize_signature(SIG);
+        assert!(s.contains(r#"src="https://example.test/foto.png""#));
+        assert!(s.contains(r#"href="mailto:f@example.test""#));
+        assert!(s.contains(r#"href="https://example.test/blog""#));
+        assert!(s.contains("max-width: 128px"));
+        assert!(s.contains(r#"cellpadding="0""#));
+        assert!(s.contains("<h2"));
+        assert!(!s.contains("script") && !s.contains("onclick") && !s.contains("javascript"));
+    }
+
+    #[test]
+    fn signature_text_is_readable() {
+        let t = signature_text(&sanitize_signature(SIG));
+        assert!(t.contains("Fulano"));
+        assert!(t.contains("Cargo"));
+        assert!(!t.contains("\n\n\n"));
+        assert!(!t.contains('<'));
+    }
+
+    #[test]
+    fn compose_escapes_body_and_appends_signature() {
+        let h = compose_html("Oi <b>\nlinha 2", "<p>Ass</p>");
+        assert!(h.contains("Oi &lt;b&gt;<br>\nlinha 2"));
+        assert!(h.contains(r#"<div class="mailflow_signature"><p>Ass</p></div>"#));
+    }
+
+    #[test]
+    fn signature_preview_blocks_remote_images() {
+        let (doc, blocked) = signature_preview(SIG);
+        assert_eq!(blocked, 1);
+        assert!(!doc.contains("example.test/foto"));
+        assert!(doc.contains("Fulano"));
     }
 
     #[test]

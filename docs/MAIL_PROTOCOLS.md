@@ -31,8 +31,9 @@ Status: **implementado na Fase 2** (ADR 0010), medido contra GreenMail 2.1.8. Co
 ### Assinatura (Fase 3)
 - Uma por conta (`AccountSettings.signature`, JSON da conta, sem migration; contas antigas leem vazia). Texto simples, até 2000 caracteres, quebras normalizadas para `\n`, sem outros caracteres de controle.
 - Acrescentada no `enqueue`, antes de montar o `.eml`, depois do delimitador padrão `\n\n-- \n` (RFC 3676 §4.3): o `.eml` guardado é exatamente o transmitido. Os leitores de e-mail reconhecem o delimitador, e a linha do tempo do MailFlow corta a partir dele.
-- Hipótese registrada: "formato formal" = assinatura em texto simples até existir o editor com HTML (backlog 3.7), quando a assinatura ganha versão formatada.
-- Testado: unitários (normalização, limite, JSON antigo, posição) e GreenMail (o texto que chega ao destinatário termina com a assinatura).
+- **HTML** (pedido do usuário: assinatura colada de um gerador): `AccountSettings.signature_html`, até 64 KiB. Ao salvar, o motor limpa com ammonia (`html::sanitize_signature`): sai conteúdo ativo (script, handlers, formulário, frame, objeto, SVG, `javascript:`); ficam tabelas, estilos inline, links http/https/mailto/tel e imagens por URL. Com HTML, o envio é `multipart/alternative`: texto (corpo + `-- ` + versão texto derivada da assinatura) e HTML (corpo escapado + `<div class="mailflow_signature">`). As imagens continuam nos endereços originais, como fazem Gmail e Outlook: quem carrega é o leitor do destinatário.
+- Pré-visualização no formulário pelo visualizador isolado (`mfview /signature-preview/<n>`, documento só em memória); imagens remotas aparecem bloqueadas, porque o WebView não tem rede.
+- Testado: unitários (normalização, limite, JSON antigo, posição, limpeza, versão texto, multipart) e GreenMail (o destinatário recebe texto com a assinatura e HTML com a assinatura formatada, sem o conteúdo ativo). Assinatura real do usuário conferida localmente, fora do repositório: 10 imagens, 8 links, 12 tabelas e 67 estilos preservados.
 
 ## Transporte e autenticação
 - Senha ou senha de app, guardada só no cofre do SO (chave `<uuid da conta>:password`, sem endereço).

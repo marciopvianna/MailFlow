@@ -10,7 +10,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - Linha do tempo só com o texto escrito em cada mensagem, sem histórico citado nem assinatura; "Mostrar texto completo" quando algo foi omitido.
 - "Ver original": abre o e-mail formal (HTML sanitizado com ammonia) numa janela própria, no visualizador isolado; imagens externas bloqueadas e contadas (ADR 0009 adendo).
 - Progresso da sincronização e da organização das conversas no indicador da barra lateral, com botão "Verificar novos e-mails".
-- Assinatura por conta (Configurações → Contas), acrescentada a todo e-mail enviado depois de `-- `.
+- Assinatura por conta (Configurações → Contas), em texto simples ou HTML colado, com pré-visualização isolada; com HTML o envio vai em texto + HTML.
 
 ### Fase 2: Mail Core (gate aprovado em 2026-12-18)
 
