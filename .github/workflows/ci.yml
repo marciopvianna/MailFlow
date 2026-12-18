@@ -66,6 +66,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          # Sem pnpm install neste job: o cache automático da v5 não teria o que salvar.
+          package-manager-cache: false
       - name: pnpm audit
         run: pnpm audit --prod
       - uses: dtolnay/rust-toolchain@stable

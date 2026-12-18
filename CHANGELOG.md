@@ -4,7 +4,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
-### Fase 1: fundação
+### Fase 1: fundação (gate aprovado em 2026-12-18)
 
 - Perfil de dados: pasta padrão, modo portátil (arquivo `portable`), pasta escolhida em Configurações (nova ou vazia, vale no próximo início) e `MAILFLOW_DATA_DIR`; recusa de unidade de rede, mídia removível e pastas sincronizadas; bloqueio de instância (ADR 0006).
 - Armazenamento `.eml` durável com journal, publicação sem sobrescrever, deduplicação e recuperação rápida/completa; migration 0002 (ADR 0007).
