@@ -1,0 +1,362 @@
+//! Sincronização de entrada (IMAP e POP3). Só leitura no servidor.
+
+use std::collections::HashSet;
+
+use mailflow_core::account::IncomingProtocol;
+use mailflow_mail::imap::{ImapSession, RemoteMailbox};
+use mailflow_mail::mime;
+use mailflow_mail::pop3::Pop3Session;
+use mailflow_storage::eml::no_faults;
+use mailflow_storage::mail::{MailboxListing, MailboxRow, SummaryRow};
+use serde::Serialize;
+
+use crate::{Engine, EngineError};
+
+/// Mensagens por FETCH e teto estimado de bytes por lote. O tamanho vem do
+/// RFC822.SIZE, que é só estimativa (há servidores que informam errado).
+const BATCH_MAX_COUNT: usize = 50;
+const BATCH_MAX_BYTES: u64 = 16 * 1024 * 1024;
+const UNKNOWN_SIZE_GUESS: u64 = 64 * 1024;
+
+/// Papéis que são visões de outras pastas: baixá-los só repetiria tudo.
+const VIRTUAL_ROLES: [&str; 2] = ["all", "flagged"];
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+pub struct SyncReport {
+    pub mailboxes_synced: u32,
+    pub mailboxes_skipped: u32,
+    /// `.eml` novos gravados.
+    pub downloaded: u32,
+    /// Baixadas, mas o conteúdo já estava guardado (outra pasta, reset de UIDVALIDITY).
+    pub deduplicated: u32,
+    /// Localizações novas registradas.
+    pub new_locations: u32,
+    /// Mensagens que não aparecem mais no servidor (nada local removido).
+    pub gone: u32,
+    pub uidvalidity_resets: u32,
+    /// Pastas que falharam sem derrubar a sincronização (código do erro).
+    pub mailbox_errors: Vec<(String, String)>,
+    pub pop3_uidl_unreliable: bool,
+}
+
+/// Progresso para a UI: só contagens, nunca conteúdo.
+#[derive(Debug, Clone, Serialize)]
+pub struct SyncProgress {
+    pub mailbox_index: u32,
+    pub mailbox_count: u32,
+    pub downloaded: u32,
+    pub pending: u32,
+}
+
+fn summary_row(raw: &[u8]) -> SummaryRow {
+    let s = mime::summarize(raw);
+    SummaryRow {
+        message_id: s.message_id,
+        in_reply_to: s.in_reply_to,
+        subject: s.subject,
+        from_addr: s.from.as_ref().map(|a| a.email.clone()),
+        from_name: s.from.and_then(|a| a.name),
+        sent_date: s.date,
+        has_attachments: s.has_attachments,
+    }
+}
+
+fn listing(m: &RemoteMailbox) -> MailboxListing {
+    MailboxListing {
+        name: m.name.clone(),
+        delimiter: m.delimiter.clone(),
+        role: m.role.map(|r| r.as_str().to_string()),
+        selectable: m.selectable,
+    }
+}
+
+fn should_sync(m: &MailboxRow) -> bool {
+    m.present
+        && m.selectable
+        && m.sync_enabled
+        && !m
+            .role
+            .as_deref()
+            .is_some_and(|r| VIRTUAL_ROLES.contains(&r))
+}
+
+/// Divide UIDs em lotes pelo número e pelo tamanho estimado.
+fn batches(uids_sizes: &[(u32, Option<u32>)]) -> Vec<Vec<u32>> {
+    let mut out = Vec::new();
+    let mut cur = Vec::new();
+    let mut bytes = 0u64;
+    for (uid, size) in uids_sizes {
+        let sz = size.map(u64::from).unwrap_or(UNKNOWN_SIZE_GUESS);
+        if !cur.is_empty() && (cur.len() >= BATCH_MAX_COUNT || bytes + sz > BATCH_MAX_BYTES) {
+            out.push(std::mem::take(&mut cur));
+            bytes = 0;
+        }
+        cur.push(*uid);
+        bytes += sz;
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+impl Engine {
+    /// Grava o `.eml` e devolve (id, era novo).
+    fn store_message(&self, account: &str, raw: &[u8]) -> Result<(String, bool), EngineError> {
+        let mut db = self.db()?;
+        let mut src = raw;
+        let stored = db.eml_persist(&self.root, account, &mut src, &no_faults)?;
+        db.mail_message_upsert(&stored.id, account, &summary_row(raw))?;
+        Ok((stored.id, !stored.deduplicated))
+    }
+
+    /// Sincroniza a conta inteira. Progresso parcial fica salvo mesmo com erro.
+    pub async fn sync_account(
+        &self,
+        account_id: &str,
+        progress: &(dyn Fn(SyncProgress) + Send + Sync),
+    ) -> Result<SyncReport, EngineError> {
+        let result = self.sync_inner(account_id, progress).await;
+        let code = result.as_ref().err().map(|e| e.code());
+        self.db()?.mail_account_sync_result(account_id, code)?;
+        result
+    }
+
+    async fn sync_inner(
+        &self,
+        account_id: &str,
+        progress: &(dyn Fn(SyncProgress) + Send + Sync),
+    ) -> Result<SyncReport, EngineError> {
+        let account = self.account(account_id)?;
+        let password = self.secrets.password(account_id)?;
+        match account.settings.incoming_protocol {
+            IncomingProtocol::Imap => {
+                let mut session =
+                    ImapSession::connect(&account.settings.incoming, &password).await?;
+                drop(password);
+                let r = self.sync_imap(account_id, &mut session, progress).await;
+                session.logout().await;
+                r
+            }
+            IncomingProtocol::Pop3 => {
+                let mut session =
+                    Pop3Session::connect(&account.settings.incoming, &password).await?;
+                drop(password);
+                let r = self.sync_pop3(account_id, &mut session, progress).await;
+                session.quit().await;
+                r
+            }
+        }
+    }
+
+    pub(crate) async fn refresh_mailboxes(
+        &self,
+        account_id: &str,
+        session: &mut ImapSession,
+    ) -> Result<Vec<MailboxRow>, EngineError> {
+        let remote = session.list_mailboxes().await?;
+        let rows: Vec<MailboxListing> = remote.iter().map(listing).collect();
+        let mut db = self.db()?;
+        db.mailboxes_sync_listing(account_id, &rows)?;
+        Ok(db.mailboxes(account_id)?)
+    }
+
+    async fn sync_imap(
+        &self,
+        account_id: &str,
+        session: &mut ImapSession,
+        progress: &(dyn Fn(SyncProgress) + Send + Sync),
+    ) -> Result<SyncReport, EngineError> {
+        let mut report = SyncReport::default();
+        let boxes = self.refresh_mailboxes(account_id, session).await?;
+        let targets: Vec<&MailboxRow> = boxes.iter().filter(|m| should_sync(m)).collect();
+        report.mailboxes_skipped = (boxes.len() - targets.len()) as u32;
+        let count = targets.len() as u32;
+        for (i, mb) in targets.into_iter().enumerate() {
+            match self
+                .sync_mailbox(
+                    account_id,
+                    session,
+                    mb,
+                    &mut report,
+                    i as u32,
+                    count,
+                    progress,
+                )
+                .await
+            {
+                Ok(()) => report.mailboxes_synced += 1,
+                // Pasta removida entre o LIST e o EXAMINE: segue para as outras.
+                Err(EngineError::Mail(e))
+                    if !e.is_transient() && e != mailflow_mail::MailError::Auth =>
+                {
+                    report
+                        .mailbox_errors
+                        .push((mb.name.clone(), e.code().to_string()));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(report)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn sync_mailbox(
+        &self,
+        account_id: &str,
+        session: &mut ImapSession,
+        mb: &MailboxRow,
+        report: &mut SyncReport,
+        index: u32,
+        count: u32,
+        progress: &(dyn Fn(SyncProgress) + Send + Sync),
+    ) -> Result<(), EngineError> {
+        let state = session.examine(&mb.name).await?;
+        if mb.uid_validity.is_some_and(|v| v != state.uid_validity) {
+            // Os UIDs antigos não valem mais. Tudo será baixado de novo e
+            // deduplicado pelo conteúdo; as localizações antigas viram 'gone'.
+            report.uidvalidity_resets += 1;
+        }
+        let known = self.db()?.known_uids(mb.id, state.uid_validity)?;
+        let remote = session.uids_from(1).await?;
+        let present: HashSet<u32> = remote.iter().copied().collect();
+        let new: Vec<u32> = remote.into_iter().filter(|u| !known.contains(u)).collect();
+
+        let meta = session.fetch_meta(&new).await?;
+        let sizes: Vec<(u32, Option<u32>)> = meta.iter().map(|m| (m.uid, m.size)).collect();
+        let mut pending = new.len() as u32;
+        let mut done_here = 0;
+        progress(SyncProgress {
+            mailbox_index: index,
+            mailbox_count: count,
+            downloaded: 0,
+            pending,
+        });
+        for batch in batches(&sizes) {
+            let messages = session.fetch_messages(&batch).await?;
+            for m in &messages {
+                let (eml_id, fresh) = self.store_message(account_id, &m.raw)?;
+                if fresh {
+                    report.downloaded += 1;
+                } else {
+                    report.deduplicated += 1;
+                }
+                if self.db()?.location_insert(
+                    mb.id,
+                    state.uid_validity,
+                    m.uid,
+                    &eml_id,
+                    m.flags.0,
+                    m.internal_date,
+                )? {
+                    report.new_locations += 1;
+                }
+                done_here += 1;
+            }
+            pending = pending.saturating_sub(batch.len() as u32);
+            progress(SyncProgress {
+                mailbox_index: index,
+                mailbox_count: count,
+                downloaded: done_here,
+                pending,
+            });
+        }
+        let mut db = self.db()?;
+        report.gone += db.locations_reconcile(mb.id, state.uid_validity, &present)?;
+        db.mailbox_set_state(mb.id, state.uid_validity, state.uid_next)?;
+        Ok(())
+    }
+
+    async fn sync_pop3(
+        &self,
+        account_id: &str,
+        session: &mut Pop3Session,
+        progress: &(dyn Fn(SyncProgress) + Send + Sync),
+    ) -> Result<SyncReport, EngineError> {
+        let mut report = SyncReport::default();
+        let list = session.uidl().await?;
+        if !list.reliable {
+            report.pop3_uidl_unreliable = true;
+            self.db()?.mail_account_mark_uidl_unreliable(account_id)?;
+        }
+        let known = self.db()?.pop3_known(account_id)?;
+        // UIDL repetido não identifica a mensagem: baixar sempre e deixar a
+        // deduplicação por conteúdo decidir. Nunca pular pelo UIDL ambíguo.
+        let mut seen = HashSet::new();
+        let dup: HashSet<&str> = list
+            .entries
+            .iter()
+            .filter(|e| !seen.insert(e.uidl.as_str()))
+            .map(|e| e.uidl.as_str())
+            .collect();
+        let todo: Vec<_> = list
+            .entries
+            .iter()
+            .filter(|e| dup.contains(e.uidl.as_str()) || !known.contains(&e.uidl))
+            .collect();
+        let total = todo.len() as u32;
+        for (i, e) in todo.into_iter().enumerate() {
+            let raw = session.retr(e.msgno).await?;
+            let (eml_id, fresh) = self.store_message(account_id, &raw)?;
+            if fresh {
+                report.downloaded += 1;
+            } else {
+                report.deduplicated += 1;
+            }
+            if self.db()?.pop3_insert(account_id, &e.uidl, &eml_id)? {
+                report.new_locations += 1;
+            }
+            let done = i as u32 + 1;
+            progress(SyncProgress {
+                mailbox_index: 0,
+                mailbox_count: 1,
+                downloaded: done,
+                pending: total - done,
+            });
+        }
+        let present: HashSet<String> = list.entries.iter().map(|e| e.uidl.clone()).collect();
+        report.gone = self.db()?.pop3_reconcile(account_id, &present)?;
+        report.mailboxes_synced = 1;
+        Ok(report)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batches_split_by_count_and_size() {
+        let many: Vec<(u32, Option<u32>)> = (1..=120).map(|u| (u, Some(1000))).collect();
+        let b = batches(&many);
+        assert_eq!(b.iter().map(Vec::len).collect::<Vec<_>>(), vec![50, 50, 20]);
+
+        let big = vec![(1, Some(10_000_000)), (2, Some(10_000_000)), (3, None)];
+        let b = batches(&big);
+        assert_eq!(b, vec![vec![1], vec![2, 3]]);
+        // Uma mensagem maior que o teto vai sozinha, nunca é pulada.
+        assert_eq!(batches(&[(9, Some(u32::MAX))]), vec![vec![9]]);
+        assert!(batches(&[]).is_empty());
+    }
+
+    #[test]
+    fn virtual_and_unselectable_mailboxes_are_skipped() {
+        let row = |role: Option<&str>, selectable: bool| MailboxRow {
+            id: 1,
+            name: "x".into(),
+            delimiter: None,
+            role: role.map(str::to_string),
+            selectable,
+            sync_enabled: true,
+            uid_validity: None,
+            uid_next: None,
+            present: true,
+            last_sync_at: None,
+        };
+        assert!(should_sync(&row(Some("inbox"), true)));
+        assert!(should_sync(&row(Some("trash"), true)));
+        assert!(should_sync(&row(None, true)));
+        assert!(!should_sync(&row(Some("all"), true)));
+        assert!(!should_sync(&row(None, false)));
+    }
+}

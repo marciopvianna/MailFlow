@@ -1,0 +1,572 @@
+//! Engine contra servidores reais locais: GreenMail (tests/greenmail/compose.yaml)
+//! e um SMTP falso com TLS para as falhas ambíguas. Ignorados por padrão.
+//!
+//! cargo test -p mailflow-engine --test greenmail -- --ignored --test-threads=1
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use mailflow_core::account::*;
+use mailflow_engine::{Engine, EngineError, OutgoingDraft, Secrets, SyncReport};
+use mailflow_mail::imap::{Flags, ImapSession};
+use mailflow_mail::smtp::{Envelope, SendOutcome};
+use mailflow_mail::{smtp, tls};
+use mailflow_storage::Store;
+use mailflow_storage::mail::{OutgoingState, SentCopyState};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+const HOST: &str = "localhost";
+const SENDER: &str = "teste@example.org";
+const SENDER_PASS: &str = "senha-teste";
+
+// ---------- apoio ----------
+
+struct MapSecrets(Mutex<HashMap<String, String>>);
+
+impl Secrets for MapSecrets {
+    fn password(&self, id: &str) -> Result<String, EngineError> {
+        self.0
+            .lock()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .ok_or(EngineError::MissingSecret)
+    }
+}
+
+struct Ctx {
+    engine: Engine,
+    secrets: Arc<MapSecrets>,
+    root: PathBuf,
+}
+
+impl Drop for Ctx {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn nanos() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos()
+}
+
+fn now() -> i64 {
+    (nanos() / 1_000_000_000) as i64
+}
+
+fn ctx() -> Ctx {
+    let root = std::env::temp_dir().join(format!("mf-engine-{}", nanos()));
+    std::fs::create_dir_all(root.join("database")).unwrap();
+    let store = Store::open(&db_path(&root)).unwrap();
+    let secrets = Arc::new(MapSecrets(Mutex::new(HashMap::new())));
+    Ctx {
+        engine: Engine::new(Arc::new(Mutex::new(store)), root.clone(), secrets.clone()),
+        secrets,
+        root,
+    }
+}
+
+fn db_path(root: &Path) -> PathBuf {
+    root.join("database").join("mailflow.sqlite3")
+}
+
+async fn pin(port: u16) -> TlsTrust {
+    TlsTrust::Pinned {
+        sha256: tls::probe_fingerprint(HOST, port)
+            .await
+            .expect("GreenMail no ar?"),
+    }
+}
+
+async fn settings(user: &str, proto: IncomingProtocol, sent_copy: SentCopy) -> AccountSettings {
+    let port = match proto {
+        IncomingProtocol::Imap => 3993,
+        IncomingProtocol::Pop3 => 3995,
+    };
+    AccountSettings {
+        display_name: "Teste".into(),
+        email: user.into(),
+        incoming_protocol: proto,
+        incoming: ServerConfig {
+            host: HOST.into(),
+            port,
+            security: Security::Tls,
+            username: user.into(),
+            trust: pin(port).await,
+        },
+        smtp: ServerConfig {
+            host: HOST.into(),
+            port: 3465,
+            security: Security::Tls,
+            username: user.into(),
+            trust: pin(3465).await,
+        },
+        sent_copy,
+    }
+}
+
+impl Ctx {
+    async fn account(
+        &self,
+        user: &str,
+        pass: &str,
+        proto: IncomingProtocol,
+        copy: SentCopy,
+    ) -> String {
+        let a = self
+            .engine
+            .create_account(&settings(user, proto, copy).await, now())
+            .unwrap();
+        self.secrets
+            .0
+            .lock()
+            .unwrap()
+            .insert(a.id.clone(), pass.into());
+        a.id
+    }
+
+    async fn sync(&self, id: &str) -> SyncReport {
+        self.engine.sync_account(id, &|_| {}).await.unwrap()
+    }
+
+    fn eml_count(&self) -> u64 {
+        let c = rusqlite::Connection::open(db_path(&self.root)).unwrap();
+        c.query_row(
+            "SELECT count(*) FROM eml_objects WHERE availability = 'complete'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap() as u64
+    }
+
+    fn sql(&self, q: &str) {
+        rusqlite::Connection::open(db_path(&self.root))
+            .unwrap()
+            .execute_batch(q)
+            .unwrap();
+    }
+}
+
+/// Destinatário novo: o GreenMail cria a caixa ao receber (senha = endereço).
+fn fresh_user(tag: &str) -> String {
+    format!("{tag}-{}@example.org", nanos())
+}
+
+async fn send_raw(to: &str, subject: &str) {
+    let cfg = settings(SENDER, IncomingProtocol::Imap, SentCopy::None)
+        .await
+        .smtp;
+    let raw = format!(
+        "From: {SENDER}\r\nTo: {to}\r\nSubject: {subject}\r\nMessage-ID: <{subject}@example.org>\r\n\r\ncorpo\r\n"
+    );
+    let env = Envelope {
+        from: SENDER.into(),
+        to: vec![to.into()],
+    };
+    assert_eq!(
+        smtp::send(&cfg, SENDER_PASS, &env, raw.as_bytes()).await,
+        SendOutcome::Accepted
+    );
+}
+
+/// Sessão IMAP crua para preparar cenários (CREATE/DELETE não existem no cliente do app).
+async fn raw_imap(
+    user: &str,
+    pass: &str,
+) -> async_imap::Session<tokio_rustls::client::TlsStream<tokio::net::TcpStream>> {
+    let stream = tls::connect(HOST, 3993, &pin(3993).await).await.unwrap();
+    let mut c = async_imap::Client::new(stream);
+    c.read_response().await.unwrap();
+    c.login(user, pass).await.map_err(|(e, _)| e).unwrap()
+}
+
+/// Sincroniza até chegarem `n` mensagens novas (a entrega no GreenMail é assíncrona).
+async fn sync_until(c: &Ctx, id: &str, n: u32) -> SyncReport {
+    let mut total = SyncReport::default();
+    for _ in 0..50 {
+        let r = c.sync(id).await;
+        total.downloaded += r.downloaded;
+        total.deduplicated += r.deduplicated;
+        total.new_locations += r.new_locations;
+        total.uidvalidity_resets += r.uidvalidity_resets;
+        total.mailboxes_synced = r.mailboxes_synced;
+        if total.new_locations >= n {
+            return total;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("só chegaram {} de {n}", total.new_locations);
+}
+
+// ---------- IMAP ----------
+
+#[tokio::test]
+#[ignore]
+async fn imap_sync_twice_never_duplicates() {
+    let c = ctx();
+    let user = fresh_user("imap");
+    for i in 0..3 {
+        send_raw(&user, &format!("m{i}-{}", nanos())).await;
+    }
+    let id = c
+        .account(&user, &user, IncomingProtocol::Imap, SentCopy::None)
+        .await;
+    let first = sync_until(&c, &id, 3).await;
+    assert_eq!((first.downloaded, first.new_locations), (3, 3));
+    assert_eq!(c.eml_count(), 3);
+
+    let again = c.sync(&id).await;
+    assert_eq!(
+        (
+            again.downloaded,
+            again.deduplicated,
+            again.new_locations,
+            again.gone
+        ),
+        (0, 0, 0, 0)
+    );
+    assert_eq!(c.eml_count(), 3);
+
+    // Mensagens continuam não lidas no servidor.
+    let mut s = ImapSession::connect(
+        &settings(&user, IncomingProtocol::Imap, SentCopy::None)
+            .await
+            .incoming,
+        &user,
+    )
+    .await
+    .unwrap();
+    s.examine("INBOX").await.unwrap();
+    let uids = s.uids_from(1).await.unwrap();
+    assert!(
+        s.fetch_meta(&uids)
+            .await
+            .unwrap()
+            .iter()
+            .all(|m| !m.flags.has(Flags::SEEN))
+    );
+    s.logout().await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn crash_between_eml_and_location_recovers_without_duplicate() {
+    let c = ctx();
+    let user = fresh_user("crash");
+    send_raw(&user, &format!("c-{}", nanos())).await;
+    let id = c
+        .account(&user, &user, IncomingProtocol::Imap, SentCopy::None)
+        .await;
+    sync_until(&c, &id, 1).await;
+    // Simula queda depois de gravar o .eml e antes de registrar a localização.
+    c.sql("DELETE FROM message_locations;");
+    let r = c.sync(&id).await;
+    assert_eq!((r.downloaded, r.deduplicated, r.new_locations), (0, 1, 1));
+    assert_eq!(c.eml_count(), 1);
+}
+
+#[tokio::test]
+#[ignore]
+async fn uidvalidity_change_redownloads_and_dedupes() {
+    let c = ctx();
+    let user = fresh_user("uidv");
+    send_raw(&user, &format!("cria-{}", nanos())).await; // cria a caixa no GreenMail
+    let id = c
+        .account(&user, &user, IncomingProtocol::Imap, SentCopy::None)
+        .await;
+    sync_until(&c, &id, 1).await;
+
+    let msg = format!("From: {SENDER}\r\nSubject: pasta-{}\r\n\r\nx\r\n", nanos());
+    let mut raw = raw_imap(&user, &user).await;
+    raw.create("Pasta").await.unwrap();
+    raw.append("Pasta", None, None, msg.as_bytes())
+        .await
+        .unwrap();
+    raw.logout().await.unwrap();
+    let r1 = c.sync(&id).await;
+    assert_eq!((r1.downloaded, r1.new_locations), (1, 1));
+
+    // O servidor passa a informar outra UIDVALIDITY. O GreenMail reaproveita
+    // o valor ao recriar a pasta no mesmo segundo, então o cenário é montado
+    // deslocando a UIDVALIDITY guardada localmente (efeito idêntico para o engine).
+    c.sql(
+        "UPDATE message_locations SET uid_validity = uid_validity - 1
+           WHERE mailbox_id = (SELECT id FROM mailboxes WHERE name = 'Pasta');
+         UPDATE mailboxes SET uid_validity = uid_validity - 1 WHERE name = 'Pasta';",
+    );
+
+    let r2 = c.sync(&id).await;
+    assert_eq!(r2.uidvalidity_resets, 1, "{r2:?}");
+    assert_eq!(
+        (r2.downloaded, r2.deduplicated, r2.new_locations),
+        (0, 1, 1)
+    );
+    assert_eq!(r2.gone, 1, "localização antiga marcada como gone");
+    assert_eq!(c.eml_count(), 2);
+}
+
+// ---------- POP3 ----------
+
+#[tokio::test]
+#[ignore]
+async fn pop3_sync_twice_never_duplicates_or_deletes() {
+    let c = ctx();
+    let user = fresh_user("pop");
+    send_raw(&user, &format!("p1-{}", nanos())).await;
+    send_raw(&user, &format!("p2-{}", nanos())).await;
+    let id = c
+        .account(&user, &user, IncomingProtocol::Pop3, SentCopy::None)
+        .await;
+    let first = sync_until(&c, &id, 2).await;
+    assert_eq!(first.downloaded, 2);
+    let again = c.sync(&id).await;
+    assert_eq!(
+        (again.downloaded, again.new_locations, again.gone),
+        (0, 0, 0)
+    );
+    assert_eq!(c.eml_count(), 2);
+    // Continuam no servidor.
+    let cfg = settings(&user, IncomingProtocol::Pop3, SentCopy::None)
+        .await
+        .incoming;
+    let mut p = mailflow_mail::pop3::Pop3Session::connect(&cfg, &user)
+        .await
+        .unwrap();
+    assert_eq!(p.stat().await.unwrap().0, 2);
+    p.quit().await;
+}
+
+// ---------- envio ----------
+
+#[tokio::test]
+#[ignore]
+async fn queue_sends_once_and_appends_sent_copy() {
+    let c = ctx();
+    let to = fresh_user("dest");
+    // O remetente precisa de uma pasta "Sent" (o GreenMail não tem SPECIAL-USE).
+    let mut raw = raw_imap(SENDER, SENDER_PASS).await;
+    let _ = raw.create("Sent").await;
+    raw.logout().await.unwrap();
+
+    let id = c
+        .account(
+            SENDER,
+            SENDER_PASS,
+            IncomingProtocol::Imap,
+            SentCopy::Append,
+        )
+        .await;
+    let subject = format!("envio-{}", nanos());
+    let qid = c
+        .engine
+        .enqueue(
+            &id,
+            &OutgoingDraft {
+                to: vec![to.clone()],
+                subject: subject.clone(),
+                text: "olá\n.\nfim".into(),
+            },
+            now(),
+        )
+        .unwrap();
+    let r = c.engine.process_queue(&id, now()).await.unwrap();
+    assert_eq!(
+        (r.accepted, r.failed, r.uncertain, r.sent_copy_failed),
+        (1, 0, 0, 0)
+    );
+    let row = c.engine.outgoing(&id, 10).unwrap().remove(0);
+    assert_eq!(row.id, qid);
+    assert_eq!(row.state, OutgoingState::Accepted);
+    assert_eq!(row.sent_copy, Some(SentCopyState::Done));
+    // Nada mais a enviar: processar de novo não reenvia.
+    assert_eq!(
+        c.engine.process_queue(&id, now()).await.unwrap().accepted,
+        0
+    );
+
+    // Chegou exatamente uma vez ao destinatário.
+    let dest = c
+        .account(&to, &to, IncomingProtocol::Imap, SentCopy::None)
+        .await;
+    let got = sync_until(&c, &dest, 1).await;
+    assert_eq!(got.new_locations, 1);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(c.sync(&dest).await.new_locations, 0);
+}
+
+// ---------- SMTP falso para falhas ambíguas ----------
+
+#[derive(Clone, Copy, PartialEq)]
+enum Fault {
+    DropAfterDot,
+    DropBeforeData,
+}
+
+/// Servidor SMTPS mínimo. Devolve (porta, sha256 do certificado, contador de conexões).
+async fn fake_smtp(fault: Fault) -> (u16, String, Arc<AtomicU32>) {
+    let ck = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+    let cert = ck.cert.der().clone();
+    let sha = tls::sha256_hex(&cert);
+    let key = rustls::pki_types::PrivateKeyDer::Pkcs8(ck.signing_key.serialize_der().into());
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert], key)
+        .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let conns = Arc::new(AtomicU32::new(0));
+    let counter = conns.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((tcp, _)) = listener.accept().await else {
+                return;
+            };
+            counter.fetch_add(1, Ordering::SeqCst);
+            let acceptor = acceptor.clone();
+            tokio::spawn(async move {
+                let Ok(tls) = acceptor.accept(tcp).await else {
+                    return;
+                };
+                let mut s = BufReader::new(tls);
+                let _ = s.get_mut().write_all(b"220 falso\r\n").await;
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    if s.read_line(&mut line).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    let cmd = line.trim_end().to_ascii_uppercase();
+                    let reply: &[u8] = if cmd.starts_with("EHLO") {
+                        b"250-falso\r\n250 AUTH PLAIN\r\n"
+                    } else if cmd == "AUTH PLAIN" {
+                        b"334 \r\n"
+                    } else if cmd.starts_with("AUTH") || (!cmd.contains(' ') && cmd.len() > 8) {
+                        b"235 ok\r\n"
+                    } else if cmd.starts_with("MAIL") || cmd.starts_with("RCPT") {
+                        b"250 ok\r\n"
+                    } else if cmd == "DATA" {
+                        if fault == Fault::DropBeforeData {
+                            return;
+                        }
+                        let _ = s.get_mut().write_all(b"354 go\r\n").await;
+                        loop {
+                            line.clear();
+                            if s.read_line(&mut line).await.unwrap_or(0) == 0 || line == ".\r\n" {
+                                break;
+                            }
+                        }
+                        // Fault::DropAfterDot: corpo recebido inteiro, conexão cai sem resposta.
+                        return;
+                    } else {
+                        b"221 tchau\r\n"
+                    };
+                    let _ = s.get_mut().write_all(reply).await;
+                }
+            });
+        }
+    });
+    (port, sha, conns)
+}
+
+async fn queue_against_fake(fault: Fault) -> (Ctx, String, String, Arc<AtomicU32>) {
+    let c = ctx();
+    let (port, sha, conns) = fake_smtp(fault).await;
+    let mut s = settings(SENDER, IncomingProtocol::Imap, SentCopy::None).await;
+    s.smtp.port = port;
+    s.smtp.host = "localhost".into();
+    s.smtp.trust = TlsTrust::Pinned { sha256: sha };
+    let a = c.engine.create_account(&s, now()).unwrap();
+    c.secrets
+        .0
+        .lock()
+        .unwrap()
+        .insert(a.id.clone(), "qualquer".into());
+    let qid = c
+        .engine
+        .enqueue(
+            &a.id,
+            &OutgoingDraft {
+                to: vec!["x@example.org".into()],
+                subject: "falha".into(),
+                text: "x".into(),
+            },
+            now(),
+        )
+        .unwrap();
+    (c, a.id, qid, conns)
+}
+
+#[tokio::test]
+#[ignore]
+async fn drop_after_data_is_uncertain_and_never_resent() {
+    let (c, id, qid, conns) = queue_against_fake(Fault::DropAfterDot).await;
+    let r = c.engine.process_queue(&id, now()).await.unwrap();
+    assert_eq!((r.accepted, r.uncertain, r.retry_later), (0, 1, 0));
+    assert_eq!(conns.load(Ordering::SeqCst), 1);
+    // Nem agora nem muito depois: incerto não volta sozinho.
+    let later = now() + 30 * 86_400;
+    let r = c.engine.process_queue(&id, later).await.unwrap();
+    assert_eq!(r, Default::default());
+    assert_eq!(conns.load(Ordering::SeqCst), 1);
+    let row = c.engine.outgoing(&id, 10).unwrap().remove(0);
+    assert_eq!(
+        (row.id, row.state, row.attempts),
+        (qid.clone(), OutgoingState::Uncertain, 1)
+    );
+    // Só a decisão explícita do usuário reenvia.
+    c.engine.decide_outgoing(&qid, true).unwrap();
+    c.engine.process_queue(&id, now()).await.unwrap();
+    assert_eq!(conns.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+#[ignore]
+async fn drop_before_data_retries_later_with_backoff() {
+    let (c, id, _qid, conns) = queue_against_fake(Fault::DropBeforeData).await;
+    let t0 = now();
+    let r = c.engine.process_queue(&id, t0).await.unwrap();
+    assert_eq!((r.retry_later, r.uncertain), (1, 0));
+    // Antes da espera, nada acontece.
+    c.engine.process_queue(&id, t0 + 1).await.unwrap();
+    assert_eq!(conns.load(Ordering::SeqCst), 1);
+    // Depois da espera, tenta de novo.
+    let r = c.engine.process_queue(&id, t0 + 3600).await.unwrap();
+    assert_eq!(r.retry_later, 1);
+    assert_eq!(conns.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+#[ignore]
+async fn wrong_password_is_recorded_as_auth_error() {
+    let c = ctx();
+    let id = c
+        .account(
+            SENDER,
+            "senha-errada",
+            IncomingProtocol::Imap,
+            SentCopy::None,
+        )
+        .await;
+    let err = c.engine.sync_account(&id, &|_| {}).await.unwrap_err();
+    assert_eq!(err.code(), "auth");
+    let c2 = rusqlite::Connection::open(db_path(&c.root)).unwrap();
+    let last: Option<String> = c2
+        .query_row(
+            "SELECT last_error FROM mail_accounts WHERE id = ?1",
+            [&id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(last.as_deref(), Some("auth"));
+}

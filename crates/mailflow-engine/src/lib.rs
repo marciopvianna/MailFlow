@@ -1,0 +1,144 @@
+//! Serviços de aplicação do MailFlow (Fase 2): contas, sincronização e fila
+//! de envio. Junta armazenamento (`mailflow-storage`) e protocolos
+//! (`mailflow-mail`) sem depender de Tauri: testável contra o GreenMail.
+//!
+//! Garantias (docs/MAIL_PROTOCOLS.md):
+//! - nenhuma remoção remota; o que some do servidor só vira `gone`;
+//! - sincronizar de novo não duplica: `.eml` deduplicado por SHA-256 e
+//!   localização por (pasta, UIDVALIDITY, UID) ou UIDL;
+//! - o `.eml` é gravado antes da localização: se o app cair entre os dois,
+//!   a próxima sincronização baixa de novo e só acrescenta a localização;
+//! - envio incerto nunca é repetido sem decisão do usuário.
+
+mod send;
+mod sync;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use mailflow_core::CoreError;
+use mailflow_core::account::{AccountSettings, IncomingProtocol, MailAccount};
+use mailflow_mail::MailError;
+use mailflow_mail::imap::ImapSession;
+use mailflow_mail::pop3::Pop3Session;
+use mailflow_storage::Store;
+use serde::Serialize;
+
+pub use send::{OutgoingDraft, QueueReport};
+pub use sync::{SyncProgress, SyncReport};
+
+/// De onde vêm as senhas (no app: o cofre do SO). Nunca guardadas aqui.
+pub trait Secrets: Send + Sync {
+    fn password(&self, account_id: &str) -> Result<String, EngineError>;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum EngineError {
+    #[error(transparent)]
+    Mail(#[from] MailError),
+    #[error(transparent)]
+    Core(#[from] CoreError),
+    #[error("senha não encontrada no cofre")]
+    MissingSecret,
+    #[error("cofre de credenciais indisponível")]
+    Vault,
+    #[error("estado interno indisponível")]
+    Poisoned,
+}
+
+impl EngineError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            EngineError::Mail(e) => e.code(),
+            EngineError::Core(e) => e.code(),
+            EngineError::MissingSecret => "missing_secret",
+            EngineError::Vault => "vault",
+            EngineError::Poisoned => "poisoned",
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Engine {
+    store: Arc<Mutex<Store>>,
+    root: PathBuf,
+    secrets: Arc<dyn Secrets>,
+}
+
+/// Resultado do botão "testar conexão": cada lado separado.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ConnectionCheck {
+    pub incoming: Result<(), String>,
+    pub smtp: Result<(), String>,
+}
+
+impl Engine {
+    pub fn new(store: Arc<Mutex<Store>>, root: PathBuf, secrets: Arc<dyn Secrets>) -> Engine {
+        Engine {
+            store,
+            root,
+            secrets,
+        }
+    }
+
+    pub(crate) fn db(&self) -> Result<MutexGuard<'_, Store>, EngineError> {
+        self.store.lock().map_err(|_| EngineError::Poisoned)
+    }
+
+    pub(crate) fn account(&self, id: &str) -> Result<MailAccount, EngineError> {
+        Ok(self.db()?.mail_account(id)?.account)
+    }
+
+    /// Cria a conta (sem senha: o chamador guarda a senha no cofre com o id devolvido).
+    pub fn create_account(
+        &self,
+        settings: &AccountSettings,
+        now: i64,
+    ) -> Result<MailAccount, EngineError> {
+        let account = MailAccount {
+            id: uuid::Uuid::new_v4().hyphenated().to_string(),
+            settings: settings.validate()?,
+            enabled: true,
+            created_at: now,
+        };
+        self.db()?.mail_account_insert(&account)?;
+        Ok(account)
+    }
+
+    pub fn update_account(&self, id: &str, settings: &AccountSettings) -> Result<(), EngineError> {
+        let s = settings.validate()?;
+        self.db()?.mail_account_update(id, &s)?;
+        Ok(())
+    }
+
+    /// Testa entrada e SMTP com a senha dada, sem gravar nada.
+    pub async fn check_connection(
+        settings: &AccountSettings,
+        password: &str,
+    ) -> Result<ConnectionCheck, EngineError> {
+        let s = settings.validate()?;
+        let incoming = match s.incoming_protocol {
+            IncomingProtocol::Imap => match ImapSession::connect(&s.incoming, password).await {
+                Ok(mut session) => {
+                    let r = session.list_mailboxes().await.map(|_| ());
+                    session.logout().await;
+                    r
+                }
+                Err(e) => Err(e),
+            },
+            IncomingProtocol::Pop3 => match Pop3Session::connect(&s.incoming, password).await {
+                Ok(mut session) => {
+                    let r = session.stat().await.map(|_| ());
+                    session.quit().await;
+                    r
+                }
+                Err(e) => Err(e),
+            },
+        };
+        let smtp = mailflow_mail::smtp::check(&s.smtp, password).await;
+        Ok(ConnectionCheck {
+            incoming: incoming.map_err(|e| e.code().to_string()),
+            smtp: smtp.map_err(|e| e.code().to_string()),
+        })
+    }
+}
