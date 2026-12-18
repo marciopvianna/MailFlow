@@ -1,0 +1,47 @@
+use mailflow_core::CoreError;
+use rusqlite::Connection;
+
+use crate::db_err;
+
+/// Migrations em ordem. Nunca editar uma já publicada: criar a próxima.
+const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("../migrations/0001_init.sql"))];
+
+pub fn apply(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (
+             version    INTEGER PRIMARY KEY,
+             applied_at INTEGER NOT NULL
+         )",
+    )
+    .map_err(db_err)?;
+    for (version, sql) in MIGRATIONS {
+        let done: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = ?1)",
+                [version],
+                |r| r.get(0),
+            )
+            .map_err(db_err)?;
+        if done {
+            continue;
+        }
+        let tx = conn.unchecked_transaction().map_err(db_err)?;
+        tx.execute_batch(sql).map_err(db_err)?;
+        tx.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?1, unixepoch())",
+            [version],
+        )
+        .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+    }
+    Ok(())
+}
+
+pub fn current_version(conn: &Connection) -> Result<i64, CoreError> {
+    conn.query_row(
+        "SELECT coalesce(max(version), 0) FROM schema_migrations",
+        [],
+        |r| r.get(0),
+    )
+    .map_err(db_err)
+}

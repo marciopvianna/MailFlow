@@ -1,0 +1,13 @@
+{
+  "name": "mailflow",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "description": "MailFlow: cliente de e-mail leve, local-first e orientado a conversas",
+  "packageManager": "pnpm@10.34.10",
+  "scripts": {
+    "dev": "pnpm --filter mailflow-desktop tauri dev",
+    "build": "pnpm --filter mailflow-desktop tauri build --no-bundle",
+    "check": "pnpm --filter mailflow-desktop check",
+    "test": "pnpm --filter mailflow-desktop test"
+  }
+}

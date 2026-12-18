@@ -1,0 +1,42 @@
+<script lang="ts" module>
+  // Ãcones de traÃ§o simples (24x24). Strings constantes do prÃ³prio app.
+  const PATHS = {
+    chat: 'M5 18l-1 3 4-2h9a3 3 0 003-3V7a3 3 0 00-3-3H7a3 3 0 00-3 3v9',
+    user: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21a8 8 0 0116 0',
+    cal: 'M6 5h12a2 2 0 012 2v11a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2zM4 10h16M9 3v4M15 3v4',
+    fold: 'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z',
+    gear: 'M12 15a3 3 0 100-6 3 3 0 000 6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1',
+    plus: 'M12 5v14M5 12h14',
+    pin: 'M9 4h6l-1 6 4 3H6l4-3zM12 13v7',
+    more: 'M5 12h.01M12 12h.01M19 12h.01',
+    panel: 'M5 4h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2zM15 4v16',
+    search: 'M11 17a6 6 0 100-12 6 6 0 000 12zM20 20l-4.5-4.5',
+    file: 'M7 3h7l5 5v11a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2zM14 3v5h5',
+    side: 'M5 4h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2zM9 4v16',
+    check: 'M5 12l4 4 10-10',
+    clip: 'M20 11.5l-8.2 8.2a5 5 0 01-7-7L13 4.5a3.3 3.3 0 014.7 4.7l-8.2 8.2a1.7 1.7 0 01-2.4-2.4l7.5-7.5',
+    grow: 'M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7',
+    shrink: 'M4 14h6v6M20 10h-6V4M10 14l-7 7M14 10l7-7',
+    left: 'M15 6l-6 6 6 6',
+    right: 'M9 6l6 6-6 6',
+    down: 'M6 9l6 6 6-6',
+    x: 'M6 6l12 12M18 6L6 18',
+  } as const;
+
+  export type IconName = keyof typeof PATHS;
+</script>
+
+<script lang="ts">
+  let { name, size = 19 }: { name: IconName; size?: number } = $props();
+</script>
+
+<svg
+  viewBox="0 0 24 24"
+  width={size}
+  height={size}
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.7"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"><path d={PATHS[name]} /></svg>

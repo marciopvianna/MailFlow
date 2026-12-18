@@ -1,0 +1,18 @@
+[package]
+name = "mailflow-core"
+description = "Entidades, DTOs, contratos e erros do MailFlow (independente do Tauri)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

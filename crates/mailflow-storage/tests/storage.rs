@@ -1,0 +1,282 @@
+use std::collections::HashSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use mailflow_core::{
+    ConversationFilter, ConversationQuery, Density, InviteResponse, Settings, Theme,
+};
+use mailflow_storage::synthetic::seed;
+use mailflow_storage::{SeedConfig, Store};
+
+const NOW: i64 = 1_797_600_000;
+
+fn cfg(messages: u32, seed_value: u64) -> SeedConfig {
+    SeedConfig {
+        seed: seed_value,
+        accounts: 3,
+        messages,
+        now: NOW,
+        tz_offset_min: -180,
+    }
+}
+
+fn seeded(messages: u32) -> Store {
+    let mut s = Store::open_in_memory().unwrap();
+    seed(&mut s, &cfg(messages, 7)).unwrap();
+    s
+}
+
+fn all_conversations(
+    s: &Store,
+    filter: ConversationFilter,
+    folder_id: Option<i64>,
+    page: u32,
+) -> Vec<i64> {
+    let mut out = Vec::new();
+    let mut cursor = None;
+    loop {
+        let p = s
+            .conversations_list(&ConversationQuery {
+                cursor,
+                filter,
+                folder_id,
+                account_id: None,
+                limit: page,
+            })
+            .unwrap();
+        out.extend(p.items.iter().map(|c| c.id));
+        match p.next_cursor {
+            Some(c) => cursor = Some(c),
+            None => return out,
+        }
+    }
+}
+
+fn digest(s: &Store) -> u64 {
+    let mut h = DefaultHasher::new();
+    let mut cursor = None;
+    loop {
+        let p = s
+            .conversations_list(&ConversationQuery {
+                cursor,
+                limit: 100,
+                ..Default::default()
+            })
+            .unwrap();
+        for c in &p.items {
+            format!("{c:?}").hash(&mut h);
+            let msgs = s.messages_page(c.id, None, 100).unwrap();
+            format!("{:?}", msgs.items).hash(&mut h);
+        }
+        match p.next_cursor {
+            Some(c) => cursor = Some(c),
+            None => break,
+        }
+    }
+    h.finish()
+}
+
+#[test]
+fn migrations_are_idempotent() {
+    let dir = std::env::temp_dir().join(format!("mailflow-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("m.sqlite3");
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 1);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn generation_is_deterministic() {
+    let a = seeded(3_000);
+    let b = seeded(3_000);
+    assert_eq!(digest(&a), digest(&b));
+    let mut c = Store::open_in_memory().unwrap();
+    seed(&mut c, &cfg(3_000, 8)).unwrap();
+    assert_ne!(digest(&a), digest(&c));
+}
+
+#[test]
+fn seed_counts_and_refuses_second_run() {
+    let mut s = Store::open_in_memory().unwrap();
+    let r = seed(&mut s, &cfg(5_000, 1)).unwrap();
+    let info = s.dataset_info().unwrap();
+    assert!(info.synthetic);
+    assert_eq!(info.messages, 5_000);
+    assert_eq!(info.conversations, r.conversations);
+    assert_eq!(info.accounts, 3);
+    assert!(info.invites > 0);
+    assert_eq!(s.conversation_get(1).unwrap().msg_count, 500);
+    assert!(seed(&mut s, &cfg(10, 1)).is_err());
+}
+
+#[test]
+fn pagination_covers_everything_once_in_order() {
+    let s = seeded(4_000);
+    let ids = all_conversations(&s, ConversationFilter::All, None, 37);
+    let total = s.dataset_info().unwrap().conversations as usize;
+    assert_eq!(ids.len(), total);
+    assert_eq!(ids.iter().collect::<HashSet<_>>().len(), total);
+
+    let mut cursor = None;
+    let mut last = (i64::MAX, i64::MAX);
+    loop {
+        let p = s
+            .conversations_list(&ConversationQuery {
+                cursor,
+                limit: 50,
+                ..Default::default()
+            })
+            .unwrap();
+        for c in &p.items {
+            assert!((c.last_at, c.id) < last, "ordem decrescente");
+            last = (c.last_at, c.id);
+        }
+        match p.next_cursor {
+            Some(c) => cursor = Some(c),
+            None => break,
+        }
+    }
+}
+
+#[test]
+fn filters_and_folders() {
+    let s = seeded(4_000);
+    for id in all_conversations(&s, ConversationFilter::Unread, None, 100) {
+        assert!(s.conversation_get(id).unwrap().unread > 0);
+    }
+    for id in all_conversations(&s, ConversationFilter::Attachment, None, 100) {
+        assert!(s.conversation_get(id).unwrap().has_attachment);
+    }
+    // "Projetos" (1) inclui a subpasta "Aurora" (2).
+    let projetos: HashSet<i64> = all_conversations(&s, ConversationFilter::All, Some(1), 100)
+        .into_iter()
+        .collect();
+    let aurora: HashSet<i64> = all_conversations(&s, ConversationFilter::All, Some(2), 100)
+        .into_iter()
+        .collect();
+    assert!(aurora.contains(&1));
+    assert!(aurora.is_subset(&projetos));
+}
+
+#[test]
+fn messages_page_walks_the_big_conversation() {
+    let s = seeded(2_000);
+    let mut seen = HashSet::new();
+    let mut cursor: Option<String> = None;
+    let mut last = (i64::MAX, i64::MAX);
+    loop {
+        let p = s.messages_page(1, cursor.as_deref(), 60).unwrap();
+        for m in &p.items {
+            assert!((m.sent_at, m.id) < last);
+            last = (m.sent_at, m.id);
+            assert!(seen.insert(m.id));
+        }
+        match p.next_cursor {
+            Some(c) => cursor = Some(c),
+            None => break,
+        }
+    }
+    assert_eq!(seen.len(), 500);
+}
+
+#[test]
+fn invalid_cursor_is_rejected() {
+    let s = seeded(1_000);
+    let q = ConversationQuery {
+        cursor: Some("bogus".into()),
+        limit: 10,
+        ..Default::default()
+    };
+    assert_eq!(
+        s.conversations_list(&q).unwrap_err().code(),
+        "invalid_input"
+    );
+    assert_eq!(
+        s.messages_page(1, Some("c1.x.y"), 10).unwrap_err().code(),
+        "invalid_input"
+    );
+}
+
+#[test]
+fn search_finds_titles_ignoring_case_and_accents() {
+    let s = seeded(3_000);
+    let hits = s.search("AURORA projeto", None, 50).unwrap();
+    assert!(!hits.items.is_empty());
+    assert!(hits.items.iter().all(|h| h.conversation_id == 1));
+    assert!(hits.next_cursor.is_some(), "conversa 1 tem 500 mensagens");
+
+    let with = s.search("revisão", None, 50).unwrap().items.len();
+    let without = s.search("revisao", None, 50).unwrap().items.len();
+    assert_eq!(with, without);
+    assert!(with > 0);
+
+    assert!(s.search("", None, 10).unwrap().items.is_empty());
+    assert!(s.search("\"); DROP TABLE messages; --", None, 10).is_ok());
+    assert!(s.search(&"a".repeat(201), None, 10).is_err());
+}
+
+#[test]
+fn folder_rules() {
+    let s = seeded(1_000);
+    let f = s.folder_create("  Fornecedores ", None).unwrap();
+    assert_eq!(f.name, "Fornecedores");
+    assert!(
+        s.folder_create("fornecedores", None).is_err(),
+        "nome repetido no mesmo nível"
+    );
+    assert!(
+        s.folder_create("Fornecedores", Some(1)).is_ok(),
+        "mesmo nome em outro nível"
+    );
+    assert!(s.folder_create("x", Some(9_999)).is_err());
+    assert!(s.folder_create(&"x".repeat(81), None).is_err());
+    let r = s.folder_rename(f.id, "Parceiros").unwrap();
+    assert_eq!(r.name, "Parceiros");
+    assert!(s.folder_rename(f.id, "Clientes").is_err());
+    assert!(
+        s.folders_list()
+            .unwrap()
+            .iter()
+            .any(|f| f.name == "Parceiros")
+    );
+}
+
+#[test]
+fn invites_range_and_response() {
+    let s = seeded(3_000);
+    let list = s
+        .invites_range(NOW - 30 * 86_400, NOW + 30 * 86_400)
+        .unwrap();
+    assert!(!list.is_empty());
+    let inv = &list[0];
+    let msgs = s.messages_page(inv.conversation_id, None, 100).unwrap();
+    assert!(
+        msgs.items
+            .iter()
+            .any(|m| m.invite.as_ref().map(|i| i.id) == Some(inv.id))
+    );
+
+    let updated = s
+        .invite_respond(inv.id, Some(InviteResponse::Declined))
+        .unwrap();
+    assert_eq!(updated.my_response, Some(InviteResponse::Declined));
+    assert_eq!(s.invite_respond(inv.id, None).unwrap().my_response, None);
+    assert!(s.invite_respond(999_999, None).is_err());
+    assert!(s.invites_range(NOW, NOW).is_err());
+    assert!(s.invites_range(NOW, NOW + 200 * 86_400).is_err());
+}
+
+#[test]
+fn settings_roundtrip() {
+    let s = Store::open_in_memory().unwrap();
+    assert_eq!(s.settings_get().unwrap(), Settings::default());
+    let want = Settings {
+        theme: Theme::Dark,
+        density: Density::Compact,
+        rail_collapsed: true,
+        context_open: true,
+    };
+    assert_eq!(s.settings_update(&want).unwrap(), want);
+    assert_eq!(s.settings_get().unwrap(), want);
+}

@@ -1,0 +1,30 @@
+# Banco de dados (SQLite + FTS5)
+
+Configuração: `journal_mode=WAL`, `foreign_keys=ON`, `synchronous=NORMAL`, `busy_timeout=5000`, um writer. Migrations versionadas em `crates/mailflow-storage/migrations/NNNN_*.sql`, aplicadas em transação e registradas em `schema_migrations`.
+
+## Esquema da Fase 0 (implementado)
+| Tabela | Colunas principais | Observações |
+|---|---|---|
+| `accounts` | id, name, address, color | sintéticas |
+| `folders` | id, parent_id, name, kind (`local`/`imap`), position | hierarquia |
+| `conversations` | id, account_id, title, last_at, last_preview, unread, pinned, follow_up, has_attachment, folder_id, msg_count | projeção para a lista |
+| `messages` | id, conversation_id, account_id, sender, is_sent, sent_at, body_text, has_attachment, attachment_name, attachment_size | `body_text` só na Fase 0 (texto sintético). Na Fase 1 o corpo vem do `.eml` e só o texto indexável fica no FTS |
+| `invites` | id, conversation_id, message_id, title, starts_at, ends_at, location, organizer, attendees, my_response | sintético; vira `calendar_events` na Fase 3 |
+| `settings` | key, value | tema, densidade, faixa recolhida |
+| `messages_fts` | FTS5(subject, sender, body) `content=''`… | ver abaixo |
+
+### Índices (por consulta real)
+- Lista: `conversations(last_at DESC, id DESC)` e `(folder_id, last_at DESC, id DESC)`; filtro de não lidas usa índice parcial `WHERE unread > 0`.
+- Timeline: `messages(conversation_id, sent_at DESC, id DESC)`.
+- Agenda: `invites(starts_at)`.
+
+### Paginação
+Cursor opaco = base64 de `(last_at, id)` (keyset). Nunca `OFFSET`.
+
+### FTS5
+`messages_fts(title, sender, body, tokenize='unicode61 remove_diacritics 2')`, external content sobre `messages` (rowid = `messages.rowid`). Busca por prefixo com `*`; ranking `bm25`.
+
+## Esquema alvo (Fases 1–5, proposta)
+accounts, identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts, **calendar_events** (uid, sequence, method, organizer, dtstart, dtend, tzid, rrule_text, location, status, my_partstat, attendees_json, message_id, conversation_id; único em (account_id, uid)).
+
+Recuperação do índice a partir dos `.eml` e restauração via SQLite Backup API: Fase 1/4.

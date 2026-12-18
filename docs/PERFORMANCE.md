@@ -1,0 +1,157 @@
+# Desempenho
+
+Metas e protocolo vêm da [especificação §13](SPEC_MESTRE.md). Este documento registra o **método**, as **medições reais** e as **limitações**. Número que não foi medido não entra aqui.
+
+## Metas (desktop)
+
+| Cenário | Meta |
+|---|---|
+| Sem contas, em repouso | ≤ 100 MB |
+| 1 conta, 1.000 e-mails | ≤ 120 MB |
+| 3 contas, 50.000 e-mails | ≤ 150 MB em uso normal |
+| Conversa com 500 mensagens | ≤ 150 MB em uso normal |
+| Busca em 100.000 mensagens | ≤ 150 MB em uso normal |
+| CPU em repouso | 0 a 1 % |
+| Início quente até a UI utilizável | < 2 s |
+
+Memória sempre somada sobre **todos os processos do app**: `mailflow-desktop.exe` e os processos `msedgewebview2.exe` filhos (navegador, GPU, renderizador, rede, armazenamento, crashpad).
+
+## Método (Windows)
+
+- **Build:** release (`pnpm build`, LTO, `codegen-units=1`, `strip`).
+- **Script:** [scripts/bench-windows.ps1](../scripts/bench-windows.ps1). Ele abre o app com `MAILFLOW_BENCH=1` e, a cada ~500 ms, lê a árvore de processos (`Win32_Process`) e soma o `WorkingSetPrivate` de cada processo (`Win32_PerfRawData_PerfProc_Process`). Também registra `PrivateBytes` (memória comprometida) e o tempo total de CPU.
+- **Roteiro dentro do app** ([lib/bench.ts](../apps/desktop/src/lib/bench.ts)), igual em todas as execuções:
+  1. espera 3 s;
+  2. rola a lista por 2.000 linhas, carregando páginas de 100;
+  3. abre a conversa de 500 mensagens e carrega todas, rolando ao topo;
+  4. busca "proposta";
+  5. abre a Agenda em modo Mês ampliado;
+  6. volta às Conversas;
+  7. fica ocioso 30 s.
+
+  Cada etapa grava uma marca em `bench-marks.log` e segura o estado por 1,5 s, para as amostras caírem na fase certa.
+- **Ocioso:** mediana das amostras entre 10 s e 30 s depois da marca `idle_start`. CPU ociosa = ΔCPU de todos os processos / (tempo × 12 núcleos lógicos).
+- **Início:** tempo do início do processo Rust até a marca `ui_ready`, que é gravada dois quadros depois da primeira página da lista pintada. A coluna "lançamento até a UI" inclui também o `Start-Process`.
+- **Início quente:** o primeiro lançamento de cada cenário gera os dados e não é medido. O cache de arquivos do Windows não é esvaziado, porque isso exige reiniciar. Início a frio não foi medido.
+- **Três execuções por cenário.**
+
+## Ambiente da medição de 2026-12-18
+
+| Item | Valor |
+|---|---|
+| SO | Windows 10 Pro 22H2 (10.0.19045) |
+| CPU / RAM | AMD Ryzen 5 5600 (6 núcleos, 12 threads) / 15,9 GB |
+| WebView2 | 159.0.4402.55 (Evergreen) |
+| Build | release, commit da Fase 0 |
+| Flags do WebView2 | `--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --js-flags=--optimize-for-size` |
+| Dados | sintéticos e determinísticos (semente 20261218), gerados por `mailflow-storage` |
+
+## Resultados (Windows)
+
+Arquivos brutos: [benchmarks/results/windows-20261218-023909-summary.csv](../benchmarks/results/windows-20261218-023909-summary.csv) e as amostras `-samples.csv` (uma linha a cada ~600 ms).
+
+| Cenário | Início (mediana; mín.–máx.) | Ocioso (mediana; faixa das 3 execuções) | Pico máximo | CPU ociosa | Meta | Situação |
+|---|---|---|---|---|---|---|
+| Sem contas (`empty`) | 391 ms; 365–405 | **71,4 MB**; 71,3–71,6 | 73,1 MB | ≤ 0,01 % | ≤ 100 MB | atendida |
+| 1 conta, 1.000 mensagens (`small`) | 405 ms; 402–409 | **119,7 MB**; 117,4–121,0 | 157,8 MB (transitório, ver abaixo) | ≤ 0,02 % | ≤ 120 MB | **no limite**: 1 de 3 execuções acima (121,0) |
+| 3 contas, 50.000 mensagens (`standard`) | 392 ms; 386–397 | **126,8 MB**; 124,8–127,5 | 137,0 MB | ≤ 0,03 % | ≤ 150 MB | atendida |
+| 3 contas, 100.000 mensagens (`large`) | 411 ms; 407–436 | **118,8 MB**; 117,7–120,1 | 126,4 MB | ≤ 0,01 % | ≤ 150 MB | atendida |
+
+Picos por fase, maior valor entre as 3 execuções:
+
+| Cenário | Lista rolada | Conversa de 500 msgs | Busca | Agenda ampliada |
+|---|---|---|---|---|
+| small | 88,5 MB | 109,7 MB | 126,5 MB | 130,1 MB |
+| standard | 130,9 MB | 126,2 MB | 136,8 MB | 136,3 MB |
+| large | 125,1 MB | 122,7 MB | 126,4 MB | 122,9 MB |
+
+**Pico transitório de 157,8 MB** (`small`, execução 3, em t = 12,5 s). Foi uma única amostra, logo depois de voltar da Agenda para as Conversas, quando a lista e a linha do tempo são remontadas. Duração: menos de 1,2 s (a amostra seguinte, 0,6 s depois, já marcava 132,7 MB). Recuperação: 129 MB em 4 s e 117 MB ao fim do ocioso. Nas outras 11 execuções o pico não passou de 137 MB.
+
+**Composição típica** (`small`, ocioso depois do roteiro): renderizador ~52 MB, processo de GPU ~30 MB, navegador WebView2 ~24 MB, rede ~6 MB, armazenamento ~3 MB, crashpad ~2 MB, `mailflow-desktop.exe` ~5 MB. A memória quase não muda com o volume de dados (1k a 100k mensagens), porque a lista e a linha do tempo são virtualizadas. O custo vem da base do WebView depois que a interface é usada.
+
+**Memória comprometida (PrivateBytes)** chega a 375–414 MB com dados e 188 MB sem contas. Ela inclui reservas do V8 e da GPU que não estão residentes na RAM. Fica registrada como métrica auxiliar; a métrica das metas é o working set privado.
+
+Tempos do roteiro (mediana):
+
+| Operação | small | standard | large |
+|---|---|---|---|
+| Carregar a conversa de 500 msgs inteira (páginas de 50 rolando ao topo) | 148 ms | 153 ms | 152 ms |
+| Rolar 2.000 linhas da lista (rolagem programada, um quadro por tela) | 143 ms\* | 1.743 ms | 1.719 ms |
+
+\* A base `small` tem menos de 2.000 conversas, então a rolagem termina antes.
+
+### Redução aplicada: `--js-flags=--optimize-for-size`
+
+Medição pontual no cenário `small`, depois do roteiro, com o mesmo método por processo:
+
+| Flags do WebView2 | Renderizador | Total |
+|---|---|---|
+| padrão do Tauri | 90 MB | 163 MB |
+| + `--enable-low-end-device-mode` | 56 MB | 124 MB |
+| + `--js-flags=--optimize-for-size` (**adotado**) | 55 MB | 125 MB |
+| padrão + `--disable-gpu` | 90 MB | 139 MB |
+| `optimize-for-size` + `--disable-gpu` (**não adotado**, ver riscos) | 54 MB | 103 MB |
+
+Adotei `optimize-for-size` porque mexe só no heap do JavaScript. `low-end-device-mode` dá o mesmo ganho, mas também altera rasterização e caches.
+
+`--disable-gpu` economiza mais ~18 MB, porque o processo de GPU cai de 30 para 10 MB. Em troca, toda a composição passa para a CPU. Fluidez e CPU durante a rolagem e a animação da Agenda **não foram medidas** com essa opção, por isso ela não foi adotada.
+
+## Consultas SQLite
+
+[`mailflow-sqlbench`](../crates/mailflow-storage/src/bin/mailflow-sqlbench.rs), em release, 50 execuções por consulta depois de um aquecimento. Saídas completas: [50k](../benchmarks/results/sqlbench-50k-20261218.txt) e [100k](../benchmarks/results/sqlbench-100k-20261218.txt).
+
+| Consulta | 50k msgs: mediana / p95 | 100k msgs: mediana / p95 |
+|---|---|---|
+| Conversas: primeira página (100) | 0,086 / 0,096 ms | 0,090 / 0,110 ms |
+| Conversas: página 21 por cursor | 0,172 / 0,182 ms | 0,176 / 0,189 ms |
+| Conversas: pasta com subpasta | 0,206 / 0,249 ms | 0,205 / 0,225 ms |
+| Mensagens: 50 por cursor | 0,076 / 0,086 ms | 0,076 / 0,085 ms |
+| Busca "proposta" (termo comum) | 7,0 / 7,6 ms | 15,7 / 17,8 ms |
+| Busca "relatorio semanal" (sem acento) | 1,1 / 1,1 ms | 2,1 / 3,3 ms |
+| Agenda, 60 dias | 0,011 / 0,013 ms | 0,013 / 0,023 ms |
+
+Todas as consultas de lista, mensagens e agenda usam **índice de cobertura** (`EXPLAIN QUERY PLAN`). Banco de 15,5 MB com 50k mensagens e 30,8 MB com 100k.
+
+A busca por um termo muito comum cresce de forma linear com o número de ocorrências, porque o resultado é ordenado por recência e não por relevância. Ainda está bem abaixo de 100 ms, mas é o ponto a observar com 500k mensagens (Fase 3).
+
+## Referência: Thunderbird
+
+[scripts/bench-thunderbird-empty.ps1](../scripts/bench-thunderbird-empty.ps1) cria um perfil novo e temporário (`-profile <pasta> -no-remote`), sem contas, espera 40 s e mede 20 s com o mesmo método de árvore de processos. O perfil real do usuário não é usado.
+
+| App | Cenário | Ocioso (mediana das 3 execuções) | Pico | Processos |
+|---|---|---|---|---|
+| Thunderbird 162.0 | sem contas | 212,0 MB (210,2–212,7) | 216,6 MB | 6 |
+| MailFlow Fase 0 | sem contas | 71,4 MB (71,3–71,6) | 73,1 MB | 7 |
+
+As duas medições têm limites que impedem tirar conclusões mais amplas:
+
+- **Telas diferentes.** A tela do Thunderbird durante a medição não foi inspecionada (perfil novo, possivelmente com o assistente de conta aberto). O MailFlow mostra a interface vazia.
+- **Comparação com 50.000 mensagens: pendente.** Ela exige importar um mbox equivalente no Thunderbird e abrir a pasta pela interface, o que não foi automatizado.
+
+## Linux
+
+[scripts/bench-linux.sh](../scripts/bench-linux.sh), que soma o PSS da árvore via `/proc/<pid>/smaps_rollup`, está escrito mas **não foi executado**: não há distribuição Linux disponível no ambiente da Fase 0. Nenhum número de Linux é afirmado.
+
+## Não medido ainda
+
+- Início a frio.
+- Execução de 24 h.
+- I/O e disco durante a rolagem.
+- Fluidez (tempo de quadro) e CPU durante a rolagem.
+- Bandeja do sistema.
+- Instalador.
+- Renderização de HTML de e-mail.
+- Sync.
+- Anexos.
+
+Cada item entra na fase em que o recurso correspondente existir.
+
+## Como reproduzir
+
+```powershell
+pnpm install
+pnpm build
+powershell -ExecutionPolicy Bypass -File scripts\bench-windows.ps1 -Runs 3
+powershell -ExecutionPolicy Bypass -File scripts\bench-thunderbird-empty.ps1 -Runs 3
+cargo run --release -p mailflow-storage --bin mailflow-sqlbench -- --messages 100000 --dir <pasta-temporária>
+```

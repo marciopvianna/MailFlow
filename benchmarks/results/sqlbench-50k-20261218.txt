@@ -1,0 +1,20 @@
+﻿banco: %LOCALAPPDATA%\MailFlow-dev\sqlbench\mailflow-bench-3-50000.sqlite3 (15.5 MB)
+execuções por consulta: 50
+
+consulta                                     mediana ms     p95 ms
+conversas: primeira página (100)                  0.087      0.139
+conversas: página 21 (cursor)                     0.175      0.182
+conversas: não lidas                              0.090      0.093
+conversas: pasta Projetos (com subpasta)          0.268      0.294
+mensagens: 50 mais novas (conversa 1)             0.077      0.095
+mensagens: 50 anteriores (cursor)                 0.080      0.086
+busca: "proposta" (50)                            7.208      8.348
+busca: "relatorio semanal" sem acento             1.075      1.822
+busca: prefixo "homolog"                          7.863     10.118
+agenda: 60 dias                                   0.013      0.025
+
+planos de consulta (EXPLAIN QUERY PLAN):
+  lista      SEARCH conversations USING COVERING INDEX conv_recent (last_at<?)
+  não lidas  SCAN conversations USING COVERING INDEX conv_unread
+  mensagens  SEARCH messages USING COVERING INDEX msg_conv (conversation_id=?)
+  agenda     SEARCH invites USING COVERING INDEX invites_start (starts_at>? AND starts_at<?)

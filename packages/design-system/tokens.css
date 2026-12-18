@@ -1,0 +1,31 @@
+/* MailFlow design tokens: paleta "Cobalto e limão" (ADR 0002, docs/DESIGN_SYSTEM.md).
+   Tema: atributo data-theme="light" | "dark" no <html>; sem atributo = segue o sistema. */
+
+:root {
+  color-scheme: light dark;
+
+  --mf-slab: light-dark(#1E3A8A, #172B66);
+  --mf-sent: light-dark(#1E3A8A, #3557C4);
+  --mf-accent: #D4EC5A;
+  --mf-on-accent: #1B1A2E;
+  --mf-accent-ink: light-dark(#6B8500, #D4EC5A); /* só traço gráfico no tema claro */
+
+  --mf-ink: light-dark(#1B1A2E, #EEEBF7);
+  --mf-ink-2: light-dark(#5E5C70, #A9A5BD);
+  --mf-paper: light-dark(#FBFBF9, #1D1A2A);
+  --mf-desk: light-dark(#F1F0F4, #15131F);
+  --mf-received: light-dark(#FFFFFF, #262236);
+  --mf-line: light-dark(#DFDDE6, #302B42);
+  --mf-hover: light-dark(#EFEDF5, #252135);
+  --mf-selected: color-mix(in srgb, var(--mf-sent) 14%, var(--mf-paper));
+  --mf-danger: light-dark(#B3261E, #FF8A80);
+
+  --mf-font: "Atkinson Hyperlegible Next", "Segoe UI", system-ui, sans-serif;
+  --mf-radius-s: 7px;
+  --mf-radius: 9px;
+  --mf-radius-l: 12px;
+  --mf-ease: cubic-bezier(.3, .7, .2, 1);
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4">
+  <title>MailFlow</title>
+  <path d="M43 6L7 20l13 5.5L25.5 39z" stroke="#1E3A8A"/>
+  <path d="M43 6L20 25.5" stroke="#1E3A8A"/>
+  <path d="M17 31c-3.5 3-7.5 4-12 3.5" stroke="#6B8500"/>
+  <path d="M14 39.5c-3 1.2-6 1.2-9.5.2" stroke="#6B8500" opacity=".55"/>
+</svg>

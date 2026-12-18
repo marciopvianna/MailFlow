@@ -1,0 +1,28 @@
+# Build
+target/
+node_modules/
+dist/
+apps/desktop/src-tauri/gen/
+
+# Dados locais (nunca versionar e-mails, bancos, backups ou segredos)
+data/
+*.sqlite3
+*.sqlite3-*
+*.db
+*.eml
+*.mbox
+backups/
+dumps/
+*.dump
+.env
+.env.*
+*.pem
+*.key
+tokens/
+
+# Editor e SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.claude/settings.local.json

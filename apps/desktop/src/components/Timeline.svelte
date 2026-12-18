@@ -1,0 +1,248 @@
+<script lang="ts">
+  import { tick, untrack } from 'svelte';
+  import Icon from '../lib/Icon.svelte';
+  import InviteCard from './InviteCard.svelte';
+  import { VarList } from '../lib/virtual';
+  import { dayLabel, fileSize, sameDay, timeHM } from '../lib/format';
+  import { errorMessage, messagesPage, type ConversationSummary, type Invite, type MessageItem } from '../lib/api';
+
+  let {
+    conversation,
+    focusMessageId = null,
+    contextOpen,
+    ontogglectx,
+    oninvite,
+  }: {
+    conversation: ConversationSummary;
+    focusMessageId?: number | null;
+    contextOpen: boolean;
+    ontogglectx: () => void;
+    oninvite?: (inv: Invite) => void;
+  } = $props();
+
+  const FIRST = 20;
+  const OLDER = 50;
+  const OVERSCAN = 600;
+  const MAX_JUMP = 5000;
+
+  // Ordem cronológica (mais antiga primeiro). O servidor devolve da mais nova para a mais antiga.
+  let msgs = $state<MessageItem[]>([]);
+  let cursor: string | null = null;
+  let done = $state(false);
+  let loading = $state(false);
+  let error = $state<string | null>(null);
+  let generation = 0;
+
+  const list = new VarList(84);
+  let version = $state(0);
+  let el = $state<HTMLDivElement>();
+  let scrollTop = $state(0);
+  let viewport = $state(600);
+  let stick = true;
+  let draft = $state('');
+
+  const range = $derived.by(() => {
+    void version;
+    return list.range(scrollTop, viewport, OVERSCAN);
+  });
+  const total = $derived.by(() => {
+    void version;
+    return list.total();
+  });
+  const offsets = $derived.by(() => {
+    void version;
+    return list.offsets();
+  });
+
+  function groupStart(i: number): boolean {
+    if (i === 0) return true;
+    const a = msgs[i - 1];
+    const b = msgs[i];
+    return a.sender !== b.sender || a.is_sent !== b.is_sent || b.sent_at - a.sent_at > 600 || !sameDay(a.sent_at, b.sent_at);
+  }
+  const newDay = (i: number) => i === 0 || !sameDay(msgs[i - 1].sent_at, msgs[i].sent_at);
+
+  // Um único ResizeObserver para todas as linhas visíveis.
+  const ro = new ResizeObserver((entries) => {
+    let changed = false;
+    let above = 0;
+    for (const e of entries) {
+      const node = e.target as HTMLElement;
+      const i = Number(node.dataset.index);
+      const h = Math.ceil(e.borderBoxSize?.[0]?.blockSize ?? node.offsetHeight);
+      const top = list.offsetOf(i);
+      const d = list.set(i, h);
+      if (d !== 0) {
+        changed = true;
+        if (el && top < el.scrollTop) above += d;
+      }
+    }
+    if (!changed) return;
+    version++;
+    if (!el) return;
+    if (stick) {
+      tick().then(() => el && (el.scrollTop = el.scrollHeight));
+    } else if (above !== 0) {
+      el.scrollTop += above;
+    }
+  });
+
+  function measure(node: HTMLElement) {
+    ro.observe(node);
+    return { destroy: () => ro.unobserve(node) };
+  }
+
+  async function fetchPage(limit: number): Promise<MessageItem[] | null> {
+    const gen = generation;
+    const page = await messagesPage(conversation.id, cursor, limit);
+    if (gen !== generation) return null;
+    cursor = page.next_cursor;
+    done = page.next_cursor === null;
+    return page.items.slice().reverse();
+  }
+
+  async function loadInitial() {
+    generation++;
+    msgs = [];
+    cursor = null;
+    done = false;
+    error = null;
+    stick = true;
+    list.reset(0);
+    version++;
+    loading = true;
+    try {
+      const older = await fetchPage(FIRST);
+      if (!older) return;
+      msgs = older;
+      list.reset(older.length);
+      version++;
+      await tick();
+      if (el) el.scrollTop = el.scrollHeight;
+      if (focusMessageId !== null) await jumpTo(focusMessageId);
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function loadOlder(): Promise<number> {
+    if (loading || done || !el) return 0;
+    loading = true;
+    try {
+      const older = await fetchPage(OLDER);
+      if (!older || older.length === 0) return 0;
+      const prev = el.scrollTop;
+      const added = list.prepend(older.length);
+      msgs = older.concat(msgs);
+      version++;
+      await tick();
+      el.scrollTop = prev + added;
+      scrollTop = el.scrollTop;
+      return older.length;
+    } catch (e) {
+      error = errorMessage(e);
+      return 0;
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function jumpTo(messageId: number) {
+    let idx = msgs.findIndex((m) => m.id === messageId);
+    while (idx < 0 && !done && msgs.length < MAX_JUMP) {
+      if ((await loadOlder()) === 0) break;
+      idx = msgs.findIndex((m) => m.id === messageId);
+    }
+    if (idx < 0 || !el) return;
+    stick = false;
+    el.scrollTop = Math.max(0, list.offsetOf(idx) - 80);
+    scrollTop = el.scrollTop;
+  }
+
+  /** Usado pelo benchmark: carrega a conversa inteira rolando para o topo. */
+  export async function loadAll(): Promise<number> {
+    while (!done) {
+      if (el) el.scrollTop = 0;
+      if ((await loadOlder()) === 0 && !done) await new Promise((r) => setTimeout(r, 10));
+      await new Promise(requestAnimationFrame);
+    }
+    return msgs.length;
+  }
+
+  $effect(() => {
+    void conversation.id;
+    untrack(() => loadInitial());
+  });
+
+  $effect(() => {
+    const id = focusMessageId;
+    if (id !== null) untrack(() => msgs.length > 0 && jumpTo(id));
+  });
+
+  $effect(() => () => ro.disconnect());
+
+  function onscroll() {
+    if (!el) return;
+    scrollTop = el.scrollTop;
+    stick = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+    if (scrollTop < 400) loadOlder();
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    // Enter cria nova linha; o envio só existe a partir da Fase 2.
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) e.preventDefault();
+  }
+</script>
+
+<section class="conv" aria-label="Conversa">
+  <header class="th">
+    <div class="grow">
+      <h3>{conversation.title}</h3>
+      <p>{conversation.participants}, {conversation.msg_count} mensagens</p>
+    </div>
+    <button class="ib" title={contextOpen ? 'Ocultar detalhes' : 'Mostrar detalhes'} aria-pressed={contextOpen} onclick={ontogglectx}>
+      <Icon name="panel" />
+    </button>
+  </header>
+
+  <div class="tl" bind:this={el} bind:clientHeight={viewport} {onscroll} role="log" aria-label="Mensagens">
+    {#if error}<div class="tl-empty" role="alert">{error}</div>{/if}
+    {#if !done && msgs.length > 0}<div class="top-loader">Carregando mensagens anteriores…</div>{/if}
+    <div class="spacer-box" style:height="{total}px">
+      {#each msgs.slice(range.start, range.end) as m, k (m.id)}
+        {@const i = range.start + k}
+        <div class="row" data-index={i} use:measure style:transform="translateY({offsets[i]}px)">
+          {#if newDay(i)}<div class="day">{dayLabel(m.sent_at)}</div>{/if}
+          <div class="m" class:me={m.is_sent}>
+            {#if groupStart(i)}
+              <div class="mh">
+                {#if !m.is_sent}<b>{m.sender}</b>{/if}<time>{timeHM(m.sent_at)}</time>
+              </div>
+            {/if}
+            {#if m.body}<div class="bb">{m.body}</div>{/if}
+            {#if m.attachment && !m.invite}
+              <div class="att">
+                <span class="doc"><Icon name="file" size={26} /></span>
+                <div><b>{m.attachment.name}</b><small>{fileSize(m.attachment.size)}</small></div>
+                <button class="ib" title="Abrir anexo (disponível na Fase 2)" disabled><Icon name="down" /></button>
+              </div>
+            {/if}
+          </div>
+          {#if m.invite}<InviteCard invite={m.invite} onchange={oninvite} />{/if}
+        </div>
+      {/each}
+    </div>
+    {#if done && msgs.length === 0 && !loading && !error}<div class="tl-empty">Sem mensagens.</div>{/if}
+  </div>
+
+  <div class="cmp">
+    <div class="line">
+      <button class="ib" title="Anexar (disponível na Fase 2)" disabled><Icon name="clip" /></button>
+      <textarea rows="1" placeholder="Escreva uma mensagem" aria-label="Mensagem" bind:value={draft} {onkeydown}></textarea>
+      <button class="send" disabled title="O envio chega na Fase 2">Enviar</button>
+    </div>
+    <div class="hint">O envio chega na Fase 2. Nada sai deste computador.</div>
+  </div>
+</section>

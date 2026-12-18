@@ -1,0 +1,16 @@
+﻿seed: 3 contas, 11874 conversas, 100000 mensagens, 10 convites em 0.9 s
+banco: %LOCALAPPDATA%\MailFlow-dev\sqlbench\mailflow-bench-3-100000.sqlite3 (30.8 MB)
+execuções por consulta: 50
+
+consulta                                     mediana ms     p95 ms
+conversas: primeira página (100)                  0.090      0.110
+conversas: página 21 (cursor)                     0.176      0.189
+conversas: não lidas                              0.090      0.101
+conversas: pasta Projetos (com subpasta)          0.205      0.225
+mensagens: 50 mais novas (conversa 1)             0.073      0.094
+mensagens: 50 anteriores (cursor)                 0.076      0.085
+busca: "proposta" (50)                           15.744     17.769
+busca: "relatorio semanal" sem acento             2.069      3.260
+busca: prefixo "homolog"                         14.169     17.108
+agenda: 60 dias                                   0.013      0.023
+

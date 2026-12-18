@@ -1,0 +1,28 @@
+# Segurança e privacidade
+
+## Threat model inicial (STRIDE resumido)
+| Fronteira | Ameaça | Controle |
+|---|---|---|
+| HTML de e-mail → UI | XSS, exfiltração por CSS, rastreamento, navegação | Sanitização (ammonia) + visualização isolada sem IPC, CSP sem scripts, bloqueio de recursos remotos por padrão |
+| Anexos | Execução, path traversal, bombas de descompressão | Nomes sanitizados, staging, sem execução automática, limites de tamanho/expansão |
+| Convites .ics | Texto malicioso, URLs, arquivos gigantes | Texto tratado como não confiável, limite de tamanho, URLs nunca abertas sem ação explícita |
+| IPC | Comando privilegiado chamado por conteúdo | Capabilities mínimas; conteúdo isolado não tem acesso ao IPC; validação de DTO no backend |
+| Banco/arquivos locais | Leitura por outro usuário | Diretório por usuário com permissões restritas; EML em claro documentado como trade-off |
+| Credenciais | Vazamento em logs/backup/QR | Cofre do SO; redaction de logs; nunca em backup ou QR |
+| OAuth/Drive | Escopo excessivo, token roubado | PKCE, navegador externo, escopo mínimo (drive.file/app folder) |
+| Restauração | Backup adulterado | Manifesto com hashes, AEAD, staging |
+| Atualizações | Binário adulterado | Builds assinados, verificação de origem (Fase 7) |
+
+## Fase 0 — controles aplicados
+- CSP restritiva em `tauri.conf.json` (`default-src 'self'`; sem `unsafe-eval`; `img-src 'self' data:`; sem conexões externas).
+- Capabilities: só `core:default` para a janela principal; nenhum plugin de shell/fs/http.
+- Commands validam limites (`limit ≤ 100`, tamanho da busca ≤ 200 caracteres, nome de pasta ≤ 80).
+- Devtools desligadas no build release (padrão do Tauri 2 sem feature `devtools`).
+- Dados 100% sintéticos; nenhum segredo no repositório.
+
+## Checklist permanente
+- [ ] Nenhum segredo/body/assunto/destinatário em logs ou eventos.
+- [ ] Toda string de e-mail renderizada como texto, nunca `{@html}` sem sanitização.
+- [ ] Consultas SQL parametrizadas.
+- [ ] `cargo audit` / `pnpm audit` antes de cada release; SBOM e licenças antes de distribuir.
+- [ ] Telemetria desligada (não existe).
