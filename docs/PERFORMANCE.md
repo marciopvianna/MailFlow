@@ -42,7 +42,7 @@ Memória sempre somada sobre **todos os processos do app**: `mailflow-desktop.ex
 | SO | Windows 10 Pro 22H2 (10.0.19045) |
 | CPU / RAM | AMD Ryzen 5 5600 (6 núcleos, 12 threads) / 15,9 GB |
 | WebView2 | 159.0.4402.55 (Evergreen) |
-| Build | release, commit da Fase 0 |
+| Build | release, commit da Fase 0 (a medição da Fase 1 está na seção própria) |
 | Flags do WebView2 | `--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --js-flags=--optimize-for-size` |
 | Dados | sintéticos e determinísticos (semente 20261218), gerados por `mailflow-storage` |
 
@@ -95,6 +95,23 @@ Medição pontual no cenário `small`, depois do roteiro, com o mesmo método po
 Adotei `optimize-for-size` porque mexe só no heap do JavaScript. `low-end-device-mode` dá o mesmo ganho, mas também altera rasterização e caches.
 
 `--disable-gpu` economiza mais ~18 MB, porque o processo de GPU cai de 30 para 10 MB. Em troca, toda a composição passa para a CPU. Fluidez e CPU durante a rolagem e a animação da Agenda **não foram medidas** com essa opção, por isso ela não foi adotada.
+
+## Fase 1: nova medição (2026-12-18, 09:16–09:28)
+
+Mesmo método, máquina e roteiro da Fase 0. Mudanças no executável desde então: perfil com bloqueio e verificação de integridade no início (em thread própria), cofre, protocolo `mfview`, tela Configurações e **WebView sem rede** (`--proxy-server=http://0.0.0.0:1 --proxy-bypass-list=<-loopback>`). Arquivo bruto: [windows-20261218-091651-summary.csv](../benchmarks/results/windows-20261218-091651-summary.csv).
+
+| Cenário | Início (mediana; mín.–máx.) | Ocioso (mediana; faixa) | Pico máximo | Fase 0 (ocioso) | Meta | Situação |
+|---|---|---|---|---|---|---|
+| `empty` | 398 ms; 384–419 | **72,3 MB**; 72,3–75,6 | 77,0 MB | 71,4 MB | ≤ 100 MB | atendida |
+| `small` | 385 ms; 375–437 | **120,2 MB**; 115,2–120,5 | 142,0 MB | 119,7 MB | ≤ 120 MB | **no limite**: 2 de 3 execuções acima (120,2 e 120,5) |
+| `standard` | 388 ms; 380–407 | **121,8 MB**; 118,9–127,0 | 131,4 MB | 126,8 MB | ≤ 150 MB | atendida |
+| `large` | 411 ms; 404–411 | **124,6 MB**; 124,2–125,9 | 139,5 MB | 118,8 MB | ≤ 150 MB | atendida |
+
+CPU ociosa ≤ 0,08 % em todas as execuções. Picos por fase (maior das 3): conversa de 500 mensagens 134,2 / 122,7 / 130,3 MB e busca 142,0 / 129,5 / 139,5 MB (small / standard / large).
+
+Leitura: a fundação não mudou a memória de forma mensurável. As diferenças de −5 a +6 MB entre as fases ficam dentro da variação entre execuções da mesma fase (até 8 MB em `standard`). O cenário `small` continua encostado na meta de 120 MB. A opção de reduzir sem alterar a interface continua sendo `--disable-gpu` (cerca de −18 MB, custo de CPU e fluidez não medido); decisão pendente, a tomar com medição de rolagem.
+
+Ressalva: durante parte desta medição rodei `cargo test` (cerca de 1 min de CPU) em paralelo. Os números de memória são da árvore de processos do app e não incluem o compilador. Os tempos de início podem ter sido afetados; o maior deles (437 ms) ainda está muito abaixo da meta de 2 s.
 
 ## Consultas SQLite
 

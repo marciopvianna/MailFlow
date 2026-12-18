@@ -38,6 +38,7 @@ Especificação oficial: [docs/SPEC_MESTRE.md](docs/SPEC_MESTRE.md). Em caso de 
 
 ## Segurança
 - HTML de e-mail é sempre não confiável: sanitizar, visualizar isolado sem IPC, bloquear scripts, navegação e recursos remotos; imagens externas só com confirmação.
+- Conteúdo de e-mail só pelo protocolo `mfview` em iframe `sandbox=""` (sem `allow-scripts`/`allow-same-origin`): sem sandbox o iframe recebe o IPC do Tauri (ADR 0009). O WebView do release roda sem rede; recurso remoto confirmado é buscado pelo backend. Rodar `scripts/selftest-isolation.ps1` após mudar o visualizador, a CSP ou o WebView2.
 - Credenciais só no cofre do SO; nunca em texto puro, código, logs ou backups.
 - Capabilities Tauri mínimas, CSP restritiva, devtools desligadas no release.
 - Nunca rodar testes destrutivos contra contas reais/pessoais; só contas de teste autorizadas.

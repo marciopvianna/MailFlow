@@ -558,7 +558,7 @@ impl Store {
                 .map_err(db_err)?
         };
         for (account, messages) in accounts {
-            for (rel, id) in list_eml(root, account, messages)? {
+            for (rel, id) in list_eml(account, messages)? {
                 if known.contains(&rel) {
                     continue;
                 }
@@ -653,11 +653,7 @@ impl Store {
 
 /// `.eml` publicados de uma conta: (caminho relativo, id). Só aceita a forma
 /// `AAAA/MM/<uuid>.eml`; o resto é ignorado (nunca apagado).
-fn list_eml(
-    root: &Path,
-    account: &str,
-    messages: &Path,
-) -> Result<Vec<(String, String)>, CoreError> {
+fn list_eml(account: &str, messages: &Path) -> Result<Vec<(String, String)>, CoreError> {
     let mut out = Vec::new();
     let years = match fs::read_dir(messages) {
         Ok(rd) => rd,
@@ -692,7 +688,6 @@ fn list_eml(
                 if u.hyphenated().to_string() != stem || !f.path().is_file() {
                     continue;
                 }
-                let _ = root;
                 out.push((
                     format!("accounts/{account}/messages/{yn}/{mn}/{fname}"),
                     stem.to_string(),

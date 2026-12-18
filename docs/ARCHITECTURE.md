@@ -1,6 +1,6 @@
 # Arquitetura
 
-Monólito modular, local-first, offline-first, orientado a eventos. Sem servidor próprio. Status: **proposta** até o gate da Fase 0 (ADR 0001).
+Monólito modular, local-first, offline-first, orientado a eventos. Sem servidor próprio. Status: confirmada no gate da Fase 0 (ADR 0001); Fase 1 implementada.
 
 ## Camadas
 ```mermaid
@@ -8,7 +8,8 @@ flowchart TD
     UI["Svelte 5 (apps/desktop/src)"] --> IPC["Tauri IPC: commands tipados + eventos compactos"]
     IPC --> APP["Application services (src-tauri)"]
     APP --> CORE["mailflow-core: entidades, DTOs, contratos, erros"]
-    APP --> STOR["mailflow-storage: SQLite+FTS5, migrations, (EML na Fase 1)"]
+    APP --> STOR["mailflow-storage: SQLite+FTS5, migrations, perfil, EML durável"]
+    APP --> VAULT["mailflow-vault: cofre do SO"]
     APP -.Fase 2.-> MAIL["mailflow-mail: IMAP/POP3/SMTP/MIME"]
     APP -.Fase 3.-> THREAD["mailflow-threading"]
     APP -.Fase 4.-> BACK["mailflow-backup"]
@@ -30,6 +31,19 @@ Linhas tracejadas: crates ainda não criados (criados apenas na fase em que ganh
 | App Tauri | apps/desktop/src-tauri | commands, estado (pool de conexão), diagnóstico de memória |
 | UI | apps/desktop/src | layout aprovado, listas virtualizadas, Agenda, tema |
 
+## Fase 1 — o que entrou
+| Peça | Onde | Papel |
+|---|---|---|
+| perfil | `mailflow-storage/src/profile.rs` | pasta de dados, recusa de local inseguro, bloqueio de instância (ADR 0006) |
+| EML durável | `mailflow-storage/src/eml.rs` | journal, publicação sem sobrescrever, recuperação (ADR 0007) |
+| `mailflow-vault` | crates/mailflow-vault | cofre do SO via keyring-core (ADR 0008) |
+| visualizador | `src-tauri/src/viewer.rs` | protocolo `mfview`, CSP de resposta (ADR 0009) |
+| autoteste | `src-tauri/src/selftest.rs` | espião TCP + canário de IPC (só com `MAILFLOW_SELFTEST`) |
+
+Commands novos: `app_info`, `storage_status`, `storage_set_location {path}`, `storage_reset_location`, `vault_status`, e os do autoteste (`selftest_info`, `selftest_canary`, `selftest_finish`; inertes sem `MAILFLOW_SELFTEST`).
+
+Eventos: `storage_recovered` (contagens da recuperação, sem nomes de arquivo) e `storage_warning` (`recovery_failed`). A recuperação roda numa thread própria, fora da thread da janela.
+
 ## Contratos IPC (Fase 0)
 | Command | Entrada | Saída |
 |---|---|---|
@@ -45,4 +59,4 @@ Linhas tracejadas: crates ainda não criados (criados apenas na fase em que ganh
 Eventos (Fase 0): nenhum além do ciclo de vida do Tauri. A partir da Fase 1: `conversation_updated`, `sync_status`, etc. (spec §14).
 
 ## Dados de execução
-`%LOCALAPPDATA%\MailFlow-dev\` na Fase 0 (banco sintético). Caminho configurável e modo portátil a partir da Fase 1 (docs/STORAGE.md).
+Ver docs/STORAGE.md (ordem de resolução da pasta, modo portátil, arquivos de controle).

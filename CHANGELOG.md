@@ -4,6 +4,16 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+### Fase 1: fundação
+
+- Perfil de dados: pasta padrão, modo portátil (arquivo `portable`), pasta escolhida em Configurações (nova ou vazia, vale no próximo início) e `MAILFLOW_DATA_DIR`; recusa de unidade de rede, mídia removível e pastas sincronizadas; bloqueio de instância (ADR 0006).
+- Armazenamento `.eml` durável com journal, publicação sem sobrescrever, deduplicação e recuperação rápida/completa; migration 0002 (ADR 0007).
+- Cofre do SO no crate `mailflow-vault` (ADR 0008).
+- Visualizador isolado (`mfview`, iframe sandbox, CSP de resposta) e WebView sem rede no release; autoteste no WebView2 real (ADR 0009).
+- Tela Configurações (Aparência, Contas, Armazenamento, Segurança, Sobre); eventos `storage_recovered` e `storage_warning`.
+- Teste automatizado de contraste dos tokens; foco na faixa cobalto passa a usar o limão; novo token `--mf-control-line`.
+- CI no GitHub Actions (Windows e Linux) com auditoria de dependências.
+
 ### Licença
 
 - Projeto licenciado sob GPL-3.0-only (`LICENSE`, ADR 0005). Gate da Fase 0 aprovado em 2026-12-18.

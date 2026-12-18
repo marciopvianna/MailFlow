@@ -16,8 +16,21 @@ Prioridade: P0 = bloqueia o gate da fase; P1 = esperado na fase; P2 = desejável
 | 0.9 | Script Linux escrito (não executado aqui) | P2 | P |
 | 0.10 | Testes unitários Rust/TS, clippy, fmt, svelte-check | P0 | M |
 
-## Fase 1 — Fundação (rascunho)
-Storage EML durável com journal e recuperação (P0, G) · caminho de dados configurável + portátil + lock de perfil (P0, M) · cofre do SO via keyring (P0, M) · eventos IPC (P1, P) · ícones do app gerados do logo (P1, P) · teste de contraste automatizado (P1, P) · CI Windows/Linux (P1, M).
+## Fase 1 — Fundação
+| # | Item | Prio | Tam | Estado |
+|---|---|---|---|---|
+| 1.1 | Storage EML durável: journal, publicação sem sobrescrever, deduplicação, recuperação rápida/completa (ADR 0007) | P0 | G | feito; crash real testado nos 5 pontos |
+| 1.2 | Perfil: pasta padrão/portátil/escolhida/variável, recusa de rede/removível/sincronizada, bloqueio de instância (ADR 0006) | P0 | M | feito; sem migração de dados (pendente para quando houver dados reais) |
+| 1.3 | Cofre do SO (`mailflow-vault`, ADR 0008) | P0 | M | feito no Windows (cofre real testado); Linux só compila no CI |
+| 1.4 | Visualizador isolado + WebView sem rede + autoteste no WebView2 (ADR 0009) | P0 | M | feito; WebKitGTK não testado |
+| 1.5 | Eventos IPC (`storage_recovered`, `storage_warning`) e commands de armazenamento/cofre/app | P1 | P | feito |
+| 1.6 | Tela Configurações (Aparência, Contas, Armazenamento, Segurança, Sobre) | P1 | M | feito |
+| 1.7 | Teste de contraste automatizado (tokens reais, 2 temas) | P1 | P | feito; 2 problemas de foco corrigidos |
+| 1.8 | CI Windows/Linux + auditoria de dependências | P1 | M | escrito; **primeira execução depende do push** |
+| 1.9 | Ícones do app gerados do logo | P1 | P | já feito na Fase 0 |
+| 1.10 | Migration 0002 (`eml_objects`, `storage_journal`) | P0 | P | feito |
+
+Fora da Fase 1, de propósito: Contatos (Fase 3, precisa de contas reais); migração da pasta de dados com cópia/verificação; sanitizador HTML (Fase 3).
 
 ## Fases 2–7
 Ver ROADMAP.md; detalhar ao fim do gate anterior.

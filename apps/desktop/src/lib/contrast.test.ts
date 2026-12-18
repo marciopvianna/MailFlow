@@ -1,3 +1,4 @@
+/// <reference types="node" />
 // Contraste WCAG 2.x dos tokens reais (packages/design-system/tokens.css),
 // nos temas claro e escuro. Texto: 4,5:1 (AA). Componentes e gráficos: 3:1
 // (critério 1.4.11). Falha se alguém mudar um token e quebrar um par.

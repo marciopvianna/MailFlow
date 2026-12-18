@@ -4,7 +4,7 @@
 
 Cliente de e-mail desktop leve, com cara de conversa. Cada troca de e-mails vira uma linha do tempo, como num app de mensagens, sem caixas de entrada, enviados e lixeira na barra lateral. Os e-mails ficam no seu computador, com backup que você controla.
 
-> **Estado: Fase 0 (viabilidade).** O app abre com **dados sintéticos** gerados localmente para medir desempenho e validar a interface. Ainda não conecta contas reais, não envia e não recebe e-mails. Veja o [roteiro](docs/ROADMAP.md).
+> **Estado: Fase 1 (fundação).** O app ainda abre com **dados sintéticos** gerados localmente. Ainda não conecta contas reais, não envia e não recebe e-mails. A fundação para isso já está pronta e testada: armazenamento `.eml` durável, cofre do sistema e visualizador isolado. Veja o [roteiro](docs/ROADMAP.md).
 
 ## O que já existe
 
@@ -12,6 +12,10 @@ Cliente de e-mail desktop leve, com cara de conversa. Cada troca de e-mails vira
 - Pastas personalizadas (criar e renomear), filtros e busca de texto completo (SQLite FTS5, sem acentos e sem diferença de maiúsculas).
 - Agenda de convites `.ics` em lista e em grade mensal, com modo ampliado, e cartão de convite na conversa (respostas só mudam o estado local nesta fase).
 - Tema claro, escuro ou do sistema e três densidades, salvos localmente.
+- Tela Configurações com aparência, armazenamento (pasta, espaço, integridade dos arquivos) e teste do cofre do sistema.
+- Armazenamento de `.eml` à prova de queda: cada mensagem é gravada inteira ou não é gravada, e a verificação no início corrige o que um travamento deixar para trás ([ADR 0007](docs/adr/0007-armazenamento-eml-duravel.md)).
+- Senhas e tokens só no cofre do sistema (Gerenciador de Credenciais no Windows, Secret Service no Linux) ([ADR 0008](docs/adr/0008-cofre-de-credenciais.md)).
+- Conteúdo de e-mail exibido isolado, sem scripts e sem rede; a janela do app não acessa a internet ([ADR 0009](docs/adr/0009-visualizador-isolado.md)).
 
 ## Pilha
 
@@ -25,11 +29,20 @@ Requisitos: Rust estável (no Windows, toolchain MSVC e Visual Studio Build Tool
 pnpm install
 pnpm dev          # app em modo desenvolvimento
 pnpm test         # testes da interface (vitest)
-cargo test        # testes do núcleo e do armazenamento
+cargo test        # testes do núcleo, armazenamento (inclui crash real) e cofre em memória
 pnpm build        # executável release em target/release/
+
+cargo test -p mailflow-vault -- --ignored                                     # cofre real do SO
+powershell -ExecutionPolicy Bypass -File scripts\selftest-isolation.ps1     # isolamento no WebView2 (após pnpm build)
 ```
 
-Os dados sintéticos ficam fora do repositório: no Windows em `%LOCALAPPDATA%\MailFlow-dev`, no Linux em `~/.local/share/mailflow-dev`. Para usar outra pasta, defina `MAILFLOW_DATA_DIR`.
+Os dados ficam fora do repositório: no Windows em `%LOCALAPPDATA%\MailFlow-dev`, no Linux em `~/.local/share/mailflow-dev` (o banco em `database/mailflow.sqlite3`). Outras opções:
+
+- **Modo portátil:** crie um arquivo vazio chamado `portable` ao lado do executável; os dados vão para a pasta `data` ao lado dele.
+- **Outra pasta:** em Configurações → Armazenamento (pasta nova ou vazia; vale no próximo início).
+- **Testes e benchmarks:** variável `MAILFLOW_DATA_DIR`.
+
+Pastas de rede, mídia removível e pastas sincronizadas (OneDrive, Google Drive, Dropbox e similares) são recusadas, porque podem corromper o banco. Só uma instância pode abrir o mesmo perfil.
 
 ## Desempenho
 

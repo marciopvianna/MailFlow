@@ -20,7 +20,8 @@ Referência visual aprovada: mockup interativo (claude.ai artifact `YSqqZRXv3BNz
 | `--mf-paper` | #FBFBF9 | #1D1A2A | superfícies (lista, cabeçalhos, composer) |
 | `--mf-desk` | #F1F0F4 | #15131F | fundo da conversa, campos |
 | `--mf-received` | #FFFFFF | #262236 | balões recebidos |
-| `--mf-line` | #DFDDE6 | #302B42 | divisórias e bordas |
+| `--mf-line` | #DFDDE6 | #302B42 | divisórias (decorativas) |
+| `--mf-control-line` | #85829A | #77729A | borda de campos de texto (≥ 3:1, WCAG 1.4.11) |
 | `--mf-hover` | #EFEDF5 | #252135 | fundo ao passar o ponteiro |
 | `--mf-selected` | color-mix(sent 14%, paper) | idem | item selecionado |
 
@@ -41,7 +42,7 @@ Contraste WCAG 2.x (calculado em 2026-12-18 pela fórmula de luminância relativ
 | #D4EC5A / #1E3A8A (limão na faixa) | 7,86 | ok |
 | #6B8500 / #FBFBF9 (limão escuro) | 4,07 | **só gráfico (≥ 3:1)** |
 
-Teste automatizado desses pares: Fase 1.
+Teste automatizado: [contrast.test.ts](../apps/desktop/src/lib/contrast.test.ts) lê o `tokens.css` real e verifica 29 pares por tema (texto 4,5:1; componentes, foco e gráficos 3:1), inclusive o branco translúcido da faixa e `--mf-selected`. Anel de foco: `--mf-accent-ink` nas superfícies e `--mf-accent` dentro da faixa cobalto (o traço escuro do limão some sobre o cobalto).
 
 Temas: `light`, `dark`, `system` via `color-scheme` + `light-dark()` no elemento raiz; troca em tempo real, preferência persistida no banco local.
 
