@@ -49,8 +49,13 @@
     sigMode = form.signature_html.trim() ? 'html' : 'text';
     sigPreview = null;
     sigError = null;
+    sigImages = false;
     if (sigMode === 'html') void previewSignature();
   }
+
+  /** Carregar as imagens externas na pré-visualização (baixadas pelo backend). */
+  let sigImages = $state(false);
+  let sigLoading = $state(false);
 
   async function previewSignature() {
     clearTimeout(sigTimer);
@@ -60,10 +65,13 @@
       return;
     }
     try {
-      sigPreview = await signaturePreview(html);
+      sigLoading = sigImages;
+      sigPreview = await signaturePreview(html, sigImages);
       sigError = null;
     } catch (e) {
       sigError = errorMessage(e);
+    } finally {
+      sigLoading = false;
     }
   }
 
@@ -468,12 +476,19 @@
       {#if sigPreview}
         <span class="muted small">Pré-visualização</span>
         <div class="sig-prev"><IsolatedView src={sigPreview.src} title="Pré-visualização da assinatura" /></div>
-        {#if sigPreview.remote_blocked > 0}
+        {#if sigLoading}
+          <span></span><span class="muted small">Carregando imagens…</span>
+        {:else if sigPreview.remote_blocked > 0}
           <span></span>
-          <span class="muted small">
-            {sigPreview.remote_blocked === 1 ? '1 imagem' : `${sigPreview.remote_blocked} imagens`} da assinatura
-            {sigPreview.remote_blocked === 1 ? 'fica' : 'ficam'} em endereços da internet: o destinatário as vê
-            normalmente, mas aqui não aparecem, porque o MailFlow não acessa a rede para exibir conteúdo.
+          <span class="set-inline">
+            <span class="muted small">
+              {sigPreview.remote_blocked === 1 ? '1 imagem' : `${sigPreview.remote_blocked} imagens`} da assinatura
+              {sigPreview.remote_blocked === 1 ? 'fica' : 'ficam'} na internet (o destinatário as vê normalmente).
+              {sigImages ? 'Não foi possível carregar.' : ''}
+            </span>
+            {#if !sigImages}
+              <button type="button" class="rb" onclick={() => { sigImages = true; void previewSignature(); }}>Carregar imagens</button>
+            {/if}
           </span>
         {/if}
       {/if}

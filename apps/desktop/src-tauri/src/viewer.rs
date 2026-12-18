@@ -48,7 +48,12 @@ fn html_response(body: Vec<u8>, csp: bool) -> Response<Vec<u8>> {
 pub fn handle(st: &AppState, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let path = req.uri().path();
     if let Some(id) = path.strip_prefix("/message/") {
-        return message(st, id);
+        // `?images=1`: o usuário confirmou carregar as imagens externas.
+        let load = req
+            .uri()
+            .query()
+            .is_some_and(|q| q.split('&').any(|p| p == "images=1"));
+        return message(st, id, load);
     }
     if path.starts_with("/signature-preview/") {
         let doc = st
@@ -75,7 +80,7 @@ fn selftest(selftest: Option<&SelfTest>, path: &str) -> Response<Vec<u8>> {
     html_response(st.fixture().into_bytes(), st.mode.sandboxed())
 }
 
-fn message(st: &AppState, id: &str) -> Response<Vec<u8>> {
+fn message(st: &AppState, id: &str, load_remote: bool) -> Response<Vec<u8>> {
     let Ok(id) = id.parse::<i64>() else {
         return not_found();
     };
@@ -88,7 +93,7 @@ fn message(st: &AppState, id: &str) -> Response<Vec<u8>> {
         return not_found();
     };
     let doc = match eml.read(&st.profile.location.root) {
-        Ok(raw) => mailflow_mail::html::original(&raw).document,
+        Ok(raw) => mailflow_mail::html::original_with(&raw, load_remote).document,
         Err(_) => mailflow_mail::html::unreadable_document(),
     };
     html_response(doc.into_bytes(), true)

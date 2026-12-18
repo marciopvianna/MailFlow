@@ -32,6 +32,8 @@ pub struct Sanitized {
     pub html: String,
     /// Imagens/recursos remotos retirados.
     pub remote_blocked: u32,
+    /// URLs das imagens `<img>` remotas retiradas (para carregar sob confirmação).
+    pub remote_urls: Vec<String>,
 }
 
 fn is_remote(v: &str) -> bool {
@@ -76,9 +78,22 @@ fn neuter_css_urls(css: &str, remote: &AtomicU32) -> Option<String> {
 /// Sanitiza o HTML de um e-mail. `cid` mapeia Content-ID (sem `<>`, em
 /// minúsculas) para uma URI `data:` já montada.
 pub fn sanitize(html: &str, cid: HashMap<String, String>) -> Sanitized {
+    sanitize_with(html, cid, HashMap::new())
+}
+
+/// Como [`sanitize`], trocando as imagens remotas já baixadas pelo backend
+/// (`loaded`: URL → `data:`) e mantendo bloqueadas as demais.
+pub fn sanitize_with(
+    html: &str,
+    cid: HashMap<String, String>,
+    loaded: HashMap<String, String>,
+) -> Sanitized {
     let remote = Arc::new(AtomicU32::new(0));
     let counter = remote.clone();
+    let urls = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let urls_in = urls.clone();
     let cid = Arc::new(cid);
+    let loaded = Arc::new(loaded);
     let tags: HashSet<&str> = ["style", "font", "center"].into_iter().collect();
     let generic: HashSet<&str> = [
         "style",
@@ -112,12 +127,8 @@ pub fn sanitize(html: &str, cid: HashMap<String, String>) -> Sanitized {
             match (el, attr) {
                 // Links não navegam no visualizador isolado.
                 ("a", "href") => None,
-                (_, "srcset") => {
-                    if value.split(',').any(is_remote) {
-                        counter.fetch_add(1, Ordering::Relaxed);
-                    }
-                    None
-                }
+                // O `src` basta; `srcset` (variações de resolução) sai sempre.
+                (_, "srcset") => None,
                 ("img", "src") => {
                     let v = value.trim();
                     let lower = v.to_ascii_lowercase();
@@ -125,9 +136,16 @@ pub fn sanitize(html: &str, cid: HashMap<String, String>) -> Sanitized {
                         cid.get(&cid_key(id)).map(|d| Cow::Owned(d.clone()))
                     } else if lower.starts_with("data:image/") {
                         Some(Cow::Borrowed(value))
+                    } else if let Some(d) = loaded.get(v) {
+                        Some(Cow::Owned(d.clone()))
                     } else {
                         if is_remote(v) {
                             counter.fetch_add(1, Ordering::Relaxed);
+                            if let Ok(mut u) = urls_in.lock()
+                                && u.len() < 200
+                            {
+                                u.push(v.to_string());
+                            }
                         }
                         None
                     }
@@ -150,9 +168,11 @@ pub fn sanitize(html: &str, cid: HashMap<String, String>) -> Sanitized {
     // Folhas `<style>` são preservadas como texto: neutralizar url()/@import
     // também ali (a CSP já bloquearia; isto evita a tentativa e conta).
     let html = neuter_style_blocks(&cleaned, &remote);
+    let remote_urls = urls.lock().map(|u| u.clone()).unwrap_or_default();
     Sanitized {
         html,
         remote_blocked: remote.load(Ordering::Relaxed),
+        remote_urls,
     }
 }
 
@@ -258,8 +278,13 @@ pub fn compose_html(body_text: &str, signature_html: &str, quote_html: &str) -> 
 
 /// Pré-visualização da assinatura no visualizador isolado (imagens remotas
 /// bloqueadas e contadas, como no "Ver original").
-pub fn signature_preview(html: &str) -> (String, u32) {
-    let s = sanitize(&sanitize_signature(html), HashMap::new());
+pub fn signature_preview(html: &str, load_remote: bool) -> (String, u32) {
+    let clean = sanitize_signature(html);
+    let mut s = sanitize(&clean, HashMap::new());
+    if load_remote && !s.remote_urls.is_empty() {
+        let loaded = crate::remote::fetch_images(&s.remote_urls);
+        s = sanitize_with(&clean, HashMap::new(), loaded);
+    }
     (format!("{DOC_HEAD}{}{DOC_TAIL}", s.html), s.remote_blocked)
 }
 
@@ -342,6 +367,9 @@ pub struct OriginalMeta {
     pub remote_blocked: u32,
     /// O corpo veio de HTML (falso: texto simples).
     pub html: bool,
+    /// O usuário mandou sempre carregar as imagens deste remetente
+    /// (preenchido pelo app, que consulta o banco).
+    pub images_trusted: bool,
 }
 
 pub struct Original {
@@ -366,6 +394,12 @@ pub fn unreadable_document() -> String {
 /// Monta a visualização do original: HTML sanitizado (ou o texto escapado)
 /// e os cabeçalhos. Mensagem ilegível vira um documento com aviso.
 pub fn original(raw: &[u8]) -> Original {
+    original_with(raw, false)
+}
+
+/// `load_remote`: o usuário confirmou; as imagens remotas são baixadas pelo
+/// backend ([`crate::remote`]) e embutidas como `data:`.
+pub fn original_with(raw: &[u8], load_remote: bool) -> Original {
     let Some(msg) = MessageParser::default().parse(raw) else {
         return Original {
             meta: OriginalMeta::default(),
@@ -421,7 +455,12 @@ pub fn original(raw: &[u8]) -> Original {
                 break;
             }
         }
-        let s = sanitize(clip(&html, MAX_HTML), cid);
+        let html = clip(&html, MAX_HTML);
+        let mut s = sanitize_with(html, cid.clone(), HashMap::new());
+        if load_remote && !s.remote_urls.is_empty() {
+            let loaded = crate::remote::fetch_images(&s.remote_urls);
+            s = sanitize_with(html, cid, loaded);
+        }
         (s.html, s.remote_blocked)
     } else {
         let mut text = String::new();
@@ -452,6 +491,7 @@ pub fn original(raw: &[u8]) -> Original {
             attachments,
             remote_blocked,
             html: has_html,
+            images_trusted: false,
         },
         document: format!("{DOC_HEAD}{body}{DOC_TAIL}"),
     }
@@ -496,10 +536,28 @@ mod tests {
             <div style="background:url('https://t.x/c.png');color:red">t</div>
             <img src="data:image/png;base64,AAAA">"#,
         );
-        assert_eq!(out.remote_blocked, 4);
+        assert_eq!(out.remote_blocked, 3);
+        assert_eq!(out.remote_urls, vec!["https://t.x/p.gif", "//t.x/a.png"]);
         assert!(!out.html.contains("t.x"));
         assert!(out.html.contains("data:image/png;base64,AAAA"));
         assert!(out.html.contains("color:red"));
+    }
+
+    #[test]
+    fn loaded_remote_images_are_embedded_others_stay_blocked() {
+        let mut loaded = HashMap::new();
+        loaded.insert(
+            "https://t.x/a.png".to_string(),
+            "data:image/png;base64,QQ==".to_string(),
+        );
+        let out = sanitize_with(
+            r#"<img src="https://t.x/a.png"><img src="https://t.x/b.png">"#,
+            HashMap::new(),
+            loaded,
+        );
+        assert!(out.html.contains(r#"src="data:image/png;base64,QQ==""#));
+        assert_eq!(out.remote_blocked, 1);
+        assert_eq!(out.remote_urls, vec!["https://t.x/b.png"]);
     }
 
     #[test]
@@ -618,7 +676,7 @@ Content-Transfer-Encoding: base64\r\n\r\nQUJDRA==\r\n--m--\r\n";
 
     #[test]
     fn signature_preview_blocks_remote_images() {
-        let (doc, blocked) = signature_preview(SIG);
+        let (doc, blocked) = signature_preview(SIG, false);
         assert_eq!(blocked, 1);
         assert!(!doc.contains("example.test/foto"));
         assert!(doc.contains("Fulano"));

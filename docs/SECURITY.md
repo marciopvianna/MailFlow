@@ -45,6 +45,8 @@ Fase 3 ("Ver original", ADR 0009 adendo):
 
 Fase 3 (responder/encaminhar, ADR 0012): cabeçalhos, citação e anexos do original são derivados do `.eml` no backend. Anexos novos vêm de um diálogo aberto pelo backend (`tauri-plugin-dialog` em Rust): a UI recebe só identificador, nome e tamanho, e a capability não concede comandos do plugin. O HTML citado passa pela limpeza de envio.
 
+Imagens externas (ADR 0009 adendo 2): só depois de confirmação ou para remetente marcado como confiável. O backend baixa as imagens (sem rede local, só bitmaps verificados pelos bytes, com limites de tamanho e tempo) e as embute como `data:`; o WebView continua sem rede.
+
 Riscos conhecidos: WebKitGTK sem teste de isolamento; segredos sem zeroização em memória; links de e-mail não abrem no visualizador; imagens externas ainda sem opção de carregar.
 
 ## Checklist permanente

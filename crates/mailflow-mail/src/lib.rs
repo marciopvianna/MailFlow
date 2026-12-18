@@ -10,6 +10,7 @@ pub mod html;
 pub mod imap;
 pub mod mime;
 pub mod pop3;
+pub mod remote;
 pub mod smtp;
 pub mod tls;
 

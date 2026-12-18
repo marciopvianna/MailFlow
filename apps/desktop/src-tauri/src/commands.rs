@@ -131,12 +131,30 @@ pub async fn message_original_meta(
         s.eml_ref(&eml)
     })?;
     let root = state.profile.location.root.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let mut meta = tauri::async_runtime::spawn_blocking(move || {
         let raw = r.read(&root).map_err(CmdError::from)?;
-        Ok(mailflow_mail::html::original(&raw).meta)
+        Ok::<_, CmdError>(mailflow_mail::html::original(&raw).meta)
     })
     .await
-    .map_err(|_| CmdError::new("internal", "Leitura interrompida.".into()))?
+    .map_err(|_| CmdError::new("internal", "Leitura interrompida.".into()))??;
+    if let Some(from) = &meta.from {
+        meta.images_trusted = with_store(&state, |s| s.image_sender_trusted(&from.email))?;
+    }
+    Ok(meta)
+}
+
+/// "Sempre carregar deste remetente" (ou deixar de carregar).
+#[tauri::command]
+pub async fn image_sender_set(
+    state: State<'_, AppState>,
+    address: String,
+    trusted: bool,
+) -> Res<()> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    with_store(&state, |s| s.image_sender_set(&address, trusted, now))
 }
 
 /// Abre (ou traz à frente) a janela do original de uma mensagem. Mesma pasta
@@ -173,14 +191,23 @@ pub struct SignaturePreview {
 /// guarda em memória e devolve a URL no visualizador isolado. Imagens
 /// remotas ficam bloqueadas, como em todo conteúdo exibido.
 #[tauri::command]
-pub fn signature_preview(state: State<'_, AppState>, html: String) -> Res<SignaturePreview> {
+pub async fn signature_preview(
+    state: State<'_, AppState>,
+    html: String,
+    images: bool,
+) -> Res<SignaturePreview> {
     if html.len() > mailflow_core::account::MAX_SIGNATURE_HTML_LEN {
         return Err(CmdError::new(
             "invalid",
             "Assinatura grande demais (máximo de 64 KiB).".into(),
         ));
     }
-    let (doc, remote_blocked) = mailflow_mail::html::signature_preview(&html);
+    // Fora da thread da janela: com `images`, baixa as imagens (até 20 s).
+    let (doc, remote_blocked) = tauri::async_runtime::spawn_blocking(move || {
+        mailflow_mail::html::signature_preview(&html, images)
+    })
+    .await
+    .map_err(|_| CmdError::new("internal", "Pré-visualização interrompida.".into()))?;
     *state
         .signature_preview
         .lock()
@@ -196,8 +223,9 @@ pub fn signature_preview(state: State<'_, AppState>, html: String) -> Res<Signat
 
 /// URL do original no visualizador isolado (a janela monta o iframe).
 #[tauri::command]
-pub fn original_view_url(id: i64) -> String {
-    viewer_url(&format!("/message/{id}"))
+pub fn original_view_url(id: i64, images: bool) -> String {
+    let q = if images { "?images=1" } else { "" };
+    viewer_url(&format!("/message/{id}{q}"))
 }
 
 /// Texto completo de uma mensagem real exibido na conversa. O HTML formal

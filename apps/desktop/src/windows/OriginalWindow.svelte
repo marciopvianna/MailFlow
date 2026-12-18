@@ -4,7 +4,7 @@
   // da mensagem entra nesta página.
   import { onMount } from 'svelte';
   import IsolatedView from '../components/IsolatedView.svelte';
-  import { messageOriginalMeta, originalViewUrl, settingsGet, type OriginalMeta, type MailAddr } from '../lib/api';
+  import { errorMessage, imageSenderSet, messageOriginalMeta, originalViewUrl, settingsGet, type OriginalMeta, type MailAddr } from '../lib/api';
   import { fileSize } from '../lib/format';
 
   let { id }: { id: number } = $props();
@@ -12,6 +12,36 @@
   let meta = $state<OriginalMeta | null>(null);
   let src = $state('');
   let error = $state('');
+  /** Imagens externas: baixadas pelo backend e embutidas (a janela segue sem rede). */
+  let images = $state(false);
+  let loading = $state(false);
+  let note = $state('');
+
+  async function show(withImages: boolean) {
+    images = withImages;
+    loading = withImages;
+    src = await originalViewUrl(id, withImages);
+  }
+
+  async function loadImages() {
+    try {
+      await show(true);
+    } catch (e) {
+      note = errorMessage(e);
+    }
+  }
+
+  async function trustSender(trusted: boolean) {
+    const addr = meta?.from?.email;
+    if (!addr || !meta) return;
+    try {
+      await imageSenderSet(addr, trusted);
+      meta.images_trusted = trusted;
+      if (trusted && !images) await show(true);
+    } catch (e) {
+      note = errorMessage(e);
+    }
+  }
 
   const fmtAddr = (a: MailAddr) => (a.name ? `${a.name} <${a.email}>` : a.email);
   const fmtList = (l: MailAddr[]) => l.map(fmtAddr).join(', ');
@@ -25,8 +55,8 @@
       })
       .catch(() => {});
     try {
-      src = await originalViewUrl(id);
       meta = await messageOriginalMeta(id);
+      await show(meta.images_trusted && meta.remote_blocked > 0);
       if (meta.subject) document.title = `${meta.subject} — MailFlow`;
     } catch {
       error = 'Não foi possível ler esta mensagem do disco.';
@@ -54,17 +84,31 @@
       </dl>
       {#if meta.remote_blocked > 0}
         <p class="note">
-          {meta.remote_blocked === 1
-            ? '1 imagem externa foi bloqueada'
-            : `${meta.remote_blocked} imagens externas foram bloqueadas`} para proteger sua privacidade.
-          Links também não abrem nesta visualização.
+          {#if !images}
+            {meta.remote_blocked === 1
+              ? '1 imagem externa bloqueada'
+              : `${meta.remote_blocked} imagens externas bloqueadas`} para proteger sua privacidade (abrir avisa o remetente).
+            <button type="button" class="rb" onclick={loadImages}>Carregar imagens</button>
+            {#if meta.from}
+              <button type="button" class="rb" onclick={() => trustSender(true)}>Sempre carregar de {meta.from.email}</button>
+            {/if}
+          {:else if loading}
+            Carregando imagens…
+          {:else}
+            Imagens externas carregadas{meta.images_trusted ? ' (sempre para este remetente)' : ''}.
+            {#if meta.images_trusted}
+              <button type="button" class="rb" onclick={() => trustSender(false)}>Não carregar mais automaticamente</button>
+            {/if}
+          {/if}
+          Links não abrem nesta visualização.
         </p>
       {/if}
+      {#if note}<p class="note" role="alert">{note}</p>{/if}
     {:else}
       <p>Carregando…</p>
     {/if}
   </header>
   {#if src && !error}
-    <IsolatedView {src} title="Conteúdo original do e-mail" />
+    <IsolatedView {src} title="Conteúdo original do e-mail" onload={() => (loading = false)} />
   {/if}
 </div>

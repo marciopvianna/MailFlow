@@ -28,7 +28,7 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// da 0.23.48 o rustls marca o provedor `ring` como obsoleto por não ter troca
 /// de chaves pós-quântica; risco registrado no ADR 0010.
 #[allow(deprecated)]
-fn provider() -> Arc<CryptoProvider> {
+pub(crate) fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 

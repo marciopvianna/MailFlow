@@ -246,6 +246,7 @@ pub fn run() {
             commands::message_original_meta,
             commands::open_original_window,
             commands::original_view_url,
+            commands::image_sender_set,
             commands::signature_preview,
             compose_cmds::attachments_pick,
             compose_cmds::attachment_discard,

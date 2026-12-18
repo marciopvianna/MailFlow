@@ -537,6 +537,43 @@ impl Store {
         tx.commit().map_err(db_err)
     }
 
+    /// O usuário mandou sempre carregar as imagens externas deste remetente?
+    pub fn image_sender_trusted(&self, address: &str) -> Result<bool, CoreError> {
+        self.conn
+            .query_row(
+                "SELECT 1 FROM image_senders WHERE address = ?1",
+                [address.trim()],
+                |_| Ok(()),
+            )
+            .optional()
+            .map(|r| r.is_some())
+            .map_err(db_err)
+    }
+
+    pub fn image_sender_set(
+        &self,
+        address: &str,
+        trusted: bool,
+        now: i64,
+    ) -> Result<(), CoreError> {
+        let a = address.trim();
+        if a.is_empty() || a.len() > 320 || !a.contains('@') {
+            return Err(CoreError::InvalidInput("remetente".into()));
+        }
+        if trusted {
+            self.conn.execute(
+                "INSERT INTO image_senders(address, added_at) VALUES (?1, ?2)
+                 ON CONFLICT(address) DO NOTHING",
+                rusqlite::params![a, now],
+            )
+        } else {
+            self.conn
+                .execute("DELETE FROM image_senders WHERE address = ?1", [a])
+        }
+        .map(|_| ())
+        .map_err(db_err)
+    }
+
     /// Conta real (id em `mail_accounts`) e `.eml` de uma mensagem da
     /// interface, para responder ou encaminhar. `None` se for sintética.
     pub fn reply_source(&self, message_id: i64) -> Result<Option<(String, String)>, CoreError> {
@@ -766,5 +803,17 @@ mod tests {
         assert_eq!(count("SELECT count(*) FROM folders WHERE kind = 'imap'"), 0);
         assert!(!s.dataset_info().unwrap().synthetic);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn image_senders_roundtrip_case_insensitive() {
+        let s = Store::open_in_memory().unwrap();
+        assert!(!s.image_sender_trusted("Ana@Example.test").unwrap());
+        s.image_sender_set("ana@example.test", true, 1).unwrap();
+        s.image_sender_set("ana@example.test", true, 2).unwrap();
+        assert!(s.image_sender_trusted("ANA@example.test").unwrap());
+        s.image_sender_set("Ana@Example.test", false, 3).unwrap();
+        assert!(!s.image_sender_trusted("ana@example.test").unwrap());
+        assert!(s.image_sender_set("x", true, 1).is_err());
     }
 }

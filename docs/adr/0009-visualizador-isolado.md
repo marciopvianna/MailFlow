@@ -64,3 +64,33 @@ HTML de e-mail não é confiável: sem scripts, sem navegação, sem recursos re
   - mediana de 0,7 ms, p95 de 17 ms, p99 de 37 ms e máximo de 98 ms por mensagem;
   - 263.136 imagens remotas bloqueadas em 10.995 mensagens;
   - no documento final, 0 `<script`, handlers `on*`, frames/objetos, formulários, SVG e atributos com URL remota. As 35 ocorrências de "http"/"url(" restantes são texto visível, escapado.
+
+## Adendo 2 (Fase 3, 2026-12-18): imagens externas sob confirmação
+
+**Contexto.** O usuário abriu um e-mail com assinatura formatada e as 20 imagens apareceram quebradas. Ele espera vê-las no original. Pela regra deste ADR, o WebView não tem rede; recurso remoto confirmado tem de ser buscado pelo backend.
+
+**Alternativas.**
+1. Liberar `img-src https:` na CSP do `mfview`: o WebView do release não tem rede, e liberar exigiria abrir a rede da janela, perdendo a principal camada de isolamento.
+2. Proxy no `mfview` (`/remote?u=`): cada imagem vira uma requisição ao protocolo. Seria preciso abrir a CSP para a origem `mfview`, e a URL de origem ficaria exposta na página.
+3. **O backend baixa as imagens e as embute como `data:` no documento** (escolhida). CSP, sandbox e WebView ficam iguais.
+
+**Decisão.**
+- Por padrão, nada carrega. A janela mostra quantas imagens foram bloqueadas e oferece **"Carregar imagens"** (só desta vez) e **"Sempre carregar de <remetente>"**, gravado na tabela `image_senders` (migration 0006, só o endereço e a data). Para remetente confiável, a janela já abre com as imagens, com a opção de desfazer.
+- `mailflow_mail::remote` (ureq 3, rustls com o mesmo provedor `ring` e a validação de certificados do sistema já usados no IMAP):
+  - só http/https, sem proxy, até 3 redirecionamentos;
+  - 10 s por imagem e 20 s no total, 6 em paralelo, no máximo 100 URLs;
+  - resolvedor que descarta loopback, endereços privados, link-local, CGNAT, multicast e reservados, valendo também para os redirecionamentos (sem SSRF na rede local);
+  - sem cookies nem Referer, User-Agent genérico;
+  - só bitmaps reconhecidos pelos bytes (PNG, JPEG, GIF, WebP, BMP, ICO); SVG e outros tipos são recusados;
+  - até 5 MiB por imagem e 25 MiB no total; nenhuma URL vai para log.
+- Imagens em `url()` de CSS continuam bloqueadas; `srcset` sai sempre, porque o `src` basta.
+- A pré-visualização da assinatura ganha o mesmo botão.
+
+**Consequências.**
+- Carregar avisa o remetente de que o e-mail foi aberto (IP e horário), como em qualquer leitor; o texto da janela diz isso.
+- O documento fica maior com as imagens embutidas, mas é servido uma vez por abertura, com `no-store`.
+
+**Evidência.**
+- Unitários: endereços locais e privados recusados, reconhecimento de bitmap pelos bytes, URL não http e `localhost` recusados, troca parcial (`sanitize_with`) e roundtrip de `image_senders`.
+- Teste de rede (`--ignored`): um PNG público vira `data:`; SVG e 127.0.0.1 não.
+- `scripts/selftest-isolation.ps1` repetido após a mudança.

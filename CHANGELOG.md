@@ -11,6 +11,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - "Ver original": abre o e-mail formal (HTML sanitizado com ammonia) numa janela própria, no visualizador isolado; imagens externas bloqueadas e contadas (ADR 0009 adendo).
 - Progresso da sincronização e da organização das conversas no indicador da barra lateral, com botão "Verificar novos e-mails".
 - Responder, responder a todos e encaminhar na conversa, com citação, encadeamento (In-Reply-To/References), Cc e anexos (ADR 0012).
+- "Carregar imagens" e "Sempre carregar deste remetente" no e-mail original e na pré-visualização da assinatura; as imagens são baixadas pelo app e embutidas, e a janela continua sem rede.
 - Assinatura por conta (Configurações → Contas), em texto simples ou HTML colado, com pré-visualização isolada; com HTML o envio vai em texto + HTML.
 
 ### Fase 2: Mail Core (gate aprovado em 2026-12-18)

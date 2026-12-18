@@ -44,6 +44,9 @@ Cursor opaco = base64 de `(last_at, id)` (keyset). Nunca `OFFSET`.
 
 Chaves estrangeiras para `eml_objects` usam `ON UPDATE CASCADE`: quando um gêmeo corrompido é substituído, o id do objeto muda e as referências acompanham.
 
+## Esquema v6 (Fase 3, migration `0006_image_senders.sql`)
+- `image_senders(address COLLATE NOCASE PRIMARY KEY, added_at)`: remetentes cujas imagens externas o usuário mandou sempre carregar ("Sempre carregar deste remetente"). Só o endereço e a data.
+
 ## Esquema alvo (Fases 2–5, proposta)
 identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts, **calendar_events** (uid, sequence, method, organizer, dtstart, dtend, tzid, rrule_text, location, status, my_partstat, attendees_json, message_id, conversation_id; único em (account_id, uid)).
 

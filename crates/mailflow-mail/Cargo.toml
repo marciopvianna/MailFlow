@@ -23,6 +23,7 @@ rustls-platform-verifier = "0.7"
 sha2 = "0.11"
 ammonia = "4"
 base64 = "0.22"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 
 [lints]
 workspace = true

@@ -136,6 +136,7 @@ export interface OriginalMeta {
   attachments: { name: string; size: number }[];
   remote_blocked: number;
   html: boolean;
+  images_trusted: boolean;
 }
 export const messageOriginalMeta = (id: number) => invoke<OriginalMeta>('message_original_meta', { id });
 export const openOriginalWindow = (id: number) => invoke<void>('open_original_window', { id });
@@ -169,9 +170,10 @@ export const composeSend = (req: ComposeRequest) =>
   invoke<{ queue_id: string; report: QueueReport }>('compose_send', { req });
 export const attachmentsPick = () => invoke<PickedAttachment[]>('attachments_pick');
 export const attachmentDiscard = (token: string) => invoke<void>('attachment_discard', { token });
-export const signaturePreview = (html: string) =>
-  invoke<{ src: string; remote_blocked: number }>('signature_preview', { html });
-export const originalViewUrl = (id: number) => invoke<string>('original_view_url', { id });
+export const signaturePreview = (html: string, images = false) =>
+  invoke<{ src: string; remote_blocked: number }>('signature_preview', { html, images });
+export const originalViewUrl = (id: number, images: boolean) => invoke<string>('original_view_url', { id, images });
+export const imageSenderSet = (address: string, trusted: boolean) => invoke<void>('image_sender_set', { address, trusted });
 export const foldersList = () => invoke<Folder[]>('folders_list');
 export const folderCreate = (name: string, parentId: number | null) =>
   invoke<Folder>('folder_create', { name, parentId });
