@@ -193,3 +193,12 @@ export const EVENTS = {
   storageRecovered: 'storage_recovered',
   storageWarning: 'storage_warning',
 } as const;
+
+// Autoteste de isolamento (MAILFLOW_SELFTEST; scripts/selftest-isolation.ps1).
+export interface SelfTestInfo {
+  mode: 'isolation' | 'isolation_layers' | 'isolation_control';
+  src: string;
+  sandboxed: boolean;
+}
+export const selftestInfo = () => invoke<SelfTestInfo | null>('selftest_info');
+export const selftestFinish = (frameLoaded: boolean) => invoke<void>('selftest_finish', { frameLoaded });

@@ -307,3 +307,7 @@ svg { flex: none; }
 .settings .ok { color: var(--mf-ink); font-weight: 700; }
 .settings .bad { color: var(--mf-danger); font-weight: 700; }
 .rb:disabled { opacity: .55; cursor: default; }
+
+/* Visualizador isolado (ADR 0009). */
+.isolated { width: 100%; min-height: 240px; border: 1px solid var(--mf-line); border-radius: var(--mf-radius); background: #fff; }
+.selftest { padding: 24px; }

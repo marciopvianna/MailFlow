@@ -6,6 +6,7 @@
   import Agenda from './components/Agenda.svelte';
   import ContextPanel from './components/ContextPanel.svelte';
   import Settings from './components/Settings.svelte';
+  import IsolatedView from './components/IsolatedView.svelte';
   import { listen } from '@tauri-apps/api/event';
   import { mark, runBench } from './lib/bench';
   import {
@@ -20,7 +21,10 @@
     invitesRange,
     settingsGet,
     settingsUpdate,
+    selftestFinish,
+    selftestInfo,
     EVENTS,
+    type SelfTestInfo,
     type Account,
     type RecoveryReport,
     type ConversationSummary,
@@ -47,6 +51,15 @@
   let inviteVersion = $state(0);
   let recovery = $state<RecoveryReport | null>(null);
   let storageWarning = $state(false);
+  let selftest = $state<SelfTestInfo | null>(null);
+  let frameLoaded = false;
+
+  async function runSelftest(info: SelfTestInfo) {
+    selftest = info;
+    // Tempo para a fixture tentar tudo (inclui ações com atraso de 0,3–1 s).
+    await new Promise((r) => setTimeout(r, 4000));
+    await selftestFinish(frameLoaded);
+  }
 
   let listRef = $state<ConversationList>();
   let timelineRef = $state<Timeline>();
@@ -127,6 +140,8 @@
 
   async function start() {
     try {
+      const st = await selftestInfo();
+      if (st) return runSelftest(st);
       dataset = await datasetEnsure(-new Date().getTimezoneOffset());
       const [s, f, a] = await Promise.all([settingsGet(), foldersList(), accountsList()]);
       settings = s;
@@ -171,7 +186,17 @@
   }
 </script>
 
-{#if fatal}
+{#if selftest}
+  <main class="selftest">
+    <p>Autoteste de isolamento ({selftest.mode}). A janela fecha sozinha.</p>
+    <IsolatedView
+      src={selftest.src}
+      title="Conteúdo de teste"
+      sandboxed={selftest.sandboxed}
+      onload={() => (frameLoaded = true)}
+    />
+  </main>
+{:else if fatal}
   <main class="fatal">
     <h1>O MailFlow não conseguiu abrir os dados locais</h1>
     <p>{fatal}</p>

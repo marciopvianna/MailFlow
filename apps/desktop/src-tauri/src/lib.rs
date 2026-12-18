@@ -1,10 +1,12 @@
 //! Camada Tauri: estado da aplicação, início do perfil e registro dos commands.
 
 mod commands;
+mod selftest;
+mod viewer;
 
 use std::fs::{File, OpenOptions};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use mailflow_storage::Store;
 use mailflow_storage::eml::{RecoveryMode, RecoveryReport};
@@ -16,6 +18,21 @@ use tauri::{Emitter, Manager, RunEvent};
 /// e a recuperação faz a varredura completa dos `.eml`.
 const RUNNING_MARKER: &str = ".running";
 
+/// Sem rede no WebView: todo tráfego vai para um proxy inexistente, sem
+/// exceção para loopback. A UI só usa protocolos interceptados (ipc, asset,
+/// mfview), que não passam pela rede. Bloqueia inclusive pré-conexões
+/// especulativas que a CSP não impede (ADR 0009).
+const NO_NETWORK_ARGS: &str = "--proxy-server=http://0.0.0.0:1 --proxy-bypass-list=<-loopback>";
+
+/// Release: rede bloqueada. Debug: liberada, porque `tauri dev` carrega a UI
+/// do Vite em localhost. O autoteste decide por conta própria.
+fn webview_network_blocked(selftest: Option<&selftest::SelfTest>) -> bool {
+    match selftest {
+        Some(t) => t.mode.network_blocked(),
+        None => !cfg!(debug_assertions),
+    }
+}
+
 pub struct AppState {
     pub store: Arc<Mutex<Store>>,
     pub profile: Profile,
@@ -24,6 +41,27 @@ pub struct AppState {
     /// Arquivo de marcas do benchmark (apenas com MAILFLOW_BENCH=1).
     pub bench: Option<Mutex<File>>,
     pub started: Instant,
+    /// Autoteste de isolamento (só com MAILFLOW_SELFTEST).
+    pub selftest: Option<Arc<selftest::SelfTest>>,
+}
+
+/// Grava o resultado do autoteste em `logs/` e encerra o processo.
+pub fn finish_selftest(app: &tauri::AppHandle, frame_loaded: bool, timed_out: bool) {
+    let st = app.state::<AppState>();
+    let Some(test) = &st.selftest else { return };
+    let result = test.result(frame_loaded);
+    let json = serde_json::to_string_pretty(&result).unwrap_or_default();
+    println!("{json}");
+    let name = format!("selftest-{}.json", result.mode.name());
+    let _ = std::fs::write(st.profile.location.root.join("logs").join(name), json);
+    let code = if timed_out {
+        3
+    } else if result.passed {
+        0
+    } else {
+        2
+    };
+    app.exit(code);
 }
 
 /// Erro fatal antes da janela existir: avisa o usuário e encerra.
@@ -86,11 +124,42 @@ pub fn run() {
         vault: OnceLock::new(),
         bench,
         started,
+        selftest: selftest::SelfTest::from_env().map(Arc::new),
     };
 
     let app = tauri::Builder::default()
         .manage(state)
+        .register_uri_scheme_protocol(viewer::SCHEME, |ctx, req| {
+            let st = ctx.app_handle().state::<AppState>();
+            viewer::handle(st.selftest.as_deref(), &req)
+        })
         .setup(move |app| {
+            // A janela é criada aqui (create: false na configuração) para
+            // acrescentar o bloqueio de rede aos argumentos do WebView.
+            let config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|w| w.label == "main")
+                .cloned()
+                .ok_or("janela principal ausente na configuração")?;
+            let mut args = config.additional_browser_args.clone().unwrap_or_default();
+            if webview_network_blocked(app.state::<AppState>().selftest.as_deref()) {
+                args = format!("{args} {NO_NETWORK_ARGS}");
+            }
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .additional_browser_args(args.trim())
+                .build()?;
+
+            if app.state::<AppState>().selftest.is_some() {
+                // Vigia: se a página principal não reportar, o teste falha por tempo.
+                let h = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(25));
+                    finish_selftest(&h, false, true);
+                });
+            }
             // Recuperação fora da thread da janela; o resultado vira evento.
             let st = app.state::<AppState>();
             let (store, slot, root) = (
@@ -137,6 +206,9 @@ pub fn run() {
             commands::storage_set_location,
             commands::storage_reset_location,
             commands::vault_status,
+            commands::selftest_info,
+            commands::selftest_canary,
+            commands::selftest_finish,
             commands::bench_enabled,
             commands::bench_mark,
         ])

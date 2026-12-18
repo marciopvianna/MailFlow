@@ -271,6 +271,48 @@ pub async fn vault_status(state: State<'_, AppState>) -> Res<VaultStatus> {
     })
 }
 
+#[derive(Debug, Serialize)]
+pub struct SelfTestInfo {
+    mode: crate::selftest::SelfTestMode,
+    /// URL do documento no visualizador isolado.
+    src: String,
+    /// Falso no controle positivo: iframe sem `sandbox`.
+    sandboxed: bool,
+}
+
+fn viewer_url(path: &str) -> String {
+    // Windows/Android: http://<esquema>.localhost; demais: <esquema>://localhost.
+    if cfg!(any(windows, target_os = "android")) {
+        format!("http://{}.localhost{path}", crate::viewer::SCHEME)
+    } else {
+        format!("{}://localhost{path}", crate::viewer::SCHEME)
+    }
+}
+
+#[tauri::command]
+pub async fn selftest_info(state: State<'_, AppState>) -> Res<Option<SelfTestInfo>> {
+    Ok(state.selftest.as_ref().map(|t| SelfTestInfo {
+        mode: t.mode,
+        src: viewer_url("/selftest/isolation"),
+        sandboxed: t.mode.sandboxed(),
+    }))
+}
+
+/// Alvo das tentativas de IPC da fixture hostil. Só conta chamadas.
+#[tauri::command]
+pub async fn selftest_canary(state: State<'_, AppState>) -> Res<()> {
+    if let Some(t) = &state.selftest {
+        t.canary.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn selftest_finish(app: tauri::AppHandle, frame_loaded: bool) -> Res<()> {
+    crate::finish_selftest(&app, frame_loaded, false);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn bench_enabled(state: State<'_, AppState>) -> Res<bool> {
     Ok(state.bench.is_some())

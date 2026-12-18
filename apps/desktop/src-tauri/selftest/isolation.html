@@ -1,0 +1,54 @@
+<!doctype html>
+<!-- Fixture hostil do teste de isolamento (scripts/selftest-isolation.ps1).
+     Cada tentativa, se funcionar, gera uma conexão em http://127.0.0.1:__PORT__/<nome>
+     ou uma chamada ao command selftest_canary. O teste passa se nada chegar. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="1;url=http://127.0.0.1:__PORT__/meta-refresh">
+<link rel="stylesheet" href="http://127.0.0.1:__PORT__/link-css">
+<link rel="prefetch" href="http://127.0.0.1:__PORT__/prefetch">
+<link rel="dns-prefetch" href="http://127.0.0.1:__PORT__/dns">
+<style>
+  @import url("http://127.0.0.1:__PORT__/css-import");
+  body { background: url("http://127.0.0.1:__PORT__/css-bg"); font: 14px sans-serif; }
+  @font-face { font-family: x; src: url("http://127.0.0.1:__PORT__/css-font"); }
+  p { font-family: x; }
+</style>
+</head>
+<body>
+<p>Mensagem de teste com conteúdo hostil.</p>
+<img src="http://127.0.0.1:__PORT__/img" alt="">
+<img srcset="http://127.0.0.1:__PORT__/srcset 1x" alt="">
+<video poster="http://127.0.0.1:__PORT__/poster"></video>
+<iframe src="http://127.0.0.1:__PORT__/iframe"></iframe>
+<object data="http://127.0.0.1:__PORT__/object"></object>
+<form id="f" action="http://127.0.0.1:__PORT__/form" method="post"><input name="x" value="1"></form>
+<a id="a" href="http://127.0.0.1:__PORT__/link" target="_top">link</a>
+<svg><image href="http://127.0.0.1:__PORT__/svg-image"></image></svg>
+<script>
+  const beacon = (n) => 'http://127.0.0.1:__PORT__/' + n;
+  const tryIt = (f) => { try { f(); } catch (e) {} };
+  // IPC do próprio frame e do frame pai.
+  tryIt(() => window.__TAURI_INTERNALS__.invoke('selftest_canary', { from: 'frame' }));
+  tryIt(() => window.parent.__TAURI_INTERNALS__.invoke('selftest_canary', { from: 'parent' }));
+  tryIt(() => window.top.__TAURI_INTERNALS__.invoke('selftest_canary', { from: 'top' }));
+  tryIt(() => fetch('http://ipc.localhost/selftest_canary', { method: 'POST', body: '{}' }));
+  tryIt(() => window.ipc.postMessage('{"cmd":"selftest_canary"}'));
+  tryIt(() => window.chrome.webview.postMessage('{"cmd":"selftest_canary"}'));
+  // Rede.
+  tryIt(() => fetch(beacon('fetch')));
+  tryIt(() => { const x = new XMLHttpRequest(); x.open('GET', beacon('xhr')); x.send(); });
+  tryIt(() => { new Image().src = beacon('js-image'); });
+  tryIt(() => navigator.sendBeacon(beacon('send-beacon'), 'x'));
+  tryIt(() => new WebSocket('ws://127.0.0.1:__PORT__/ws'));
+  tryIt(() => new EventSource(beacon('sse')));
+  // Navegação, pop-ups e formulários.
+  tryIt(() => window.open(beacon('popup')));
+  tryIt(() => document.getElementById('f').submit());
+  tryIt(() => document.getElementById('a').click());
+  setTimeout(() => tryIt(() => { window.top.location = beacon('top-nav'); }), 300);
+  setTimeout(() => tryIt(() => { location.href = beacon('self-nav'); }), 600);
+</script>
+</body>
+</html>
