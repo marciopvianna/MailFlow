@@ -220,6 +220,7 @@ pub fn run() {
             commands::conversations_list,
             commands::conversation_get,
             commands::messages_page,
+            commands::message_full_text,
             commands::folders_list,
             commands::folder_create,
             commands::folder_rename,

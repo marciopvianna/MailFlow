@@ -40,3 +40,13 @@ Agrupamento: (a) só por identificadores (Message-ID, In-Reply-To, References), 
   - **Respostas sozinhas:** 714 respostas ficaram sem conversa porque a mensagem citada não está na conta. O Gmail as juntaria pelo assunto; aqui ficam sozinhas, por decisão.
   - **Conferências:** 0 mensagens sem Message-ID, 0 datas no futuro, 0 restos sintéticos.
   - **Memória** depois da indexação: **98,5 MB** (7 processos, working set privado).
+
+## Adendo (2026-12-18): texto conversacional
+Pedido do usuário: na conversa, só o texto que a pessoa escreveu, sem assinatura nem cabeçalhos de e-mail.
+- `mailflow-mail::clean::conversational` remove anotações de link, histórico citado (cabeçalhos De/Enviada/Para, "Em … escreveu:", "On … wrote:", "Mensagem original", encaminhamentos, linhas `>`) e assinatura (`-- `, despedidas, "Enviado do meu…", avisos de confidencialidade, linhas e parágrafo final de contato).
+- Na dúvida mantém. Mensagem que ficaria vazia volta inteira. Encaminhamento sem comentário mostra o conteúdo encaminhado.
+- Usado na prévia da lista (`EXTRACT_V` 2, reextração automática) e no corpo da conversa. "Mostrar texto completo" lê o `.eml` sob demanda (`message_full_text`); nada é apagado.
+- Medido na conta real (diagnóstico local, só contagens, 14.579 mensagens):
+  - 76,7% limpas; o texto exibido caiu para 12,6% dos caracteres originais;
+  - restos detectados: cabeçalho De/Para 0,9%, "escreveu/wrote" 0,2%, linha `>` 0,1%, link 0,1%, despedida nas 3 últimas linhas 1,1% e telefone nas 3 últimas linhas 2,9%;
+  - nenhuma mensagem ficou vazia.

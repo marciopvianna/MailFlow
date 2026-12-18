@@ -183,6 +183,10 @@ pub struct MessageItem {
     pub is_sent: bool,
     pub sent_at: i64,
     pub body: String,
+    /// O corpo exibido é só o texto conversacional (sem histórico citado nem
+    /// assinatura); o texto completo pode ser pedido à parte.
+    #[serde(default)]
+    pub trimmed: bool,
     pub attachment: Option<Attachment>,
     pub invite: Option<Invite>,
 }

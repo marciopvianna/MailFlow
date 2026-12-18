@@ -13,7 +13,8 @@ use crate::{Store, db_err};
 
 /// Versão da extração de `.eml` gravada em `mail_messages.extract_v`.
 /// Subir o número faz tudo ser reextraído (os `.eml` não mudam).
-pub const EXTRACT_V: i64 = 1;
+/// v2: prévia a partir do texto conversacional (sem histórico nem assinatura).
+pub const EXTRACT_V: i64 = 2;
 
 /// Cores das contas na interface (mesma paleta do gerador sintético).
 const COLORS: [&str; 5] = ["#1E3A8A", "#6B8500", "#8A2E22", "#5B3A8A", "#0F6B6B"];

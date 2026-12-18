@@ -139,26 +139,56 @@ pub async fn messages_page(
         Ok((page, refs))
     })?;
     let root = state.profile.location.root.clone();
-    let bodies: std::collections::HashMap<i64, String> =
+    let bodies: std::collections::HashMap<i64, (String, bool)> =
         tauri::async_runtime::spawn_blocking(move || {
             refs.into_iter()
                 .map(|(id, r)| {
-                    let text = r
+                    let body = r
                         .and_then(|r| r.read(&root).ok())
-                        .map(|raw| mime::body_text(&raw, MAX_BODY_TEXT))
-                        .unwrap_or_else(|| "(não foi possível ler esta mensagem do disco)".into());
-                    (id, text)
+                        .map(|raw| {
+                            let c = mime::conversation_text(&raw, MAX_BODY_TEXT);
+                            (c.text, c.trimmed)
+                        })
+                        .unwrap_or_else(|| {
+                            (
+                                "(não foi possível ler esta mensagem do disco)".into(),
+                                false,
+                            )
+                        });
+                    (id, body)
                 })
                 .collect()
         })
         .await
         .map_err(|_| CmdError::new("internal", "Leitura interrompida.".into()))?;
     for m in &mut page.items {
-        if let Some(b) = bodies.get(&m.id) {
+        if let Some((b, trimmed)) = bodies.get(&m.id) {
             m.body = b.clone();
+            m.trimmed = *trimmed;
         }
     }
     Ok(page)
+}
+
+/// Texto completo de uma mensagem real (com histórico citado e assinatura),
+/// para "Mostrar texto completo". Só texto; o HTML vai para o visualizador isolado.
+#[tauri::command]
+pub async fn message_full_text(state: State<'_, AppState>, id: i64) -> Res<String> {
+    let r = with_store(&state, |s| {
+        let eml = s
+            .messages_eml(&[id])?
+            .remove(&id)
+            .ok_or(CoreError::NotFound)?;
+        s.eml_ref(&eml)
+    })?;
+    let root = state.profile.location.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        r.read(&root)
+            .map(|raw| mime::body_text(&raw, MAX_BODY_TEXT))
+    })
+    .await
+    .map_err(|_| CmdError::new("internal", "Leitura interrompida.".into()))?
+    .map_err(CmdError::from)
 }
 
 #[tauri::command]

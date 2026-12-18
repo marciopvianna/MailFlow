@@ -175,11 +175,16 @@ pub fn extract(raw: &[u8], max_text: usize) -> Extracted {
     }
     Extracted {
         summary: summarize_parsed(&msg),
-        snippet: snippet_of(&text),
+        snippet: snippet_of(&crate::clean::conversational(&text).text),
         text,
         first_attachment,
         attachments,
     }
+}
+
+/// Texto conversacional para a linha do tempo (sem histórico nem assinatura).
+pub fn conversation_text(raw: &[u8], max: usize) -> crate::clean::Clean {
+    crate::clean::conversational(&body_text(raw, max))
 }
 
 /// Só o texto do corpo, para exibir na conversa (o HTML isolado vem depois).

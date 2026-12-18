@@ -59,6 +59,8 @@ export interface MessageItem {
   is_sent: boolean;
   sent_at: number;
   body: string;
+  /** O corpo é só o texto conversacional; o completo vem de messageFullText. */
+  trimmed: boolean;
   attachment: { name: string; size: number } | null;
   invite: Invite | null;
 }
@@ -119,6 +121,7 @@ export const conversationsList = (query: {
 export const conversationGet = (id: number) => invoke<ConversationSummary>('conversation_get', { id });
 export const messagesPage = (conversationId: number, cursor: string | null, limit: number) =>
   invoke<Page<MessageItem>>('messages_page', { conversationId, cursor, limit });
+export const messageFullText = (id: number) => invoke<string>('message_full_text', { id });
 export const foldersList = () => invoke<Folder[]>('folders_list');
 export const folderCreate = (name: string, parentId: number | null) =>
   invoke<Folder>('folder_create', { name, parentId });

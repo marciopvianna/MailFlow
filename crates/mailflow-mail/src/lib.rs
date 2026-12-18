@@ -4,6 +4,7 @@
 //! metadados. Erros nunca carregam senha, corpo, assunto ou destinatários; o
 //! texto devolvido pelo servidor também não é repassado (pode ecoar dados).
 
+pub mod clean;
 pub mod imap;
 pub mod mime;
 pub mod pop3;

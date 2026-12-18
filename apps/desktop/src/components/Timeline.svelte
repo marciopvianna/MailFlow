@@ -4,7 +4,7 @@
   import InviteCard from './InviteCard.svelte';
   import { VarList } from '../lib/virtual';
   import { dayLabel, fileSize, sameDay, timeHM } from '../lib/format';
-  import { errorMessage, messagesPage, type ConversationSummary, type Invite, type MessageItem } from '../lib/api';
+  import { errorMessage, messageFullText, messagesPage, type ConversationSummary, type Invite, type MessageItem } from '../lib/api';
 
   let {
     conversation,
@@ -32,6 +32,20 @@
   let loading = $state(false);
   let error = $state<string | null>(null);
   let generation = 0;
+  /** Texto completo (com histórico e assinatura) das mensagens expandidas. */
+  let full = $state<Record<number, string>>({});
+
+  async function toggleFull(m: MessageItem) {
+    if (full[m.id] !== undefined) {
+      delete full[m.id];
+      return;
+    }
+    try {
+      full[m.id] = await messageFullText(m.id);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
 
   const list = new VarList(84);
   let version = $state(0);
@@ -103,6 +117,7 @@
 
   async function loadInitial() {
     generation++;
+    full = {};
     msgs = [];
     cursor = null;
     done = false;
@@ -221,7 +236,12 @@
                 {#if !m.is_sent}<b>{m.sender}</b>{/if}<time>{timeHM(m.sent_at)}</time>
               </div>
             {/if}
-            {#if m.body}<div class="bb">{m.body}</div>{/if}
+            {#if m.body}<div class="bb">{full[m.id] ?? m.body}</div>{/if}
+            {#if m.trimmed}
+              <button class="more" aria-expanded={full[m.id] !== undefined} onclick={() => toggleFull(m)}>
+                {full[m.id] !== undefined ? 'Mostrar só a mensagem' : 'Mostrar texto completo'}
+              </button>
+            {/if}
             {#if m.attachment && !m.invite}
               <div class="att">
                 <span class="doc"><Icon name="file" size={26} /></span>
