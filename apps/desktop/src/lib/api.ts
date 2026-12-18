@@ -245,6 +245,8 @@ export interface AccountSettings {
   incoming: ServerConfig;
   smtp: ServerConfig;
   sent_copy: SentCopy;
+  /** Texto simples acrescentado a todo e-mail enviado pela conta. */
+  signature: string;
 }
 
 export interface AccountCounts {

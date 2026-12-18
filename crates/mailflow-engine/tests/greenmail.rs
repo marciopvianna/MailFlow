@@ -108,6 +108,7 @@ async fn settings(user: &str, proto: IncomingProtocol, sent_copy: SentCopy) -> A
             trust: pin(3465).await,
         },
         sent_copy,
+        signature: String::new(),
     }
 }
 
@@ -362,6 +363,10 @@ async fn queue_sends_once_and_appends_sent_copy() {
             SentCopy::Append,
         )
         .await;
+    // Assinatura da conta: tem de ir no que é transmitido.
+    let mut with_sig = settings(SENDER, IncomingProtocol::Imap, SentCopy::Append).await;
+    with_sig.signature = "Remetente Teste\nCargo".into();
+    c.engine.update_account(&id, &with_sig).unwrap();
     let subject = format!("envio-{}", nanos());
     let qid = c
         .engine
@@ -398,6 +403,22 @@ async fn queue_sends_once_and_appends_sent_copy() {
     assert_eq!(got.new_locations, 1);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(c.sync(&dest).await.new_locations, 0);
+    // O que chegou ao destinatário traz a assinatura depois de "-- ".
+    let rel: String = rusqlite::Connection::open(db_path(&c.root))
+        .unwrap()
+        .query_row(
+            "SELECT e.rel_path FROM message_locations l JOIN mailboxes m ON m.id = l.mailbox_id
+             JOIN eml_objects e ON e.id = l.eml_id WHERE m.account_id = ?1",
+            [&dest],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let raw = std::fs::read(c.root.join(rel)).unwrap();
+    let text = mailflow_mail::mime::body_text(&raw, 64 * 1024);
+    assert!(
+        text.contains("fim\n\n-- \nRemetente Teste\nCargo"),
+        "assinatura ausente"
+    );
 }
 
 // ---------- SMTP falso para falhas ambíguas ----------

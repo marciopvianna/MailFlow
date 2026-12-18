@@ -92,7 +92,7 @@ impl Engine {
                 },
                 to,
                 subject: draft.subject.clone(),
-                text: draft.text.clone(),
+                text: mime::with_signature(&draft.text, &s.signature),
             },
             &id,
             now,

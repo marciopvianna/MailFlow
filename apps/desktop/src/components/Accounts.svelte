@@ -57,6 +57,7 @@
       incoming: server('', 993, 'tls'),
       smtp: server('', 465, 'tls'),
       sent_copy: 'append',
+      signature: '',
     };
   }
 
@@ -390,6 +391,20 @@
     <input id="af-name" bind:value={form.display_name} maxlength="80" autocomplete="off" />
     <label for="af-email">Endereço</label>
     <input id="af-email" bind:value={form.email} required autocomplete="off" spellcheck="false" onblur={syncUsernames} />
+    <label for="af-sig">Assinatura</label>
+    <textarea
+      id="af-sig"
+      rows="4"
+      maxlength="2000"
+      bind:value={form.signature}
+      placeholder={'Ex.:\nFulano de Tal\nCargo · Empresa\n(11) 0000-0000'}
+      aria-describedby="af-sig-help"
+    ></textarea>
+    <span></span>
+    <span id="af-sig-help" class="muted small">
+      Vai no fim de todo e-mail enviado por esta conta, depois da linha “-- ” que os leitores de e-mail reconhecem.
+      Nas conversas do MailFlow ela fica oculta.
+    </span>
 
     <span id="af-proto">Recebimento</span>
     <span class="seg2" role="group" aria-labelledby="af-proto">

@@ -10,6 +10,8 @@ use crate::CoreError;
 pub const MAX_HOST_LEN: usize = 253;
 pub const MAX_USER_LEN: usize = 320;
 pub const MAX_NAME_LEN: usize = 80;
+/// Assinatura em texto simples (caracteres).
+pub const MAX_SIGNATURE_LEN: usize = 2000;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -71,6 +73,25 @@ pub struct AccountSettings {
     pub incoming: ServerConfig,
     pub smtp: ServerConfig,
     pub sent_copy: SentCopy,
+    /// Assinatura acrescentada a todo e-mail enviado pela conta (texto
+    /// simples, depois do delimitador padrão `-- `). Vazia: sem assinatura.
+    #[serde(default)]
+    pub signature: String,
+}
+
+/// Normaliza a assinatura: quebras de linha `\n`, sem espaços no fim das
+/// linhas nem linhas vazias nas pontas; recusa outros caracteres de controle.
+fn normalize_signature(s: &str) -> Result<String, CoreError> {
+    let s = s.replace("\r\n", "\n").replace('\r', "\n");
+    if s.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+        return Err(bad("assinatura"));
+    }
+    let lines: Vec<&str> = s.lines().map(str::trim_end).collect();
+    let out = lines.join("\n").trim_matches('\n').to_string();
+    if out.chars().count() > MAX_SIGNATURE_LEN {
+        return Err(bad("assinatura (máximo de 2000 caracteres)"));
+    }
+    Ok(out)
 }
 
 /// Conta como aparece para a UI (sem segredos).
@@ -176,6 +197,7 @@ impl AccountSettings {
             incoming: self.incoming.validate()?,
             smtp: self.smtp.validate()?,
             sent_copy,
+            signature: normalize_signature(&self.signature)?,
         })
     }
 }
@@ -202,6 +224,7 @@ mod tests {
             incoming: server("IMAP.Example.org."),
             smtp: server("smtp.example.org"),
             sent_copy: SentCopy::Append,
+            signature: String::new(),
         }
     }
 
@@ -243,5 +266,25 @@ mod tests {
         let mut s = settings();
         s.incoming_protocol = IncomingProtocol::Pop3;
         assert_eq!(s.validate().unwrap().sent_copy, SentCopy::None);
+    }
+
+    #[test]
+    fn signature_is_normalized_and_limited() {
+        let mut s = settings();
+        s.signature = "\r\n  Fulano de Tal  \r\nCargo\t\r\n\r\n".into();
+        assert_eq!(s.validate().unwrap().signature, "  Fulano de Tal\nCargo");
+        s.signature = "a\u{7}b".into();
+        assert!(s.validate().is_err());
+        s.signature = "x".repeat(MAX_SIGNATURE_LEN + 1);
+        assert!(s.validate().is_err());
+    }
+
+    #[test]
+    fn old_settings_json_without_signature_still_loads() {
+        let json = serde_json::to_value(settings()).unwrap();
+        let mut obj = json.as_object().unwrap().clone();
+        obj.remove("signature");
+        let back: AccountSettings = serde_json::from_value(obj.into()).unwrap();
+        assert_eq!(back.signature, "");
     }
 }

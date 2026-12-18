@@ -9,7 +9,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - Motor de conversas sobre os `.eml` reais: extração, agrupamento por Message-ID/In-Reply-To/References e busca FTS, retomáveis (ADR 0011). Gmail "Todos os e-mails" sem baixar duas vezes (X-GM-MSGID, ADR 0010 adendo).
 - Linha do tempo só com o texto escrito em cada mensagem, sem histórico citado nem assinatura; "Mostrar texto completo" quando algo foi omitido.
 - "Ver original": abre o e-mail formal (HTML sanitizado com ammonia) numa janela própria, no visualizador isolado; imagens externas bloqueadas e contadas (ADR 0009 adendo).
-- Progresso da sincronização e da organização das conversas no indicador da barra lateral.
+- Progresso da sincronização e da organização das conversas no indicador da barra lateral, com botão "Verificar novos e-mails".
+- Assinatura por conta (Configurações → Contas), acrescentada a todo e-mail enviado depois de `-- `.
 
 ### Fase 2: Mail Core (gate aprovado em 2026-12-18)
 

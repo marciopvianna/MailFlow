@@ -195,6 +195,16 @@ pub fn body_text(raw: &[u8], max: usize) -> String {
         .unwrap_or_default()
 }
 
+/// Acrescenta a assinatura depois do delimitador padrão `-- ` (RFC 3676
+/// §4.3), que os leitores de e-mail reconhecem e o MailFlow corta na conversa.
+pub fn with_signature(text: &str, signature: &str) -> String {
+    let sig = signature.trim_matches('\n');
+    if sig.trim().is_empty() {
+        return text.to_string();
+    }
+    format!("{}\n\n-- \n{sig}", text.trim_end())
+}
+
 /// Mensagem nova em texto simples (Fase 2: envio de teste; o editor completo é da Fase 3).
 #[derive(Debug, Clone)]
 pub struct Draft {
@@ -320,5 +330,16 @@ mod tests {
     #[test]
     fn clip_respects_char_boundaries() {
         assert_eq!(clip("ããã", 3), "ã");
+    }
+
+    #[test]
+    fn signature_goes_after_standard_delimiter() {
+        assert_eq!(with_signature("Oi\n\n", ""), "Oi\n\n");
+        assert_eq!(
+            with_signature("Oi\n", "Fulano\nCargo"),
+            "Oi\n\n-- \nFulano\nCargo"
+        );
+        let c = crate::clean::conversational(&with_signature("Oi, tudo bem?", "Fulano\nCargo"));
+        assert_eq!(c.text, "Oi, tudo bem?");
     }
 }

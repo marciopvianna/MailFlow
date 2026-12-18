@@ -28,6 +28,12 @@ Status: **implementado na Fase 2** (ADR 0010), medido contra GreenMail 2.1.8. Co
 - "Aceita pelo servidor" nunca é exibido como "entregue".
 - Cópia em Enviados: `ServerSaves` (Gmail), `Append` (IMAP, com `\Seen`) ou `None`.
 
+### Assinatura (Fase 3)
+- Uma por conta (`AccountSettings.signature`, JSON da conta, sem migration; contas antigas leem vazia). Texto simples, até 2000 caracteres, quebras normalizadas para `\n`, sem outros caracteres de controle.
+- Acrescentada no `enqueue`, antes de montar o `.eml`, depois do delimitador padrão `\n\n-- \n` (RFC 3676 §4.3): o `.eml` guardado é exatamente o transmitido. Os leitores de e-mail reconhecem o delimitador, e a linha do tempo do MailFlow corta a partir dele.
+- Hipótese registrada: "formato formal" = assinatura em texto simples até existir o editor com HTML (backlog 3.7), quando a assinatura ganha versão formatada.
+- Testado: unitários (normalização, limite, JSON antigo, posição) e GreenMail (o texto que chega ao destinatário termina com a assinatura).
+
 ## Transporte e autenticação
 - Senha ou senha de app, guardada só no cofre do SO (chave `<uuid da conta>:password`, sem endereço).
 - OAuth 2.0 + PKCE: **adiado** (decisão do usuário). Contas Microsoft não funcionam sem ele.
