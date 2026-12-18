@@ -81,7 +81,7 @@ async fn find_uid(s: &mut ImapSession, subject: &str) -> u32 {
     for _ in 0..50 {
         s.examine("INBOX").await.unwrap();
         let uids = s.uids_from(1).await.unwrap();
-        for m in s.fetch_messages(&uids).await.unwrap() {
+        for m in s.fetch_messages(&uids, false).await.unwrap() {
             if mime::summarize(&m.raw).subject.as_deref() == Some(subject) {
                 return m.uid;
             }
@@ -108,7 +108,7 @@ async fn smtp_send_then_imap_fetch_without_marking_seen() {
     assert!(state.uid_validity > 0);
     assert!(state.uid_next.is_none_or(|n| n > uid));
 
-    let got = s.fetch_messages(&[uid]).await.unwrap();
+    let got = s.fetch_messages(&[uid], false).await.unwrap();
     assert_eq!(got.len(), 1);
     // O servidor acrescenta cabeçalhos (Received, Return-Path); o corpo enviado
     // deve estar contido sem alteração, inclusive a linha com ponto.
@@ -119,14 +119,19 @@ async fn smtp_send_then_imap_fetch_without_marking_seen() {
     );
 
     // BODY.PEEK[] e EXAMINE: continua não lida.
-    let meta = s.fetch_meta(&[uid]).await.unwrap();
+    let meta = s.fetch_meta(&[uid], false).await.unwrap();
     assert!(!meta[0].flags.has(Flags::SEEN));
     // O GreenMail 2.1.8 informa em RFC822.SIZE só o tamanho do corpo. O valor
     // é tratado como estimativa (montar lotes), nunca como prova de integridade.
     assert!(meta[0].size.is_some());
 
     // UID inexistente simplesmente não volta.
-    assert!(s.fetch_messages(&[uid + 100_000]).await.unwrap().is_empty());
+    assert!(
+        s.fetch_messages(&[uid + 100_000], false)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert!(s.uids_from(uid + 100_000).await.unwrap().is_empty());
     s.logout().await;
 }
@@ -145,7 +150,7 @@ async fn imap_append_keeps_bytes_and_flags() {
         .await
         .unwrap();
     let uid = find_uid(&mut s, &subject).await;
-    let got = s.fetch_messages(&[uid]).await.unwrap();
+    let got = s.fetch_messages(&[uid], false).await.unwrap();
     assert_eq!(got[0].raw, raw.as_bytes());
     assert!(got[0].flags.has(Flags::SEEN));
     assert_eq!(
@@ -170,7 +175,12 @@ async fn pop3_uidl_and_retr_match_imap() {
         .await
         .unwrap();
     let uid = find_uid(&mut imap, &subject).await;
-    let imap_raw = imap.fetch_messages(&[uid]).await.unwrap().remove(0).raw;
+    let imap_raw = imap
+        .fetch_messages(&[uid], false)
+        .await
+        .unwrap()
+        .remove(0)
+        .raw;
     imap.logout().await;
 
     let mut p = Pop3Session::connect(&cfg(3995, Security::Tls).await, PASS)

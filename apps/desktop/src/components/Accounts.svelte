@@ -189,6 +189,7 @@
       const r = await mailSync(id);
       const extra = [];
       if (r.deduplicated) extra.push(`${r.deduplicated} já guardada(s)`);
+      if (r.linked) extra.push(`${r.linked} já guardada(s) em outra pasta, sem baixar de novo`);
       if (r.gone) extra.push(`${r.gone} não está(ão) mais no servidor (cópia local mantida)`);
       if (r.uidvalidity_resets) extra.push(`${r.uidvalidity_resets} pasta(s) renumerada(s) pelo servidor`);
       if (r.mailbox_errors.length) extra.push(`${r.mailbox_errors.length} pasta(s) com erro`);

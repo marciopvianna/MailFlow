@@ -136,6 +136,8 @@ pub struct RemoteMeta {
     /// contam errado (o GreenMail conta só o corpo). Nunca usar para validar bytes.
     pub size: Option<u32>,
     pub flags: Flags,
+    /// X-GM-MSGID (só Gmail, quando pedido): mesmo valor em todos os marcadores.
+    pub gm_msgid: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -144,6 +146,8 @@ pub struct RemoteMessage {
     pub flags: Flags,
     /// Segundos Unix (INTERNALDATE), se o servidor informou.
     pub internal_date: Option<i64>,
+    /// X-GM-MSGID (só Gmail, quando pedido).
+    pub gm_msgid: Option<u64>,
     pub raw: Vec<u8>,
 }
 
@@ -323,17 +327,29 @@ impl ImapSession {
         Ok(v)
     }
 
-    /// Tamanho e flags dos UIDs pedidos (sem corpo).
-    pub async fn fetch_meta(&mut self, uids: &[u32]) -> Result<Vec<RemoteMeta>, MailError> {
+    /// O servidor anuncia as extensões do Gmail (X-GM-EXT-1)?
+    pub async fn is_gmail(&mut self) -> Result<bool, MailError> {
+        let caps = timed(self.inner.capabilities()).await?;
+        Ok(caps.has_str("X-GM-EXT-1"))
+    }
+
+    /// Tamanho e flags dos UIDs pedidos (sem corpo). Com `gmail`, também o X-GM-MSGID.
+    pub async fn fetch_meta(
+        &mut self,
+        uids: &[u32],
+        gmail: bool,
+    ) -> Result<Vec<RemoteMeta>, MailError> {
         if uids.is_empty() {
             return Ok(Vec::new());
         }
         let set = uid_set(uids);
+        let query = if gmail {
+            "(UID FLAGS RFC822.SIZE X-GM-MSGID)"
+        } else {
+            "(UID FLAGS RFC822.SIZE)"
+        };
         let fetches: Vec<_> = timed(async {
-            let s = self
-                .inner
-                .uid_fetch(&set, "(UID FLAGS RFC822.SIZE)")
-                .await?;
+            let s = self.inner.uid_fetch(&set, query).await?;
             pin!(s).try_collect::<Vec<_>>().await
         })
         .await?;
@@ -344,6 +360,7 @@ impl ImapSession {
                     uid: f.uid?,
                     size: f.size,
                     flags: Flags::from_iter(f.flags()),
+                    gm_msgid: f.gmail_msg_id().copied(),
                 })
             })
             .collect();
@@ -353,16 +370,22 @@ impl ImapSession {
 
     /// Baixa as mensagens completas sem marcar como lidas. UIDs que sumiram
     /// do servidor entre a listagem e o FETCH simplesmente não voltam.
-    pub async fn fetch_messages(&mut self, uids: &[u32]) -> Result<Vec<RemoteMessage>, MailError> {
+    pub async fn fetch_messages(
+        &mut self,
+        uids: &[u32],
+        gmail: bool,
+    ) -> Result<Vec<RemoteMessage>, MailError> {
         if uids.is_empty() {
             return Ok(Vec::new());
         }
         let set = uid_set(uids);
+        let query = if gmail {
+            "(UID FLAGS INTERNALDATE X-GM-MSGID BODY.PEEK[])"
+        } else {
+            "(UID FLAGS INTERNALDATE BODY.PEEK[])"
+        };
         let fetches: Vec<_> = timed(async {
-            let s = self
-                .inner
-                .uid_fetch(&set, "(UID FLAGS INTERNALDATE BODY.PEEK[])")
-                .await?;
+            let s = self.inner.uid_fetch(&set, query).await?;
             pin!(s).try_collect::<Vec<_>>().await
         })
         .await?;
@@ -378,10 +401,30 @@ impl ImapSession {
                 uid,
                 flags: Flags::from_iter(f.flags()),
                 internal_date: f.internal_date().map(|d| d.timestamp()),
+                gm_msgid: f.gmail_msg_id().copied(),
                 raw: body.to_vec(),
             });
         }
         out.sort_by_key(|m| m.uid);
+        Ok(out)
+    }
+
+    /// Só (UID, X-GM-MSGID) dos UIDs pedidos: metadado leve, sem corpo.
+    pub async fn fetch_gm_ids(&mut self, uids: &[u32]) -> Result<Vec<(u32, u64)>, MailError> {
+        let mut out = Vec::with_capacity(uids.len());
+        for chunk in uids.chunks(1000) {
+            let set = uid_set(chunk);
+            let fetches: Vec<_> = timed(async {
+                let s = self.inner.uid_fetch(&set, "(UID X-GM-MSGID)").await?;
+                pin!(s).try_collect::<Vec<_>>().await
+            })
+            .await?;
+            out.extend(
+                fetches
+                    .iter()
+                    .filter_map(|f| Some((f.uid?, *f.gmail_msg_id()?))),
+            );
+        }
         Ok(out)
     }
 

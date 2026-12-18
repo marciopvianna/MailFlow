@@ -47,5 +47,21 @@ Fora da Fase 1, de propósito: Contatos (Fase 3, precisa de contas reais); migra
 | 2.9 | OAuth 2.0 | P2 | G | adiado por decisão do usuário |
 | 2.10 | CONDSTORE/QRESYNC, IDLE, sincronização de flags | P2 | M | depois |
 
-## Fases 3–7
+## Fase 3 — Conversas
+| # | Item | Prio | Tam | Estado |
+|---|---|---|---|---|
+| 3.1 | Gmail: "Todos os e-mails" ligado por `X-GM-MSGID` (vindo de 2.11) | P0 | M | em andamento |
+| 3.2 | Motor de conversas sobre os `.eml` reais (Message-ID, In-Reply-To, References, assunto) | P0 | G | — |
+| 3.3 | Lista e linha do tempo com dados reais; pastas/marcadores do servidor como filtros e pastas | P0 | G | — |
+| 3.4 | Sanitizador HTML + exibição no visualizador isolado; imagens externas só com confirmação | P0 | G | — |
+| 3.5 | **Ver e-mail original**: ação em cada mensagem da conversa que abre o HTML formal numa janela própria (como no Gmail), com o mesmo isolamento do visualizador (sandbox, sem rede, sem IPC). Pedido do usuário em 2026-12-18 | P1 | M | — |
+| 3.6 | **Assinatura por conta** em Configurações → Contas, aplicada a todo e-mail enviado (texto e HTML formal). Pedido do usuário em 2026-12-18 | P1 | M | — |
+| 3.7 | Compositor: responder, responder a todos, encaminhar, anexos, rascunhos | P0 | G | — |
+| 3.8 | Busca FTS sobre mensagens reais | P0 | M | — |
+| 3.9 | Convites `.ics` reais, Agenda real e REPLY (ADR 0004) | P1 | G | — |
+| 3.10 | Contatos a partir das mensagens | P2 | M | — |
+
+Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-18), só leitura; conferência por contagens e pela própria interface, sem copiar conteúdo para o repositório.
+
+## Fases 4–7
 Ver ROADMAP.md; detalhar ao fim do gate anterior.

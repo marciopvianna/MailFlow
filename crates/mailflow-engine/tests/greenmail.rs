@@ -245,7 +245,7 @@ async fn imap_sync_twice_never_duplicates() {
     s.examine("INBOX").await.unwrap();
     let uids = s.uids_from(1).await.unwrap();
     assert!(
-        s.fetch_meta(&uids)
+        s.fetch_meta(&uids, false)
             .await
             .unwrap()
             .iter()

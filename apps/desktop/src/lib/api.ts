@@ -257,6 +257,8 @@ export interface SyncReport {
   downloaded: number;
   deduplicated: number;
   new_locations: number;
+  /** Gmail: ligadas a uma cópia já guardada, sem baixar de novo. */
+  linked: number;
   gone: number;
   uidvalidity_resets: number;
   mailbox_errors: [string, string][];

@@ -30,7 +30,7 @@ A Fase 2 precisa receber (IMAP e POP3) e enviar (SMTP) sem perder nem duplicar m
 - `rustls::crypto::ring::default_provider` está **obsoleto desde rustls 0.23.48** (sem troca de chaves pós-quântica). Usado com `#[allow(deprecated)]`. Trocar para `aws-lc-rs` exige CMake/NASM no build do Windows; reavaliar antes da Fase 7.
 - Sem CONDSTORE/QRESYNC: flags de mensagens já baixadas não são atualizadas, e cada sincronização lista todos os UIDs da pasta (custo cresce com o tamanho da pasta).
 - Mensagem acima de 256 MiB falha o lote da pasta (erro `too_large`) e bloqueia o avanço dela até haver tratamento por mensagem.
-- **Gmail: "Todos os e-mails" não é baixado** (papel `\\All` pulado para não baixar tudo de novo). Mensagem arquivada sem marcador fica sem cópia local. Nada se perde no servidor. Correção planejada: identidade por `X-GM-MSGID`.
+- ~~Gmail: "Todos os e-mails" não é baixado~~ — corrigido no adendo abaixo.
 - Itens incertos só aparecem em Configurações → Contas até a Fase 3.
 - OAuth adiado: Outlook.com e contas Microsoft 365 não funcionam; Gmail só com senha de app (exige verificação em 2 etapas).
 
@@ -45,3 +45,10 @@ A Fase 2 precisa receber (IMAP e POP3) e enviar (SMTP) sem perder nem duplicar m
 - `cargo test -p mailflow-engine --test greenmail -- --ignored --test-threads=1`: 8/8 (≈147 s). Cobre: duas sincronizações sem duplicar, queda entre `.eml` e localização, troca de UIDVALIDITY, POP3, envio único com cópia, servidor que cai depois do DATA (incerto, sem reenvio) e antes do DATA (repetição com backoff), senha errada.
 - Conta Gmail real (do próprio usuário, autorizada por ele; 2026-12-18; build de desenvolvimento; só contagens conferidas, sem abrir conteúdo): primeira sincronização com 14.559 `.eml` (3,75 GB) em 17 pastas, 29.491 localizações (10.904 mensagens em mais de um marcador, guardadas uma vez), 0 arquivos com conteúdo repetido, 0 faltando; segunda sincronização com 0 novas; envio de teste aceito, sem reenvio. Memória durante a sincronização: cerca de 129 MB, pico observado 149 MB.
 - Teste manual da UI release contra o GreenMail (2026-12-18): cadastro com certificado fixado, 12 mensagens em 2 pastas, segunda sincronização sem novas, envio aceito com exatamente 1 cópia na caixa do destinatário, desconectar sem deixar credencial no cofre e mantendo os 13 `.eml`.
+
+## Adendo (Fase 3, 2026-12-18): "Todos os e-mails" do Gmail
+- Problema: a pasta `\All` era pulada; mensagem arquivada sem marcador ficava sem cópia local.
+- Decisão: se o servidor anuncia `X-GM-EXT-1`, cada localização guarda o `X-GM-MSGID` (migration 0004; as antigas são preenchidas com `UID FETCH (UID X-GM-MSGID)`, só metadado). "Todos os e-mails" é sincronizada por último. Uma mensagem nova ali só é **ligada** a um `.eml` existente se o `X-GM-MSGID` bater **e** o tamanho informado for igual ao do arquivo íntegro; em qualquer dúvida é baixada, e a deduplicação por conteúdo decide.
+- Alternativas: baixar tudo de novo e deduplicar (≈ 3,8 GB a mais na conta de teste); ligar por Message-ID (não é identidade: mensagens diferentes podem repetir o cabeçalho).
+- Outros servidores com `\All` continuam pulando a pasta.
+- Evidência: testes unitários (`split_linkable`, `gmail_ids_link_only_to_intact_eml_of_the_same_account`, `should_sync`); GreenMail sem regressão (5/5, 8/8). O GreenMail não implementa X-GM-EXT-1: validação do caminho Gmail na conta real.

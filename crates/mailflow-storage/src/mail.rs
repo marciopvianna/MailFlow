@@ -21,6 +21,11 @@ pub fn now() -> i64 {
         .unwrap_or(0)
 }
 
+/// O SQLite só tem inteiro com sinal: o u64 do Gmail é guardado bit a bit.
+fn gm_to_sql(v: u64) -> i64 {
+    v as i64
+}
+
 fn json_err(_: serde_json::Error) -> CoreError {
     CoreError::Storage("configuração de conta ilegível".into())
 }
@@ -449,6 +454,7 @@ impl Store {
     }
 
     /// Registra onde a mensagem está. Repetir é inofensivo.
+    #[allow(clippy::too_many_arguments)]
     pub fn location_insert(
         &self,
         mailbox_id: i64,
@@ -457,13 +463,14 @@ impl Store {
         eml_id: &str,
         flags: u8,
         internal_date: Option<i64>,
+        gm_msgid: Option<u64>,
     ) -> Result<bool, CoreError> {
         let n = self
             .conn
             .execute(
                 "INSERT OR IGNORE INTO message_locations
-                   (mailbox_id, uid_validity, uid, eml_id, flags, internal_date, first_seen_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                   (mailbox_id, uid_validity, uid, eml_id, flags, internal_date, first_seen_at, gm_msgid)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     mailbox_id,
                     uid_validity,
@@ -471,11 +478,79 @@ impl Store {
                     eml_id,
                     flags,
                     internal_date,
-                    now()
+                    now(),
+                    gm_msgid.map(gm_to_sql)
                 ],
             )
             .map_err(db_err)?;
         Ok(n == 1)
+    }
+
+    /// UIDs presentes desta pasta ainda sem X-GM-MSGID (preenchimento posterior).
+    pub fn locations_missing_gm(
+        &self,
+        mailbox_id: i64,
+        uid_validity: u32,
+    ) -> Result<Vec<u32>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT uid FROM message_locations
+                 WHERE mailbox_id = ?1 AND uid_validity = ?2
+                   AND gm_msgid IS NULL AND remote_state = 'present'
+                 ORDER BY uid",
+            )
+            .map_err(db_err)?;
+        stmt.query_map(params![mailbox_id, uid_validity], |r| r.get(0))
+            .map_err(db_err)?
+            .collect::<Result<_, _>>()
+            .map_err(db_err)
+    }
+
+    /// Grava o X-GM-MSGID de localizações já conhecidas. Devolve quantas mudaram.
+    pub fn locations_set_gm(
+        &mut self,
+        mailbox_id: i64,
+        uid_validity: u32,
+        ids: &[(u32, u64)],
+    ) -> Result<u32, CoreError> {
+        let tx = self.conn.transaction().map_err(db_err)?;
+        let mut n = 0;
+        {
+            let mut set = tx
+                .prepare(
+                    "UPDATE message_locations SET gm_msgid = ?4
+                     WHERE mailbox_id = ?1 AND uid_validity = ?2 AND uid = ?3 AND gm_msgid IS NULL",
+                )
+                .map_err(db_err)?;
+            for (uid, gm) in ids {
+                n += set
+                    .execute(params![mailbox_id, uid_validity, uid, gm_to_sql(*gm)])
+                    .map_err(db_err)? as u32;
+            }
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(n)
+    }
+
+    /// `.eml` íntegro já guardado para este X-GM-MSGID na conta: (id, tamanho).
+    pub fn eml_by_gm(
+        &self,
+        account_id: &str,
+        gm_msgid: u64,
+    ) -> Result<Option<(String, u64)>, CoreError> {
+        self.conn
+            .query_row(
+                "SELECT e.id, e.size FROM message_locations l
+                   JOIN mailboxes m ON m.id = l.mailbox_id
+                   JOIN eml_objects e ON e.id = l.eml_id
+                 WHERE l.gm_msgid = ?2 AND m.account_id = ?1 AND e.availability = 'complete'
+                 LIMIT 1",
+                params![account_id, gm_to_sql(gm_msgid)],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64)),
+            )
+            .optional()
+            .map_err(db_err)
     }
 
     /// Marca como `gone` o que não está em `present` (e de volta como
@@ -847,6 +922,64 @@ mod tests {
     }
 
     #[test]
+    fn gmail_ids_link_only_to_intact_eml_of_the_same_account() {
+        let (mut store, dir, eml) = setup();
+        let listing = |name: &str, role: &str| MailboxListing {
+            name: name.into(),
+            delimiter: Some("/".into()),
+            role: Some(role.into()),
+            selectable: true,
+        };
+        store
+            .mailboxes_sync_listing(
+                ACC,
+                &[
+                    listing("INBOX", "inbox"),
+                    listing("[Gmail]/All Mail", "all"),
+                ],
+            )
+            .unwrap();
+        let inbox = store
+            .mailboxes(ACC)
+            .unwrap()
+            .into_iter()
+            .find(|m| m.name == "INBOX")
+            .unwrap();
+        // Valor acima de i64::MAX: precisa voltar igual (gravado bit a bit).
+        let big = u64::MAX - 5;
+        store
+            .location_insert(inbox.id, 7, 1, &eml, 0, None, None)
+            .unwrap();
+        store
+            .location_insert(inbox.id, 7, 2, &eml, 0, None, Some(42))
+            .unwrap();
+        assert_eq!(store.locations_missing_gm(inbox.id, 7).unwrap(), vec![1]);
+        assert_eq!(
+            store
+                .locations_set_gm(inbox.id, 7, &[(1, big), (2, 99)])
+                .unwrap(),
+            1
+        );
+        assert!(store.locations_missing_gm(inbox.id, 7).unwrap().is_empty());
+
+        let (id, size) = store.eml_by_gm(ACC, big).unwrap().unwrap();
+        assert_eq!(id, eml);
+        assert_eq!(size, "Subject: x\r\n\r\nolá\r\n".len() as u64);
+        assert_eq!(store.eml_by_gm(ACC, 42).unwrap().unwrap().0, eml);
+        // O valor 99 não sobrescreveu o 42 já gravado.
+        assert!(store.eml_by_gm(ACC, 99).unwrap().is_none());
+        // Outra conta nunca enxerga o id.
+        assert!(store.eml_by_gm("outra", big).unwrap().is_none());
+        // Arquivo marcado como ausente: não serve de base para ligar.
+        store
+            .conn
+            .execute("UPDATE eml_objects SET availability = 'missing'", [])
+            .unwrap();
+        assert!(store.eml_by_gm(ACC, big).unwrap().is_none());
+        drop(dir);
+    }
+
+    #[test]
     fn locations_are_idempotent_and_reconciled_without_deleting() {
         let (mut store, _d, eml) = setup();
         store
@@ -861,9 +994,21 @@ mod tests {
             )
             .unwrap();
         let mb = store.mailboxes(ACC).unwrap().remove(0);
-        assert!(store.location_insert(mb.id, 7, 1, &eml, 1, None).unwrap());
-        assert!(!store.location_insert(mb.id, 7, 1, &eml, 1, None).unwrap());
-        assert!(store.location_insert(mb.id, 7, 2, &eml, 0, None).unwrap());
+        assert!(
+            store
+                .location_insert(mb.id, 7, 1, &eml, 1, None, None)
+                .unwrap()
+        );
+        assert!(
+            !store
+                .location_insert(mb.id, 7, 1, &eml, 1, None, None)
+                .unwrap()
+        );
+        assert!(
+            store
+                .location_insert(mb.id, 7, 2, &eml, 0, None, None)
+                .unwrap()
+        );
         assert_eq!(store.known_uids(mb.id, 7).unwrap(), HashSet::from([1, 2]));
 
         assert_eq!(

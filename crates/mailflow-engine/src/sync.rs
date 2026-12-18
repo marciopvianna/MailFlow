@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use mailflow_core::account::IncomingProtocol;
-use mailflow_mail::imap::{ImapSession, RemoteMailbox};
+use mailflow_mail::imap::{ImapSession, RemoteMailbox, RemoteMeta};
 use mailflow_mail::mime;
 use mailflow_mail::pop3::Pop3Session;
 use mailflow_storage::eml::no_faults;
@@ -19,6 +19,9 @@ const BATCH_MAX_BYTES: u64 = 16 * 1024 * 1024;
 const UNKNOWN_SIZE_GUESS: u64 = 64 * 1024;
 
 /// Papéis que são visões de outras pastas: baixá-los só repetiria tudo.
+/// Exceção: no Gmail, "Todos os e-mails" (`all`) é a única pasta com as
+/// mensagens arquivadas sem marcador. Ela é sincronizada por último e o que já
+/// está guardado é só ligado pelo X-GM-MSGID, sem baixar de novo.
 const VIRTUAL_ROLES: [&str; 2] = ["all", "flagged"];
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
@@ -31,6 +34,8 @@ pub struct SyncReport {
     pub deduplicated: u32,
     /// Localizações novas registradas.
     pub new_locations: u32,
+    /// Gmail: localizações ligadas a um `.eml` já guardado sem baixar (X-GM-MSGID).
+    pub linked: u32,
     /// Mensagens que não aparecem mais no servidor (nada local removido).
     pub gone: u32,
     pub uidvalidity_resets: u32,
@@ -70,14 +75,40 @@ fn listing(m: &RemoteMailbox) -> MailboxListing {
     }
 }
 
-fn should_sync(m: &MailboxRow) -> bool {
+fn should_sync(m: &MailboxRow, gmail: bool) -> bool {
     m.present
         && m.selectable
         && m.sync_enabled
-        && !m
-            .role
-            .as_deref()
-            .is_some_and(|r| VIRTUAL_ROLES.contains(&r))
+        && match m.role.as_deref() {
+            Some("all") => gmail,
+            Some(r) => !VIRTUAL_ROLES.contains(&r),
+            None => true,
+        }
+}
+
+/// (ligáveis com o id do `.eml` guardado, a baixar com o tamanho estimado).
+type LinkSplit = (Vec<(RemoteMeta, String)>, Vec<(u32, Option<u32>)>);
+
+/// Separa as mensagens novas em: ligáveis a um `.eml` já guardado (mesmo
+/// X-GM-MSGID e mesmo tamanho) e a baixar. Na dúvida, baixa: a deduplicação
+/// por conteúdo decide depois. Nunca pula uma mensagem sem ter a cópia.
+fn split_linkable<F>(meta: Vec<RemoteMeta>, mut lookup: F) -> Result<LinkSplit, EngineError>
+where
+    F: FnMut(u64) -> Result<Option<(String, u64)>, EngineError>,
+{
+    let mut link = Vec::new();
+    let mut fetch = Vec::new();
+    for m in meta {
+        let found = match m.gm_msgid {
+            Some(gm) => lookup(gm)?,
+            None => None,
+        };
+        match found {
+            Some((eml, size)) if m.size.map(u64::from) == Some(size) => link.push((m, eml)),
+            _ => fetch.push((m.uid, m.size)),
+        }
+    }
+    Ok((link, fetch))
 }
 
 /// Divide UIDs em lotes pelo número e pelo tamanho estimado.
@@ -169,7 +200,11 @@ impl Engine {
     ) -> Result<SyncReport, EngineError> {
         let mut report = SyncReport::default();
         let boxes = self.refresh_mailboxes(account_id, session).await?;
-        let targets: Vec<&MailboxRow> = boxes.iter().filter(|m| should_sync(m)).collect();
+        let gmail = session.is_gmail().await?;
+        let mut targets: Vec<&MailboxRow> =
+            boxes.iter().filter(|m| should_sync(m, gmail)).collect();
+        // "Todos os e-mails" por último: os marcadores já terão gravado os X-GM-MSGID.
+        targets.sort_by_key(|m| m.role.as_deref() == Some("all"));
         report.mailboxes_skipped = (boxes.len() - targets.len()) as u32;
         let count = targets.len() as u32;
         for (i, mb) in targets.into_iter().enumerate() {
@@ -178,6 +213,7 @@ impl Engine {
                     account_id,
                     session,
                     mb,
+                    gmail,
                     &mut report,
                     i as u32,
                     count,
@@ -206,6 +242,7 @@ impl Engine {
         account_id: &str,
         session: &mut ImapSession,
         mb: &MailboxRow,
+        gmail: bool,
         report: &mut SyncReport,
         index: u32,
         count: u32,
@@ -222,9 +259,46 @@ impl Engine {
         let present: HashSet<u32> = remote.iter().copied().collect();
         let new: Vec<u32> = remote.into_iter().filter(|u| !known.contains(u)).collect();
 
-        let meta = session.fetch_meta(&new).await?;
-        let sizes: Vec<(u32, Option<u32>)> = meta.iter().map(|m| (m.uid, m.size)).collect();
-        let mut pending = new.len() as u32;
+        if gmail {
+            // Localizações gravadas antes do X-GM-MSGID existir no banco.
+            let missing: Vec<u32> = self
+                .db()?
+                .locations_missing_gm(mb.id, state.uid_validity)?
+                .into_iter()
+                .filter(|u| present.contains(u))
+                .collect();
+            if !missing.is_empty() {
+                let ids = session.fetch_gm_ids(&missing).await?;
+                self.db()?
+                    .locations_set_gm(mb.id, state.uid_validity, &ids)?;
+            }
+        }
+
+        let meta = session.fetch_meta(&new, gmail).await?;
+        let (link, sizes) = if gmail {
+            let db = self.db()?;
+            split_linkable(meta, |gm| Ok(db.eml_by_gm(account_id, gm)?))?
+        } else {
+            (Vec::new(), meta.iter().map(|m| (m.uid, m.size)).collect())
+        };
+        if !link.is_empty() {
+            let db = self.db()?;
+            for (m, eml_id) in &link {
+                if db.location_insert(
+                    mb.id,
+                    state.uid_validity,
+                    m.uid,
+                    eml_id,
+                    m.flags.0,
+                    None,
+                    m.gm_msgid,
+                )? {
+                    report.new_locations += 1;
+                    report.linked += 1;
+                }
+            }
+        }
+        let mut pending = sizes.len() as u32;
         let mut done_here = 0;
         progress(SyncProgress {
             mailbox_index: index,
@@ -233,7 +307,7 @@ impl Engine {
             pending,
         });
         for batch in batches(&sizes) {
-            let messages = session.fetch_messages(&batch).await?;
+            let messages = session.fetch_messages(&batch, gmail).await?;
             for m in &messages {
                 let (eml_id, fresh) = self.store_message(account_id, &m.raw)?;
                 if fresh {
@@ -248,6 +322,7 @@ impl Engine {
                     &eml_id,
                     m.flags.0,
                     m.internal_date,
+                    m.gm_msgid,
                 )? {
                     report.new_locations += 1;
                 }
@@ -353,10 +428,53 @@ mod tests {
             present: true,
             last_sync_at: None,
         };
-        assert!(should_sync(&row(Some("inbox"), true)));
-        assert!(should_sync(&row(Some("trash"), true)));
-        assert!(should_sync(&row(None, true)));
-        assert!(!should_sync(&row(Some("all"), true)));
-        assert!(!should_sync(&row(None, false)));
+        for gmail in [false, true] {
+            assert!(should_sync(&row(Some("inbox"), true), gmail));
+            assert!(should_sync(&row(Some("trash"), true), gmail));
+            assert!(should_sync(&row(None, true), gmail));
+            assert!(!should_sync(&row(Some("flagged"), true), gmail));
+            assert!(!should_sync(&row(None, false), gmail));
+        }
+        // "Todos os e-mails" só no Gmail, onde há X-GM-MSGID para não baixar de novo.
+        assert!(!should_sync(&row(Some("all"), true), false));
+        assert!(should_sync(&row(Some("all"), true), true));
+    }
+
+    #[test]
+    fn gmail_links_only_same_id_and_same_size() {
+        let meta = |uid, size, gm| RemoteMeta {
+            uid,
+            size,
+            flags: Default::default(),
+            gm_msgid: gm,
+        };
+        let stored = |gm: u64| -> Result<Option<(String, u64)>, EngineError> {
+            Ok(match gm {
+                10 => Some(("a".into(), 500)),
+                11 => Some(("b".into(), 700)),
+                _ => None,
+            })
+        };
+        let (link, fetch) = split_linkable(
+            vec![
+                meta(1, Some(500), Some(10)), // guardada, mesmo tamanho: liga
+                meta(2, Some(701), Some(11)), // tamanho diferente: baixa
+                meta(3, Some(100), Some(12)), // id desconhecido: baixa
+                meta(4, Some(500), None),     // sem id: baixa
+                meta(5, None, Some(10)),      // sem tamanho: baixa
+            ],
+            stored,
+        )
+        .unwrap();
+        assert_eq!(
+            link.iter()
+                .map(|(m, e)| (m.uid, e.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(1, "a")]
+        );
+        assert_eq!(
+            fetch.iter().map(|f| f.0).collect::<Vec<_>>(),
+            vec![2, 3, 4, 5]
+        );
     }
 }
