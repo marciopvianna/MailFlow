@@ -1,63 +1,122 @@
-//! Camada Tauri: estado da aplicação e registro dos commands.
+//! Camada Tauri: estado da aplicação, início do perfil e registro dos commands.
 
 mod commands;
 
 use std::fs::{File, OpenOptions};
-use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use mailflow_storage::Store;
+use mailflow_storage::eml::{RecoveryMode, RecoveryReport};
+use mailflow_storage::profile::{self, Inputs, Profile};
+use mailflow_vault::{Vault, VaultError};
+use tauri::{Emitter, Manager, RunEvent};
+
+/// Marca de execução: se existir ao abrir, o último encerramento não foi limpo
+/// e a recuperação faz a varredura completa dos `.eml`.
+const RUNNING_MARKER: &str = ".running";
 
 pub struct AppState {
-    pub store: Mutex<Store>,
-    pub data_dir: PathBuf,
+    pub store: Arc<Mutex<Store>>,
+    pub profile: Profile,
+    pub recovery: Arc<Mutex<Option<RecoveryReport>>>,
+    pub vault: OnceLock<Result<Vault, VaultError>>,
     /// Arquivo de marcas do benchmark (apenas com MAILFLOW_BENCH=1).
     pub bench: Option<Mutex<File>>,
     pub started: Instant,
 }
 
-/// Diretório de dados da Fase 0 (sintéticos). Pode ser trocado por
-/// MAILFLOW_DATA_DIR, usado pelos scripts de benchmark.
-fn data_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("MAILFLOW_DATA_DIR") {
-        return PathBuf::from(dir);
+/// Erro fatal antes da janela existir: avisa o usuário e encerra.
+fn fatal(msg: &str) -> ! {
+    eprintln!("MailFlow: {msg}");
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+        let w =
+            |s: &str| -> Vec<u16> { std::ffi::OsStr::new(s).encode_wide().chain([0]).collect() };
+        let (text, title) = (w(msg), w("MailFlow"));
+        // SAFETY: buffers UTF-16 terminados em zero, válidos durante a chamada; sem janela-mãe.
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
     }
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        return PathBuf::from(local).join("MailFlow-dev");
-    }
-    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
-        return PathBuf::from(xdg).join("mailflow-dev");
-    }
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    home.join(".local").join("share").join("mailflow-dev")
+    std::process::exit(1);
 }
 
 pub fn run() {
     let started = Instant::now();
-    let dir = data_dir();
-    std::fs::create_dir_all(&dir).expect("não foi possível criar o diretório de dados");
-    let store = Store::open(&dir.join("mailflow-synthetic.sqlite3"))
-        .expect("não foi possível abrir o banco local");
+    let location = profile::resolve(&Inputs::system())
+        .unwrap_or_else(|e| fatal(&format!("não foi possível decidir a pasta de dados ({e}).")));
+    let profile = Profile::open(location).unwrap_or_else(|e| fatal(&format!("{e}.")));
+    let root = profile.location.root.clone();
+
+    let marker = root.join(RUNNING_MARKER);
+    let mode = if marker.exists() {
+        RecoveryMode::Full
+    } else {
+        RecoveryMode::Quick
+    };
+    if let Err(e) = File::create(&marker) {
+        eprintln!("MailFlow: marca de execução não criada ({})", e.kind());
+    }
+
+    let store = Store::open(&profile.location.database_path())
+        .unwrap_or_else(|e| fatal(&format!("não foi possível abrir o banco local ({e}).")));
     let bench = if std::env::var_os("MAILFLOW_BENCH").is_some() {
         OpenOptions::new()
             .create(true)
             .append(true)
-            .open(dir.join("bench-marks.log"))
+            .open(root.join("bench-marks.log"))
             .ok()
             .map(Mutex::new)
     } else {
         None
     };
 
-    tauri::Builder::default()
-        .manage(AppState {
-            store: Mutex::new(store),
-            data_dir: dir,
-            bench,
-            started,
+    let state = AppState {
+        store: Arc::new(Mutex::new(store)),
+        profile,
+        recovery: Arc::new(Mutex::new(None)),
+        vault: OnceLock::new(),
+        bench,
+        started,
+    };
+
+    let app = tauri::Builder::default()
+        .manage(state)
+        .setup(move |app| {
+            // Recuperação fora da thread da janela; o resultado vira evento.
+            let st = app.state::<AppState>();
+            let (store, slot, root) = (
+                Arc::clone(&st.store),
+                Arc::clone(&st.recovery),
+                st.profile.location.root.clone(),
+            );
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let result = store
+                    .lock()
+                    .map_err(|_| ())
+                    .and_then(|mut s| s.eml_recover(&root, mode).map_err(|_| ()));
+                match result {
+                    Ok(report) => {
+                        if let Ok(mut g) = slot.lock() {
+                            *g = Some(report.clone());
+                        }
+                        let _ = handle.emit("storage_recovered", report);
+                    }
+                    Err(()) => {
+                        let _ = handle.emit("storage_warning", "recovery_failed");
+                    }
+                }
+            });
+            Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::dataset_ensure,
@@ -73,9 +132,21 @@ pub fn run() {
             commands::invite_respond,
             commands::settings_get,
             commands::settings_update,
+            commands::app_info,
+            commands::storage_status,
+            commands::storage_set_location,
+            commands::storage_reset_location,
+            commands::vault_status,
             commands::bench_enabled,
             commands::bench_mark,
         ])
-        .run(tauri::generate_context!())
-        .expect("erro ao executar o MailFlow");
+        .build(tauri::generate_context!())
+        .unwrap_or_else(|e| fatal(&format!("erro ao iniciar a interface ({e}).")));
+
+    app.run(move |_, event| {
+        if let RunEvent::Exit = event {
+            // Encerramento limpo: o próximo início faz só a recuperação rápida.
+            let _ = std::fs::remove_file(&marker);
+        }
+    });
 }

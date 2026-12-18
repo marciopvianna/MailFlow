@@ -65,6 +65,7 @@ describe('format', () => {
     expect(fileSize(900)).toBe('900 B');
     expect(fileSize(92_000)).toBe('90 KB');
     expect(fileSize(2_500_000)).toBe('2,4 MB');
+    expect(fileSize(81_751_000_000)).toBe('76,1 GB');
     expect(initials('Projeto Aurora')).toBe('PA');
     expect(initials('Revisão de requisitos')).toBe('R');
     expect(initials('ana')).toBe('A');

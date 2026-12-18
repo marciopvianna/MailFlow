@@ -1,21 +1,9 @@
 <script lang="ts">
   import Icon from '../lib/Icon.svelte';
   import Logo from '../lib/Logo.svelte';
-  import type { Density, Folder, Settings, Theme } from '../lib/api';
+  import type { Folder } from '../lib/api';
 
-  type View = 'conv' | 'agenda';
-
-  const THEMES: [Theme, string][] = [
-    ['system', 'Sistema'],
-    ['light', 'Claro'],
-    ['dark', 'Escuro'],
-  ];
-  const DENSITIES: [Density, string][] = [
-    ['compact', 'Compacta'],
-    ['normal', 'Normal'],
-    ['comfortable', 'Confortável'],
-  ];
-  let showPrefs = $state(false);
+  type View = 'conv' | 'agenda' | 'settings';
 
   let {
     folders,
@@ -27,11 +15,7 @@
     ontoggle,
     oncreate,
     onrename,
-    settings,
-    onsettings,
   }: {
-    settings: Settings;
-    onsettings: (patch: Partial<Settings>) => void;
     folders: Folder[];
     view: View;
     folderId: number | null;
@@ -180,33 +164,9 @@
   </div>
 
   <div class="spacer"></div>
-  <button
-    class="nav"
-    class:on={showPrefs}
-    title="Configurações"
-    aria-expanded={showPrefs}
-    onclick={() => (showPrefs = !showPrefs)}
-  >
+  <button class="nav" class:on={view === 'settings'} title="Configurações" onclick={() => onnav('settings', null)}>
     <Icon name="gear" /><span class="lbl">Configurações</span>
   </button>
-  {#if showPrefs}
-    <div class="prefs" role="dialog" aria-label="Aparência">
-      <div class="prefs-h"><b>Aparência</b><button class="ib" title="Fechar" onclick={() => (showPrefs = false)}><Icon name="x" /></button></div>
-      <p>Tema</p>
-      <div class="seg2">
-        {#each THEMES as [v, label] (v)}
-          <button aria-pressed={settings.theme === v} onclick={() => onsettings({ theme: v })}>{label}</button>
-        {/each}
-      </div>
-      <p>Densidade</p>
-      <div class="seg2">
-        {#each DENSITIES as [v, label] (v)}
-          <button aria-pressed={settings.density === v} onclick={() => onsettings({ density: v })}>{label}</button>
-        {/each}
-      </div>
-      <p class="note">Contas, armazenamento e backup chegam nas próximas fases.</p>
-    </div>
-  {/if}
   <div class="sync" title="Nenhuma conta conectada: dados sintéticos">
     <i></i><span>Sem contas conectadas</span>
   </div>

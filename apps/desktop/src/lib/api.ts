@@ -132,3 +132,64 @@ export const settingsGet = () => invoke<Settings>('settings_get');
 export const settingsUpdate = (settings: Settings) => invoke<Settings>('settings_update', { settings });
 export const benchEnabled = () => invoke<boolean>('bench_enabled');
 export const benchMark = (label: string) => invoke<void>('bench_mark', { label });
+
+// Fase 1: perfil, armazenamento e cofre.
+export type DataMode = 'standard' | 'portable' | 'custom' | 'environment';
+export type LocationIssue = { kind: 'network' } | { kind: 'removable' } | { kind: 'synced'; provider: string };
+
+export interface EmlStats {
+  complete: number;
+  missing: number;
+  bytes: number;
+  pending_writes: number;
+}
+
+export interface RecoveryReport {
+  full_scan: boolean;
+  completed: number;
+  discarded: number;
+  stray_temps: number;
+  adopted: number;
+  duplicates_removed: number;
+  missing: number;
+  restored: number;
+  hash_mismatch: number;
+}
+
+export interface StorageStatus {
+  root: string;
+  mode: DataMode;
+  next_root: string | null;
+  free_bytes: number | null;
+  database_bytes: number;
+  eml: EmlStats;
+  issues: LocationIssue[];
+  last_recovery: RecoveryReport | null;
+}
+
+export type VaultBackend = 'windows_credential_manager' | 'secret_service' | 'memory';
+export type VaultError = 'unavailable' | 'locked' | 'platform' | 'invalid';
+
+export interface VaultStatus {
+  backend: VaultBackend | null;
+  available: boolean;
+  error: VaultError | null;
+}
+
+export interface AppInfo {
+  version: string;
+  schema_version: number;
+  synthetic_data: boolean;
+}
+
+export const appInfo = () => invoke<AppInfo>('app_info');
+export const storageStatus = () => invoke<StorageStatus>('storage_status');
+export const storageSetLocation = (path: string) => invoke<StorageStatus>('storage_set_location', { path });
+export const storageResetLocation = () => invoke<StorageStatus>('storage_reset_location');
+export const vaultStatus = () => invoke<VaultStatus>('vault_status');
+
+/** Eventos emitidos pelo backend (resumos, nunca conteúdo). */
+export const EVENTS = {
+  storageRecovered: 'storage_recovered',
+  storageWarning: 'storage_warning',
+} as const;

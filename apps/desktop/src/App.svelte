@@ -5,6 +5,8 @@
   import Timeline from './components/Timeline.svelte';
   import Agenda from './components/Agenda.svelte';
   import ContextPanel from './components/ContextPanel.svelte';
+  import Settings from './components/Settings.svelte';
+  import { listen } from '@tauri-apps/api/event';
   import { mark, runBench } from './lib/bench';
   import {
     accountsList,
@@ -18,19 +20,21 @@
     invitesRange,
     settingsGet,
     settingsUpdate,
+    EVENTS,
     type Account,
+    type RecoveryReport,
     type ConversationSummary,
     type DatasetInfo,
     type Folder,
-    type Settings,
+    type Settings as AppSettings,
   } from './lib/api';
 
-  type View = 'conv' | 'agenda';
+  type View = 'conv' | 'agenda' | 'settings';
 
   let ready = $state(false);
   let fatal = $state<string | null>(null);
   let dataset = $state<DatasetInfo | null>(null);
-  let settings = $state<Settings>({ theme: 'system', density: 'normal', rail_collapsed: false, context_open: false });
+  let settings = $state<AppSettings>({ theme: 'system', density: 'normal', rail_collapsed: false, context_open: false });
   let folders = $state<Folder[]>([]);
   let accounts = $state<Account[]>([]);
   let view = $state<View>('conv');
@@ -41,6 +45,8 @@
   let focusMessageId = $state<number | null>(null);
   let pendingInvites = $state(0);
   let inviteVersion = $state(0);
+  let recovery = $state<RecoveryReport | null>(null);
+  let storageWarning = $state(false);
 
   let listRef = $state<ConversationList>();
   let timelineRef = $state<Timeline>();
@@ -54,7 +60,7 @@
     else root.dataset.theme = settings.theme;
   });
 
-  async function patchSettings(patch: Partial<Settings>) {
+  async function patchSettings(patch: Partial<AppSettings>) {
     const next = { ...settings, ...patch };
     settings = next;
     try {
@@ -110,7 +116,16 @@
     if (v === 'conv') wide = false;
   }
 
-  onMount(async () => {
+  onMount(() => {
+    const unlisten = [
+      listen<RecoveryReport>(EVENTS.storageRecovered, (e) => (recovery = e.payload)),
+      listen<string>(EVENTS.storageWarning, () => (storageWarning = true)),
+    ];
+    void start();
+    return () => unlisten.forEach((p) => p.then((f) => f()));
+  });
+
+  async function start() {
     try {
       dataset = await datasetEnsure(-new Date().getTimezoneOffset());
       const [s, f, a] = await Promise.all([settingsGet(), foldersList(), accountsList()]);
@@ -153,7 +168,7 @@
     } catch (e) {
       fatal = errorMessage(e);
     }
-  });
+  }
 </script>
 
 {#if fatal}
@@ -167,9 +182,14 @@
     class="app"
     data-rail={settings.rail_collapsed ? 'on' : 'off'}
     data-ctx={settings.context_open && conversation && view === 'conv' ? 'on' : 'off'}
+    data-view={view}
     data-density={settings.density}
   >
-    {#if dataset?.synthetic}
+    {#if storageWarning}
+      <div class="synthetic" role="alert">
+        A verificação de integridade dos arquivos falhou. Nada foi apagado; feche e abra o MailFlow de novo.
+      </div>
+    {:else if dataset?.synthetic}
       <div class="synthetic" role="note">
         Dados sintéticos para avaliar desempenho. Nenhuma conta conectada; nada é enviado.
       </div>
@@ -183,8 +203,6 @@
         {folderId}
         collapsed={settings.rail_collapsed}
         {pendingInvites}
-        {settings}
-        onsettings={patchSettings}
         onnav={nav}
         ontoggle={() => patchSettings({ rail_collapsed: !settings.rail_collapsed })}
         oncreate={createFolder}
@@ -202,6 +220,8 @@
           onopen={openConversation}
           onfolder={(id) => nav('conv', id)}
         />
+      {:else if view === 'settings'}
+        <Settings {settings} onsettings={patchSettings} {recovery} />
       {:else}
         <Agenda
           bind:mode={agendaMode}
@@ -213,7 +233,9 @@
         />
       {/if}
 
-      {#if conversation}
+      {#if view === 'settings'}
+        <!-- Configurações ocupam a área da lista e da conversa. -->
+      {:else if conversation}
         <Timeline
           bind:this={timelineRef}
           {conversation}

@@ -9,7 +9,10 @@ use mailflow_core::{
     Account, ConversationQuery, ConversationSummary, CoreError, DatasetInfo, Folder, Invite,
     InviteResponse, MessageItem, Page, SearchHit, Settings,
 };
+use mailflow_storage::eml::{EmlStats, RecoveryReport};
+use mailflow_storage::profile::{self, DataMode, LocationIssue};
 use mailflow_storage::{SeedConfig, Store, synthetic};
+use mailflow_vault::{Vault, VaultStatus, unavailable_status};
 use serde::Serialize;
 use tauri::State;
 
@@ -162,6 +165,110 @@ pub async fn settings_get(state: State<'_, AppState>) -> Res<Settings> {
 #[tauri::command]
 pub async fn settings_update(state: State<'_, AppState>, settings: Settings) -> Res<Settings> {
     with_store(&state, |s| s.settings_update(&settings))
+}
+
+#[derive(Debug, Serialize)]
+pub struct AppInfo {
+    version: &'static str,
+    schema_version: i64,
+    synthetic_data: bool,
+}
+
+#[tauri::command]
+pub async fn app_info(state: State<'_, AppState>) -> Res<AppInfo> {
+    let schema_version = with_store(&state, |s| s.schema_version())?;
+    Ok(AppInfo {
+        version: env!("CARGO_PKG_VERSION"),
+        schema_version,
+        // Fase 1: conversas ainda são sintéticas; não há contas reais.
+        synthetic_data: true,
+    })
+}
+
+/// Estado do armazenamento para a tela Configurações → Armazenamento.
+/// Só contagens e caminhos locais; nada de conteúdo de mensagens.
+#[derive(Debug, Serialize)]
+pub struct StorageStatus {
+    root: String,
+    mode: DataMode,
+    /// Pasta que será usada no próximo início, se diferente da atual.
+    next_root: Option<String>,
+    free_bytes: Option<u64>,
+    database_bytes: u64,
+    eml: EmlStats,
+    issues: Vec<LocationIssue>,
+    last_recovery: Option<RecoveryReport>,
+}
+
+fn file_len(p: &std::path::Path) -> u64 {
+    std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)
+}
+
+#[tauri::command]
+pub async fn storage_status(state: State<'_, AppState>) -> Res<StorageStatus> {
+    let loc = &state.profile.location;
+    let eml = with_store(&state, |s| s.eml_stats())?;
+    let db = loc.database_path();
+    let wal = db.with_extension("sqlite3-wal");
+    let next = profile::resolve(&profile::Inputs::system())
+        .ok()
+        .filter(|n| n.root != loc.root)
+        .map(|n| n.root.to_string_lossy().into_owned());
+    let last_recovery = state.recovery.lock().ok().and_then(|g| g.clone());
+    Ok(StorageStatus {
+        root: loc.root.to_string_lossy().into_owned(),
+        mode: loc.mode,
+        next_root: next,
+        free_bytes: profile::free_space(&loc.root),
+        database_bytes: file_len(&db) + file_len(&wal),
+        eml,
+        issues: profile::check_location(&loc.root),
+        last_recovery,
+    })
+}
+
+fn location_change_allowed(state: &State<'_, AppState>) -> Res<()> {
+    match state.profile.location.mode {
+        DataMode::Standard | DataMode::Custom => Ok(()),
+        _ => Err(CmdError {
+            code: "not_allowed",
+            message: "A pasta é definida pelo modo portátil ou por variável de ambiente.".into(),
+        }),
+    }
+}
+
+/// Escolhe uma pasta nova ou vazia para os dados; vale no próximo início.
+/// Os dados atuais não são movidos nem apagados (sem migração nesta fase).
+#[tauri::command]
+pub async fn storage_set_location(state: State<'_, AppState>, path: String) -> Res<StorageStatus> {
+    location_change_allowed(&state)?;
+    if path.len() > 1024 {
+        return Err(CoreError::InvalidInput("caminho".into()).into());
+    }
+    profile::set_custom_root(
+        &state.profile.location.standard_root,
+        std::path::Path::new(path.trim()),
+    )?;
+    storage_status(state).await
+}
+
+/// Volta à pasta padrão no próximo início.
+#[tauri::command]
+pub async fn storage_reset_location(state: State<'_, AppState>) -> Res<StorageStatus> {
+    location_change_allowed(&state)?;
+    profile::clear_custom_root(&state.profile.location.standard_root)?;
+    storage_status(state).await
+}
+
+/// Testa o cofre do SO com uma credencial descartável. Nenhum segredo real
+/// existe nesta fase.
+#[tauri::command]
+pub async fn vault_status(state: State<'_, AppState>) -> Res<VaultStatus> {
+    let vault = state.vault.get_or_init(Vault::native);
+    Ok(match vault {
+        Ok(v) => v.probe(),
+        Err(e) => unavailable_status(*e),
+    })
 }
 
 #[tauri::command]
