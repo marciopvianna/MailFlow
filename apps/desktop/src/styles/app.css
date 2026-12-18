@@ -79,6 +79,13 @@ svg { flex: none; }
 .slab { position: relative; }
 .sync { display: flex; gap: 8px; align-items: center; font-size: 13px; color: rgba(255, 255, 255, .72); padding: 10px 12px 0; }
 .sync i { width: 8px; height: 8px; border-radius: 2px; background: var(--mf-accent); flex: none; }
+.sync { flex-wrap: wrap; }
+.sync small { flex-basis: 100%; padding-left: 16px; font-size: 12px; color: rgba(255, 255, 255, .72); font-variant-numeric: tabular-nums; }
+.sync .bar { flex-basis: 100%; margin-left: 16px; height: 3px; background: rgba(255, 255, 255, .18); border-radius: 2px; overflow: hidden; }
+.sync .bar b { display: block; height: 100%; background: var(--mf-accent); transition: width .3s ease; }
+.app[data-rail="on"] .sync small { display: none; }
+.app[data-rail="on"] .sync .bar { margin-left: 0; }
+@media (prefers-reduced-motion: reduce) { .sync .bar b { transition: none; } }
 .app[data-rail="on"] .slab .lbl,
 .app[data-rail="on"] .grp,
 .app[data-rail="on"] .folders,

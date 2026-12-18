@@ -22,7 +22,13 @@
     folderId: number | null;
     collapsed: boolean;
     pendingInvites: number;
-    mail: { count: number; syncing: boolean; error: boolean; lastSync: number | null };
+    mail: {
+      count: number;
+      syncing: boolean;
+      error: boolean;
+      lastSync: number | null;
+      progress: { mailbox_index: number; mailbox_count: number; downloaded: number; pending: number } | null;
+    };
     onnav: (view: View, folderId: number | null) => void;
     ontoggle: () => void;
     oncreate: (name: string, parentId: number | null) => Promise<string | null>;
@@ -39,6 +45,20 @@
           : mail.count === 1
             ? '1 conta sincronizada'
             : `${mail.count} contas sincronizadas`,
+  );
+  /** Detalhe da sincronização em andamento: pasta atual e o que falta baixar. */
+  const syncDetail = $derived(
+    mail.syncing && mail.progress
+      ? `Pasta ${mail.progress.mailbox_index + 1} de ${mail.progress.mailbox_count}: ${mail.progress.downloaded} baixada(s), ${mail.progress.pending} restante(s)`
+      : null,
+  );
+  const syncPct = $derived(
+    mail.progress && mail.progress.mailbox_count > 0
+      ? Math.min(100, Math.round(((mail.progress.mailbox_index +
+          (mail.progress.downloaded + mail.progress.pending > 0
+            ? mail.progress.downloaded / (mail.progress.downloaded + mail.progress.pending)
+            : 0)) / mail.progress.mailbox_count) * 100))
+      : 0,
   );
   const syncTitle = $derived(
     mail.lastSync
@@ -186,7 +206,16 @@
   <button class="nav" class:on={view === 'settings'} title="Configurações" onclick={() => onnav('settings', null)}>
     <Icon name="gear" /><span class="lbl">Configurações</span>
   </button>
-  <div class="sync" role="status" class:idle={mail.count > 0 && !mail.syncing && !mail.error} title={syncTitle}>
+  <div
+    class="sync"
+    role="status"
+    class:idle={mail.count > 0 && !mail.syncing && !mail.error}
+    title={syncDetail ? `${syncText} ${syncDetail}` : syncTitle}
+  >
     <i></i><span>{syncText}</span>
+    {#if syncDetail}
+      <small>{syncDetail}</small>
+      <b class="bar" aria-hidden="true"><b style:width="{syncPct}%"></b></b>
+    {/if}
   </div>
 </nav>

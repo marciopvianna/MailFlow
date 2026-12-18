@@ -34,6 +34,7 @@
     type DatasetInfo,
     type Folder,
     type Settings as AppSettings,
+    type SyncProgress,
   } from './lib/api';
 
   type View = 'conv' | 'agenda' | 'settings';
@@ -56,19 +57,28 @@
   let storageWarning = $state(false);
   let selftest = $state<SelfTestInfo | null>(null);
   /** Resumo das contas reais para a faixa e o indicador da barra lateral. */
-  let mail = $state<{ count: number; syncing: boolean; error: boolean; lastSync: number | null }>({
+  let mail = $state<{
+    count: number;
+    syncing: boolean;
+    error: boolean;
+    lastSync: number | null;
+    progress: SyncProgress | null;
+  }>({
     count: 0,
     syncing: false,
     error: false,
     lastSync: null,
+    progress: null,
   });
 
   async function loadMail() {
     try {
       const list = await mailAccounts();
+      const syncing = list.some((a) => a.syncing);
       mail = {
+        progress: syncing ? mail.progress : null,
         count: list.length,
-        syncing: list.some((a) => a.syncing),
+        syncing,
         error: list.some((a) => !!a.last_error || a.counts.uncertain > 0 || a.counts.failed > 0),
         lastSync: list.reduce<number | null>((m, a) => (a.last_sync_at && (!m || a.last_sync_at > m) ? a.last_sync_at : m), null),
       };
@@ -157,7 +167,11 @@
     const unlisten = [
       listen<RecoveryReport>(EVENTS.storageRecovered, (e) => (recovery = e.payload)),
       listen<string>(EVENTS.storageWarning, () => (storageWarning = true)),
-      listen(MAIL_EVENTS.syncProgress, () => (mail.syncing = true)),
+      listen<SyncProgress>(MAIL_EVENTS.syncProgress, (e) => {
+        mail.syncing = true;
+        mail.progress = e.payload;
+      }),
+      listen(MAIL_EVENTS.syncDone, () => (mail.progress = null)),
       ...MAIL_CHANGE_EVENTS.map((ev) => listen(ev, () => void loadMail())),
     ];
     void loadMail();
