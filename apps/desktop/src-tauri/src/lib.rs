@@ -161,7 +161,18 @@ pub fn run() {
             if webview_network_blocked(app.state::<AppState>().selftest.as_deref()) {
                 args = format!("{args} {NO_NETWORK_ARGS}");
             }
+            // Dados do WebView2 dentro do perfil: o modo portátil não grava em
+            // %LOCALAPPDATA% e perfis diferentes (testes, portátil) não
+            // disputam a mesma pasta com argumentos de navegador diferentes.
+            let webview_dir = app
+                .state::<AppState>()
+                .profile
+                .location
+                .root
+                .join("cache")
+                .join("webview");
             tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .data_directory(webview_dir)
                 .additional_browser_args(args.trim())
                 .build()?;
 

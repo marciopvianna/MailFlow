@@ -38,6 +38,7 @@ pub const LAYOUT: &[&str] = &[
     "cache/attachments",
     "cache/thumbnails",
     "cache/avatars",
+    "cache/webview",
     "backups",
     "config",
     "logs",
