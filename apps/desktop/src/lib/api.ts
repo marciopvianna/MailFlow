@@ -326,7 +326,25 @@ export const MAIL_EVENTS = {
   queueDone: 'mail_queue_done',
   outgoingRecovered: 'mail_outgoing_recovered',
   accountsChanged: 'mail_accounts_changed',
+  indexProgress: 'mail_index_progress',
+  conversationsChanged: 'conversations_changed',
 } as const;
+
+/** Montagem das conversas a partir das mensagens guardadas (Fase 3). */
+export interface IndexProgress {
+  account_id: string;
+  stage: 'extract' | 'group' | 'search';
+  done: number;
+  total: number;
+}
+
+export interface ConversationsChanged {
+  account_id: string;
+  error: string | null;
+  conversations: number;
+  messages: number;
+  unreadable: number;
+}
 
 /** Eventos depois dos quais contagens de contas/armazenamento mudam. */
 export const MAIL_CHANGE_EVENTS = [

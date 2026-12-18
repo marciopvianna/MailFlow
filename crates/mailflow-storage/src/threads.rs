@@ -1,0 +1,753 @@
+//! Projeção das mensagens reais nas tabelas que a interface lê (ADR 0011).
+//!
+//! `mail_messages` guarda o que foi extraído de cada `.eml`; o agrupamento é
+//! calculado fora daqui (mailflow-threading, mailflow-engine) e gravado por
+//! [`Store::threads_apply`]. Nada aqui toca em `.eml` nem em localizações.
+
+use std::collections::{HashMap, HashSet};
+
+use mailflow_core::CoreError;
+use rusqlite::{OptionalExtension, params};
+
+use crate::{Store, db_err};
+
+/// Versão da extração de `.eml` gravada em `mail_messages.extract_v`.
+/// Subir o número faz tudo ser reextraído (os `.eml` não mudam).
+pub const EXTRACT_V: i64 = 1;
+
+/// Cores das contas na interface (mesma paleta do gerador sintético).
+const COLORS: [&str; 5] = ["#1E3A8A", "#6B8500", "#8A2E22", "#5B3A8A", "#0F6B6B"];
+
+/// Campos extraídos de um `.eml` (reprocessáveis).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExtractRow {
+    pub message_id: Option<String>,
+    pub in_reply_to: Option<String>,
+    pub refs: Vec<String>,
+    pub subject: Option<String>,
+    pub from_addr: Option<String>,
+    pub from_name: Option<String>,
+    /// Para e Cc: (nome, endereço).
+    pub recipients: Vec<(Option<String>, String)>,
+    pub sent_date: Option<i64>,
+    pub snippet: String,
+    pub attachment: Option<(String, u64)>,
+    pub has_attachments: bool,
+}
+
+/// Uma mensagem candidata a aparecer nas conversas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadInput {
+    pub eml_id: String,
+    pub message_id: Option<String>,
+    pub in_reply_to: Option<String>,
+    pub refs: Vec<String>,
+    pub subject: Option<String>,
+    pub from_addr: Option<String>,
+    pub from_name: Option<String>,
+    pub recipients: Vec<(Option<String>, String)>,
+    pub sent_date: Option<i64>,
+    /// Menor INTERNALDATE entre as localizações.
+    pub internal_date: Option<i64>,
+    pub stored_at: i64,
+    pub snippet: String,
+    pub attachment_name: Option<String>,
+    pub attachment_size: Option<i64>,
+    pub has_attachments: bool,
+    /// Alguma localização tem \Seen.
+    pub seen: bool,
+    /// Alguma localização está na pasta de enviados.
+    pub in_sent: bool,
+    /// Tem pelo menos uma localização no servidor (a cópia local de um envio não tem).
+    pub on_server: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MsgPlan {
+    pub eml_id: String,
+    pub sender: String,
+    pub is_sent: bool,
+    pub sent_at: i64,
+    pub snippet: String,
+    pub attachment_name: Option<String>,
+    pub attachment_size: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConvPlan {
+    pub key: String,
+    pub title: String,
+    pub participants: String,
+    pub last_at: i64,
+    pub last_preview: String,
+    pub unread: u32,
+    pub has_attachment: bool,
+    pub messages: Vec<MsgPlan>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct ApplyReport {
+    pub conversations: u32,
+    pub conversations_created: u32,
+    pub conversations_removed: u32,
+    pub messages: u32,
+    pub messages_added: u32,
+    pub messages_removed: u32,
+}
+
+/// Mensagem ainda fora da busca.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FtsPending {
+    pub message_id: i64,
+    pub eml_id: String,
+    pub title: String,
+    pub sender: String,
+}
+
+fn split_refs(s: &str) -> Vec<String> {
+    s.split_whitespace().map(str::to_string).collect()
+}
+
+impl Store {
+    /// Conta da interface ligada à conta de e-mail (criada na primeira vez).
+    pub fn ui_account_for_mail(
+        &self,
+        mail_account_id: &str,
+        name: &str,
+        email: &str,
+    ) -> Result<i64, CoreError> {
+        if let Some(id) = self
+            .conn
+            .query_row(
+                "SELECT id FROM accounts WHERE mail_account_id = ?1",
+                [mail_account_id],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(db_err)?
+        {
+            self.conn
+                .execute(
+                    "UPDATE accounts SET name = ?2, address = ?3 WHERE id = ?1",
+                    params![id, name, email],
+                )
+                .map_err(db_err)?;
+            return Ok(id);
+        }
+        let n: i64 = self
+            .conn
+            .query_row(
+                "SELECT count(*) FROM accounts WHERE mail_account_id IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(db_err)?;
+        let color = COLORS[n as usize % COLORS.len()];
+        self.conn
+            .execute(
+                "INSERT INTO accounts(name, address, color, mail_account_id) VALUES (?1, ?2, ?3, ?4)",
+                params![name, email, color, mail_account_id],
+            )
+            .map_err(db_err)?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Remove os dados sintéticos (contas, conversas, mensagens, convites,
+    /// pastas do gerador e entradas da busca). Devolve se havia algo.
+    /// Pastas criadas pelo usuário ficam.
+    pub fn synthetic_purge(&mut self) -> Result<bool, CoreError> {
+        let has: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM accounts WHERE mail_account_id IS NULL)",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(db_err)?;
+        if !has {
+            return Ok(false);
+        }
+        let tx = self.conn.transaction().map_err(db_err)?;
+        tx.execute_batch(
+            "DELETE FROM messages_fts WHERE rowid IN (SELECT id FROM messages WHERE eml_id IS NULL);
+             DELETE FROM invites WHERE message_id IN (SELECT id FROM messages WHERE eml_id IS NULL);
+             DELETE FROM messages WHERE eml_id IS NULL;
+             DELETE FROM conversations WHERE thread_key IS NULL;
+             DELETE FROM accounts WHERE mail_account_id IS NULL;
+             INSERT INTO meta(key, value) VALUES ('synthetic', '0')
+               ON CONFLICT(key) DO UPDATE SET value = '0';
+             DELETE FROM meta WHERE key = 'seed';",
+        )
+        .map_err(db_err)?;
+        // Pastas criadas pelo gerador (mesmo id e nome), das filhas para as
+        // mães. Uma pasta com subpasta do usuário fica: apagar levaria a filha junto.
+        for (id, _, name, _) in crate::synthetic::FOLDERS.iter().rev() {
+            tx.execute(
+                "DELETE FROM folders WHERE id = ?1 AND name = ?2
+                   AND NOT EXISTS (SELECT 1 FROM folders c WHERE c.parent_id = ?1)",
+                params![id, name],
+            )
+            .map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(true)
+    }
+
+    /// `.eml` da conta cuja extração está desatualizada.
+    pub fn extract_pending(&self, account_id: &str, limit: u32) -> Result<Vec<String>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT mm.eml_id FROM mail_messages mm
+                   JOIN eml_objects e ON e.id = mm.eml_id AND e.availability = 'complete'
+                  WHERE mm.account_id = ?1 AND mm.extract_v < ?2
+                  LIMIT ?3",
+            )
+            .map_err(db_err)?;
+        stmt.query_map(params![account_id, EXTRACT_V, limit], |r| r.get(0))
+            .map_err(db_err)?
+            .collect::<Result<_, _>>()
+            .map_err(db_err)
+    }
+
+    /// Grava extrações. `None` marca o `.eml` como processado sem dados
+    /// (ilegível): não volta à fila até a próxima versão da extração.
+    pub fn extract_save(&mut self, rows: &[(String, Option<ExtractRow>)]) -> Result<(), CoreError> {
+        let tx = self.conn.transaction().map_err(db_err)?;
+        {
+            let mut full = tx
+                .prepare(
+                    "UPDATE mail_messages SET message_id = ?2, in_reply_to = ?3, refs = ?4, subject = ?5,
+                            from_addr = ?6, from_name = ?7, recipients_json = ?8, sent_date = ?9,
+                            snippet = ?10, attachment_name = ?11, attachment_size = ?12,
+                            has_attachments = ?13, extract_v = ?14
+                      WHERE eml_id = ?1",
+                )
+                .map_err(db_err)?;
+            let mut bare = tx
+                .prepare("UPDATE mail_messages SET extract_v = ?2 WHERE eml_id = ?1")
+                .map_err(db_err)?;
+            for (id, row) in rows {
+                match row {
+                    Some(x) => {
+                        let rec =
+                            serde_json::to_string(&x.recipients).unwrap_or_else(|_| "[]".into());
+                        full.execute(params![
+                            id,
+                            x.message_id,
+                            x.in_reply_to,
+                            x.refs.join(" "),
+                            x.subject,
+                            x.from_addr,
+                            x.from_name,
+                            rec,
+                            x.sent_date,
+                            x.snippet,
+                            x.attachment.as_ref().map(|a| a.0.as_str()),
+                            x.attachment.as_ref().map(|a| a.1 as i64),
+                            x.has_attachments,
+                            EXTRACT_V
+                        ])
+                        .map_err(db_err)?;
+                    }
+                    None => {
+                        bare.execute(params![id, EXTRACT_V]).map_err(db_err)?;
+                    }
+                }
+            }
+        }
+        tx.commit().map_err(db_err)
+    }
+
+    /// Mensagens da conta que entram nas conversas: as que têm alguma
+    /// localização fora de Spam, Lixeira e Rascunhos, e as enviadas pelo app.
+    pub fn thread_inputs(&self, account_id: &str) -> Result<Vec<ThreadInput>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT mm.eml_id, mm.message_id, mm.in_reply_to, mm.refs, mm.subject,
+                        mm.from_addr, mm.from_name, mm.recipients_json, mm.sent_date,
+                        (SELECT min(l.internal_date) FROM message_locations l WHERE l.eml_id = mm.eml_id),
+                        e.stored_at, mm.snippet, mm.attachment_name, mm.attachment_size, mm.has_attachments,
+                        EXISTS(SELECT 1 FROM message_locations l WHERE l.eml_id = mm.eml_id AND (l.flags & 1) = 1),
+                        EXISTS(SELECT 1 FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
+                                WHERE l.eml_id = mm.eml_id AND b.role = 'sent'),
+                        EXISTS(SELECT 1 FROM message_locations l WHERE l.eml_id = mm.eml_id)
+                   FROM mail_messages mm
+                   JOIN eml_objects e ON e.id = mm.eml_id
+                  WHERE mm.account_id = ?1
+                    AND (EXISTS(SELECT 1 FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
+                                 WHERE l.eml_id = mm.eml_id
+                                   AND coalesce(b.role, '') NOT IN ('junk', 'trash', 'drafts'))
+                         OR EXISTS(SELECT 1 FROM outgoing_queue o
+                                    WHERE o.eml_id = mm.eml_id AND o.state <> 'cancelled'))",
+            )
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([account_id], |r| {
+                let refs: String = r.get(3)?;
+                let rec: String = r.get(7)?;
+                Ok(ThreadInput {
+                    eml_id: r.get(0)?,
+                    message_id: r.get(1)?,
+                    in_reply_to: r.get(2)?,
+                    refs: split_refs(&refs),
+                    subject: r.get(4)?,
+                    from_addr: r.get(5)?,
+                    from_name: r.get(6)?,
+                    recipients: serde_json::from_str(&rec).unwrap_or_default(),
+                    sent_date: r.get(8)?,
+                    internal_date: r.get(9)?,
+                    stored_at: r.get(10)?,
+                    snippet: r.get(11)?,
+                    attachment_name: r.get(12)?,
+                    attachment_size: r.get(13)?,
+                    has_attachments: r.get(14)?,
+                    seen: r.get(15)?,
+                    in_sent: r.get(16)?,
+                    on_server: r.get(17)?,
+                })
+            })
+            .map_err(db_err)?;
+        rows.collect::<Result<_, _>>().map_err(db_err)
+    }
+
+    /// Grava o agrupamento da conta numa transação. Conversas existentes são
+    /// atualizadas pela chave (fixar, pasta e acompanhamento ficam); as que
+    /// ficaram vazias saem. Mensagens que deixaram de aparecer saem da
+    /// interface e da busca; o `.eml` continua guardado.
+    pub fn threads_apply(
+        &mut self,
+        ui_account: i64,
+        plans: &[ConvPlan],
+    ) -> Result<ApplyReport, CoreError> {
+        let mut rep = ApplyReport::default();
+        let tx = self.conn.transaction().map_err(db_err)?;
+        {
+            let mut existing_conv: HashMap<String, i64> = HashMap::new();
+            {
+                let mut q = tx
+                    .prepare("SELECT thread_key, id FROM conversations WHERE account_id = ?1 AND thread_key IS NOT NULL")
+                    .map_err(db_err)?;
+                for row in q
+                    .query_map([ui_account], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+                    })
+                    .map_err(db_err)?
+                {
+                    let (k, id) = row.map_err(db_err)?;
+                    existing_conv.insert(k, id);
+                }
+            }
+            let mut existing_msg: HashMap<String, i64> = HashMap::new();
+            {
+                let mut q = tx
+                    .prepare("SELECT eml_id, id FROM messages WHERE account_id = ?1 AND eml_id IS NOT NULL")
+                    .map_err(db_err)?;
+                for row in q
+                    .query_map([ui_account], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+                    })
+                    .map_err(db_err)?
+                {
+                    let (k, id) = row.map_err(db_err)?;
+                    existing_msg.insert(k, id);
+                }
+            }
+
+            let mut upd_conv = tx
+                .prepare(
+                    "UPDATE conversations SET title = ?2, participants = ?3, last_at = ?4, last_preview = ?5,
+                            unread = ?6, has_attachment = ?7, msg_count = ?8 WHERE id = ?1",
+                )
+                .map_err(db_err)?;
+            let mut ins_conv = tx
+                .prepare(
+                    "INSERT INTO conversations(account_id, title, participants, last_at, last_preview, unread,
+                                               has_attachment, msg_count, thread_key)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                )
+                .map_err(db_err)?;
+            let mut upd_msg = tx
+                .prepare(
+                    "UPDATE messages SET conversation_id = ?2, sender = ?3, is_sent = ?4, sent_at = ?5,
+                            body_text = ?6, attachment_name = ?7, attachment_size = ?8 WHERE id = ?1",
+                )
+                .map_err(db_err)?;
+            let mut ins_msg = tx
+                .prepare(
+                    "INSERT INTO messages(conversation_id, account_id, sender, is_sent, sent_at, body_text,
+                                          attachment_name, attachment_size, eml_id, indexed)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0)",
+                )
+                .map_err(db_err)?;
+
+            let mut keep_conv: HashSet<i64> = HashSet::new();
+            let mut keep_msg: HashSet<&str> = HashSet::new();
+            for p in plans {
+                let msg_count = p.messages.len() as i64;
+                let conv_id = match existing_conv.get(&p.key) {
+                    Some(&id) => {
+                        upd_conv
+                            .execute(params![
+                                id,
+                                p.title,
+                                p.participants,
+                                p.last_at,
+                                p.last_preview,
+                                p.unread,
+                                p.has_attachment,
+                                msg_count
+                            ])
+                            .map_err(db_err)?;
+                        id
+                    }
+                    None => {
+                        ins_conv
+                            .execute(params![
+                                ui_account,
+                                p.title,
+                                p.participants,
+                                p.last_at,
+                                p.last_preview,
+                                p.unread,
+                                p.has_attachment,
+                                msg_count,
+                                p.key
+                            ])
+                            .map_err(db_err)?;
+                        rep.conversations_created += 1;
+                        tx.last_insert_rowid()
+                    }
+                };
+                keep_conv.insert(conv_id);
+                for m in &p.messages {
+                    keep_msg.insert(m.eml_id.as_str());
+                    match existing_msg.get(&m.eml_id) {
+                        Some(&id) => {
+                            upd_msg
+                                .execute(params![
+                                    id,
+                                    conv_id,
+                                    m.sender,
+                                    m.is_sent,
+                                    m.sent_at,
+                                    m.snippet,
+                                    m.attachment_name,
+                                    m.attachment_size
+                                ])
+                                .map_err(db_err)?;
+                        }
+                        None => {
+                            ins_msg
+                                .execute(params![
+                                    conv_id,
+                                    ui_account,
+                                    m.sender,
+                                    m.is_sent,
+                                    m.sent_at,
+                                    m.snippet,
+                                    m.attachment_name,
+                                    m.attachment_size,
+                                    m.eml_id
+                                ])
+                                .map_err(db_err)?;
+                            rep.messages_added += 1;
+                        }
+                    }
+                }
+            }
+            rep.conversations = plans.len() as u32;
+            rep.messages = keep_msg.len() as u32;
+
+            let mut del_fts = tx
+                .prepare("DELETE FROM messages_fts WHERE rowid = ?1")
+                .map_err(db_err)?;
+            let mut del_msg = tx
+                .prepare("DELETE FROM messages WHERE id = ?1")
+                .map_err(db_err)?;
+            for (eml, id) in &existing_msg {
+                if !keep_msg.contains(eml.as_str()) {
+                    del_fts.execute([id]).map_err(db_err)?;
+                    del_msg.execute([id]).map_err(db_err)?;
+                    rep.messages_removed += 1;
+                }
+            }
+            let mut del_conv = tx
+                .prepare("DELETE FROM conversations WHERE id = ?1")
+                .map_err(db_err)?;
+            for id in existing_conv.values() {
+                if !keep_conv.contains(id) {
+                    del_conv.execute([id]).map_err(db_err)?;
+                    rep.conversations_removed += 1;
+                }
+            }
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(rep)
+    }
+
+    /// Mensagens reais ainda fora da busca.
+    pub fn fts_pending(&self, limit: u32) -> Result<Vec<FtsPending>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT m.id, m.eml_id, c.title, m.sender FROM messages m
+                   JOIN conversations c ON c.id = m.conversation_id
+                  WHERE m.indexed = 0 AND m.eml_id IS NOT NULL
+                  LIMIT ?1",
+            )
+            .map_err(db_err)?;
+        stmt.query_map([limit], |r| {
+            Ok(FtsPending {
+                message_id: r.get(0)?,
+                eml_id: r.get(1)?,
+                title: r.get(2)?,
+                sender: r.get(3)?,
+            })
+        })
+        .map_err(db_err)?
+        .collect::<Result<_, _>>()
+        .map_err(db_err)
+    }
+
+    /// Indexa (título, remetente, texto) na busca e marca como indexadas.
+    pub fn fts_save(&mut self, rows: &[(i64, String, String, String)]) -> Result<(), CoreError> {
+        let tx = self.conn.transaction().map_err(db_err)?;
+        {
+            let mut del = tx
+                .prepare("DELETE FROM messages_fts WHERE rowid = ?1")
+                .map_err(db_err)?;
+            let mut ins = tx
+                .prepare(
+                    "INSERT INTO messages_fts(rowid, title, sender, body) VALUES (?1, ?2, ?3, ?4)",
+                )
+                .map_err(db_err)?;
+            let mut done = tx
+                .prepare("UPDATE messages SET indexed = 1 WHERE id = ?1")
+                .map_err(db_err)?;
+            for (id, title, sender, body) in rows {
+                del.execute([id]).map_err(db_err)?;
+                ins.execute(params![id, title, sender, body])
+                    .map_err(db_err)?;
+                done.execute([id]).map_err(db_err)?;
+            }
+        }
+        tx.commit().map_err(db_err)
+    }
+
+    /// `.eml` de mensagens da interface (para ler o texto completo sob demanda).
+    pub fn messages_eml(&self, ids: &[i64]) -> Result<HashMap<i64, String>, CoreError> {
+        let mut out = HashMap::new();
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT eml_id FROM messages WHERE id = ?1 AND eml_id IS NOT NULL")
+            .map_err(db_err)?;
+        for id in ids {
+            if let Some(e) = stmt
+                .query_row([id], |r| r.get::<_, String>(0))
+                .optional()
+                .map_err(db_err)?
+            {
+                out.insert(*id, e);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Quantas mensagens reais ainda faltam extrair e indexar (para o progresso).
+    pub fn index_backlog(&self, account_id: &str) -> Result<(u32, u32), CoreError> {
+        let extract: u32 = self
+            .conn
+            .query_row(
+                "SELECT count(*) FROM mail_messages WHERE account_id = ?1 AND extract_v < ?2",
+                params![account_id, EXTRACT_V],
+                |r| r.get(0),
+            )
+            .map_err(db_err)?;
+        let fts: u32 = self
+            .conn
+            .query_row(
+                "SELECT count(*) FROM messages WHERE indexed = 0 AND eml_id IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(db_err)?;
+        Ok((extract, fts))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::eml::no_faults;
+    use crate::synthetic::{SeedConfig, seed};
+
+    const ACC: &str = "6f1c1f0e-2222-4222-8222-222222222222";
+
+    fn store_with_eml(n: usize) -> (Store, Vec<String>, std::path::PathBuf) {
+        let mut s = Store::open_in_memory().unwrap();
+        let dir = std::env::temp_dir().join(format!("mf-threads-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ids = (0..n)
+            .map(|i| {
+                let raw = format!("Subject: {i}\r\n\r\ncorpo {i}\r\n");
+                s.eml_persist(&dir, ACC, &mut raw.as_bytes(), &no_faults)
+                    .unwrap()
+                    .id
+            })
+            .collect();
+        (s, ids, dir)
+    }
+
+    fn msg(eml: &str, at: i64) -> MsgPlan {
+        MsgPlan {
+            eml_id: eml.into(),
+            sender: "Ana".into(),
+            is_sent: false,
+            sent_at: at,
+            snippet: format!("prévia {at}"),
+            attachment_name: None,
+            attachment_size: None,
+        }
+    }
+
+    fn conv(key: &str, msgs: Vec<MsgPlan>) -> ConvPlan {
+        ConvPlan {
+            key: key.into(),
+            title: format!("T {key}"),
+            participants: "Ana".into(),
+            last_at: msgs.last().unwrap().sent_at,
+            last_preview: "p".into(),
+            unread: 1,
+            has_attachment: false,
+            messages: msgs,
+        }
+    }
+
+    #[test]
+    fn apply_is_idempotent_keeps_user_state_and_cleans_search() {
+        let (mut s, e, dir) = store_with_eml(3);
+        let ui = s.ui_account_for_mail(ACC, "Conta", "a@x.org").unwrap();
+        assert_eq!(
+            s.ui_account_for_mail(ACC, "Conta 2", "a@x.org").unwrap(),
+            ui
+        );
+
+        let r = s
+            .threads_apply(
+                ui,
+                &[
+                    conv("k1", vec![msg(&e[0], 1), msg(&e[1], 2)]),
+                    conv("k2", vec![msg(&e[2], 3)]),
+                ],
+            )
+            .unwrap();
+        assert_eq!((r.conversations_created, r.messages_added), (2, 3));
+        // Fixa k1 e indexa tudo.
+        s.conn
+            .execute(
+                "UPDATE conversations SET pinned = 1 WHERE thread_key = 'k1'",
+                [],
+            )
+            .unwrap();
+        let pending = s.fts_pending(10).unwrap();
+        assert_eq!(pending.len(), 3);
+        let rows: Vec<_> = pending
+            .iter()
+            .map(|p| {
+                (
+                    p.message_id,
+                    p.title.clone(),
+                    p.sender.clone(),
+                    "palavraunica".to_string(),
+                )
+            })
+            .collect();
+        s.fts_save(&rows).unwrap();
+        assert!(s.fts_pending(10).unwrap().is_empty());
+
+        // Mesmo plano de novo: nada criado nem removido.
+        let again = s
+            .threads_apply(
+                ui,
+                &[
+                    conv("k1", vec![msg(&e[0], 1), msg(&e[1], 2)]),
+                    conv("k2", vec![msg(&e[2], 3)]),
+                ],
+            )
+            .unwrap();
+        assert_eq!(
+            (
+                again.conversations_created,
+                again.messages_added,
+                again.messages_removed,
+                again.conversations_removed
+            ),
+            (0, 0, 0, 0)
+        );
+
+        // e[2] passa a responder k1; e[1] deixa de aparecer (foi para a Lixeira).
+        let r = s
+            .threads_apply(ui, &[conv("k1", vec![msg(&e[0], 1), msg(&e[2], 3)])])
+            .unwrap();
+        assert_eq!((r.messages_removed, r.conversations_removed), (1, 1));
+        let pinned: bool = s
+            .conn
+            .query_row(
+                "SELECT pinned FROM conversations WHERE thread_key = 'k1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(pinned, "fixar sobrevive ao recálculo");
+        let hits: i64 = s
+            .conn
+            .query_row(
+                "SELECT count(*) FROM messages_fts WHERE messages_fts MATCH 'palavraunica'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(hits, 2, "mensagem removida sai da busca");
+        // O .eml continua guardado.
+        assert_eq!(s.eml_stats().unwrap().complete, 3);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn purge_removes_only_synthetic_data() {
+        let (mut s, e, dir) = store_with_eml(1);
+        seed(
+            &mut s,
+            &SeedConfig {
+                accounts: 1,
+                messages: 50,
+                now: 1_700_000_000,
+                ..SeedConfig::default()
+            },
+        )
+        .unwrap();
+        let ui = s.ui_account_for_mail(ACC, "Conta", "a@x.org").unwrap();
+        s.threads_apply(ui, &[conv("k", vec![msg(&e[0], 1)])])
+            .unwrap();
+        s.folder_create("Minha pasta", None).unwrap();
+        // Subpasta do usuário dentro de uma pasta do gerador: as duas ficam.
+        s.folder_create("Minha sub", Some(3)).unwrap();
+
+        assert!(s.synthetic_purge().unwrap());
+        assert!(!s.synthetic_purge().unwrap());
+        let count = |sql: &str| -> i64 { s.conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(count("SELECT count(*) FROM accounts"), 1);
+        assert_eq!(count("SELECT count(*) FROM conversations"), 1);
+        assert_eq!(count("SELECT count(*) FROM messages"), 1);
+        assert_eq!(count("SELECT count(*) FROM invites"), 0);
+        assert_eq!(
+            count("SELECT count(*) FROM folders WHERE name = 'Minha pasta'"),
+            1
+        );
+        assert_eq!(count("SELECT count(*) FROM folders WHERE kind = 'imap'"), 0);
+        assert!(!s.dataset_info().unwrap().synthetic);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

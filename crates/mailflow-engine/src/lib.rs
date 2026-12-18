@@ -10,6 +10,7 @@
 //!   a próxima sincronização baixa de novo e só acrescenta a localização;
 //! - envio incerto nunca é repetido sem decisão do usuário.
 
+mod index;
 mod send;
 mod sync;
 
@@ -24,6 +25,7 @@ use mailflow_mail::pop3::Pop3Session;
 use mailflow_storage::Store;
 use serde::Serialize;
 
+pub use index::{IndexProgress, IndexReport};
 pub use send::{OutgoingDraft, QueueReport};
 pub use sync::{SyncProgress, SyncReport};
 

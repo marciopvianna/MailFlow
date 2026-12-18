@@ -19,6 +19,5 @@
     <dt>Conta</dt><dd>{account ? `${account.name} (${account.address})` : 'Desconhecida'}</dd>
     <dt>Pasta</dt><dd>{folder ? `${folder.name}${folder.kind === 'imap' ? ' (servidor)' : ' (local)'}` : 'Nenhuma'}</dd>
     <dt>Mensagens</dt><dd>{conversation.msg_count}</dd>
-    <dt>Origem</dt><dd>Dados sintéticos</dd>
   </dl>
 </aside>

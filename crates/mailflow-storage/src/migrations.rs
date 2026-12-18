@@ -9,6 +9,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (2, include_str!("../migrations/0002_eml_storage.sql")),
     (3, include_str!("../migrations/0003_mail_core.sql")),
     (4, include_str!("../migrations/0004_gmail_ids.sql")),
+    (5, include_str!("../migrations/0005_real_conversations.sql")),
 ];
 
 pub fn apply(conn: &Connection) -> Result<(), CoreError> {

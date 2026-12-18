@@ -2,7 +2,8 @@
 //!
 //! O banco indexa; os `.eml` em disco são a fonte original ([`eml`]).
 //! [`profile`] decide a pasta de dados e impede duas instâncias.
-//! Conversas ainda vêm do gerador sintético ([`synthetic::seed`]).
+//! Conversas reais são uma projeção das mensagens guardadas ([`threads`]);
+//! sem contas, o gerador sintético ([`synthetic::seed`]) preenche a interface.
 
 pub mod eml;
 pub mod mail;
@@ -10,6 +11,7 @@ mod migrations;
 pub mod profile;
 mod queries;
 pub mod synthetic;
+pub mod threads;
 
 use std::path::Path;
 use std::time::Duration;

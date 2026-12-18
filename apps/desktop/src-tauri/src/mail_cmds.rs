@@ -4,7 +4,8 @@
 //! devolvida à UI, gravada em arquivo ou registrada em log.
 //!
 //! Eventos são só contagens e códigos (`mail_sync_progress`, `mail_sync_done`,
-//! `mail_queue_done`, `mail_outgoing_recovered`, `mail_accounts_changed`).
+//! `mail_queue_done`, `mail_outgoing_recovered`, `mail_accounts_changed`,
+//! `mail_index_progress`, `conversations_changed`).
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -12,7 +13,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mailflow_core::account::{AccountSettings, MailAccount};
 use mailflow_engine::{
-    ConnectionCheck, Engine, EngineError, OutgoingDraft, QueueReport, Secrets, SyncReport,
+    ConnectionCheck, Engine, EngineError, IndexProgress, OutgoingDraft, QueueReport, Secrets,
+    SyncReport,
 };
 use mailflow_storage::mail::{AccountCounts, MailboxRow, OutgoingRow};
 use mailflow_vault::{SecretKind, SecretRef, Vault, VaultError};
@@ -305,7 +307,67 @@ async fn run_sync(
             report: result.as_ref().ok(),
         },
     );
+    if result.is_ok() {
+        spawn_index(app, engine, busy, id);
+    }
     Ok(result?)
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct IndexProgressEvent<'a> {
+    account_id: &'a str,
+    #[serde(flatten)]
+    progress: IndexProgress,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct IndexDone<'a> {
+    account_id: &'a str,
+    error: Option<&'static str>,
+    conversations: u32,
+    messages: u32,
+    unreadable: u32,
+}
+
+/// Atualiza as conversas da conta numa thread de trabalho (lê arquivos).
+/// Se já estiver rodando para a conta, não enfileira outra: a próxima
+/// sincronização pega o que faltar.
+pub fn spawn_index(app: &AppHandle, engine: &Engine, busy: &Busy, id: &str) {
+    let Some(guard) = busy.try_take(&format!("index:{id}")) else {
+        return;
+    };
+    let (app, engine, id) = (app.clone(), engine.clone(), id.to_string());
+    tauri::async_runtime::spawn_blocking(move || {
+        let progress_app = app.clone();
+        let pid = id.clone();
+        let result = engine.index_account(&id, &move |p| {
+            let _ = progress_app.emit(
+                "mail_index_progress",
+                IndexProgressEvent {
+                    account_id: &pid,
+                    progress: p,
+                },
+            );
+        });
+        drop(guard);
+        let done = match &result {
+            Ok(r) => IndexDone {
+                account_id: &id,
+                error: None,
+                conversations: r.apply.conversations,
+                messages: r.apply.messages,
+                unreadable: r.unreadable,
+            },
+            Err(e) => IndexDone {
+                account_id: &id,
+                error: Some(e.code()),
+                conversations: 0,
+                messages: 0,
+                unreadable: 0,
+            },
+        };
+        let _ = app.emit("conversations_changed", done);
+    });
 }
 
 #[tauri::command]
@@ -377,6 +439,12 @@ pub fn start_background(app: &AppHandle) {
         Arc::clone(&st.store),
         app.clone(),
     );
+    // Conversas de mensagens já guardadas (ex.: baixadas antes da Fase 3).
+    if let Ok(s) = store.lock() {
+        for a in s.mail_accounts().unwrap_or_default() {
+            spawn_index(&handle, &engine, &busy, &a.account.id);
+        }
+    }
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(QUEUE_TICK).await;

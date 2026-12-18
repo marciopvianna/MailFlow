@@ -570,3 +570,81 @@ async fn wrong_password_is_recorded_as_auth_error() {
         .unwrap();
     assert_eq!(last.as_deref(), Some("auth"));
 }
+
+// ---------- conversas (Fase 3) ----------
+
+#[tokio::test]
+#[ignore]
+async fn conversations_from_synced_mail_are_grouped_and_stable() {
+    let c = ctx();
+    let user = fresh_user("conv");
+    let t = nanos();
+    send_raw(&user, &format!("solo-{t}")).await;
+    let id = c
+        .account(&user, &user, IncomingProtocol::Imap, SentCopy::None)
+        .await;
+    sync_until(&c, &id, 1).await;
+
+    let root = format!(
+        "Message-ID: <root-{t}@x.org>\r\nFrom: Ana <ana@x.org>\r\nTo: {user}\r\nSubject: Projeto\r\n\
+         Date: Mon, 1 Dec 2025 10:00:00 +0000\r\n\r\nprimeira mensagem palavrazeta\r\n"
+    );
+    let reply = format!(
+        "Message-ID: <reply-{t}@x.org>\r\nIn-Reply-To: <root-{t}@x.org>\r\nReferences: <root-{t}@x.org>\r\n\
+         From: {user}\r\nTo: ana@x.org\r\nSubject: Re: Projeto\r\nDate: Mon, 1 Dec 2025 11:00:00 +0000\r\n\r\n\
+         resposta\r\n> primeira mensagem\r\n"
+    );
+    let mut raw = raw_imap(&user, &user).await;
+    raw.append("INBOX", None, None, root.as_bytes())
+        .await
+        .unwrap();
+    raw.append("INBOX", None, None, reply.as_bytes())
+        .await
+        .unwrap();
+    let _ = raw.logout().await;
+    sync_until(&c, &id, 2).await;
+
+    let r = c.engine.index_account(&id, &|_| {}).unwrap();
+    assert!(!r.synthetic_purged);
+    assert_eq!((r.extracted, r.unreadable), (3, 0));
+    assert_eq!((r.apply.conversations, r.apply.messages), (2, 3));
+    assert_eq!(r.indexed, 3);
+
+    let db = rusqlite::Connection::open(db_path(&c.root)).unwrap();
+    let (title, participants, count, unread, preview): (String, String, i64, i64, String) = db
+        .query_row(
+            "SELECT title, participants, msg_count, unread, last_preview FROM conversations WHERE msg_count = 2",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (title.as_str(), participants.as_str(), count),
+        ("Projeto", "Ana", 2)
+    );
+    assert_eq!(unread, 1, "a resposta é minha; só a original está não lida");
+    assert_eq!(preview, "resposta", "linhas citadas ficam fora da prévia");
+    let hits: i64 = db
+        .query_row(
+            "SELECT count(*) FROM messages_fts WHERE messages_fts MATCH 'palavrazeta'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(hits, 1);
+
+    // Rodar de novo não muda nada.
+    let again = c.engine.index_account(&id, &|_| {}).unwrap();
+    assert_eq!(
+        (
+            again.extracted,
+            again.indexed,
+            again.apply.conversations_created,
+            again.apply.messages_added,
+            again.apply.messages_removed,
+            again.apply.conversations_removed
+        ),
+        (0, 0, 0, 0, 0, 0)
+    );
+    assert_eq!(c.eml_count(), 3);
+}

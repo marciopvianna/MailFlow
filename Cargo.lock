@@ -2225,6 +2225,7 @@ dependencies = [
  "mailflow-core",
  "mailflow-mail",
  "mailflow-storage",
+ "mailflow-threading",
  "rcgen",
  "rusqlite",
  "rustls",
@@ -2268,6 +2269,10 @@ dependencies = [
  "uuid",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "mailflow-threading"
+version = "0.1.0"
 
 [[package]]
 name = "mailflow-vault"

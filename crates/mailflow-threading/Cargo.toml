@@ -1,0 +1,13 @@
+[package]
+name = "mailflow-threading"
+description = "Agrupamento de mensagens em conversas (Message-ID, In-Reply-To, References)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

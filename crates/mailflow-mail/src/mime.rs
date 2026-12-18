@@ -78,9 +78,13 @@ fn addrs(list: Option<mail_parser::AddressList<'_>>) -> Vec<Addr> {
 /// Lê só o necessário para listar e agrupar. Mensagem ilegível devolve um
 /// resumo vazio: o `.eml` continua guardado do mesmo jeito.
 pub fn summarize(raw: &[u8]) -> HeaderSummary {
-    let Some(msg) = MessageParser::default().parse(raw) else {
-        return HeaderSummary::default();
-    };
+    MessageParser::default()
+        .parse(raw)
+        .map(|m| summarize_parsed(&m))
+        .unwrap_or_default()
+}
+
+fn summarize_parsed(msg: &mail_parser::Message<'_>) -> HeaderSummary {
     HeaderSummary {
         message_id: msg.message_id().and_then(clean_id),
         in_reply_to: msg
@@ -97,6 +101,93 @@ pub fn summarize(raw: &[u8]) -> HeaderSummary {
         date: msg.date().map(|d| d.to_timestamp()),
         has_attachments: msg.attachments().len() > 0,
     }
+}
+
+/// Resumo completo para montar conversas e indexar a busca (Fase 3).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Extracted {
+    pub summary: HeaderSummary,
+    /// Começo do texto, sem linhas citadas (`>`) e com espaços colapsados.
+    pub snippet: String,
+    /// Texto do corpo (HTML convertido), cortado em `max_text` bytes.
+    pub text: String,
+    /// Primeiro anexo (nome, tamanho decodificado) e quantos há.
+    pub first_attachment: Option<(String, u64)>,
+    pub attachments: u32,
+}
+
+pub const SNIPPET_CHARS: usize = 200;
+
+/// Texto do corpo: partes de texto em ordem, HTML convertido em texto.
+fn text_of(msg: &mail_parser::Message<'_>, max: usize) -> String {
+    let mut out = String::new();
+    for part in msg.text_bodies() {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&part);
+        if out.len() >= max {
+            break;
+        }
+    }
+    clip(&out.replace("\r\n", "\n"), max)
+}
+
+/// Prévia: ignora linhas citadas e colapsa espaços.
+pub fn snippet_of(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('>') {
+            continue;
+        }
+        for word in l.split_whitespace() {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(word);
+        }
+        if out.chars().count() >= SNIPPET_CHARS {
+            break;
+        }
+    }
+    out.chars().take(SNIPPET_CHARS).collect()
+}
+
+/// Cabeçalhos, prévia, texto e anexos de uma vez (uma leitura do `.eml`).
+pub fn extract(raw: &[u8], max_text: usize) -> Extracted {
+    let Some(msg) = MessageParser::default().parse(raw) else {
+        return Extracted::default();
+    };
+    let text = text_of(&msg, max_text);
+    let mut first_attachment = None;
+    let mut attachments = 0u32;
+    for a in msg.attachments() {
+        attachments += 1;
+        if first_attachment.is_none() {
+            let name = a
+                .attachment_name()
+                .map(|n| clip(n.trim(), 255))
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| "anexo".to_string());
+            first_attachment = Some((name, a.decoded_len() as u64));
+        }
+    }
+    Extracted {
+        summary: summarize_parsed(&msg),
+        snippet: snippet_of(&text),
+        text,
+        first_attachment,
+        attachments,
+    }
+}
+
+/// Só o texto do corpo, para exibir na conversa (o HTML isolado vem depois).
+pub fn body_text(raw: &[u8], max: usize) -> String {
+    MessageParser::default()
+        .parse(raw)
+        .map(|m| text_of(&m, max))
+        .unwrap_or_default()
 }
 
 /// Mensagem nova em texto simples (Fase 2: envio de teste; o editor completo é da Fase 3).
@@ -156,6 +247,30 @@ pub fn build(draft: &Draft, message_uuid: &str, now: i64) -> Result<Built, MailE
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extract_text_snippet_and_attachment() {
+        let raw = concat!(
+            "Message-ID: <a@x>\r\nIn-Reply-To: <p@x>\r\nReferences: <r@x> <p@x>\r\n",
+            "Subject: Re: teste\r\nFrom: A <a@x.org>\r\nMIME-Version: 1.0\r\n",
+            "Content-Type: multipart/mixed; boundary=b\r\n\r\n",
+            "--b\r\nContent-Type: text/html; charset=utf-8\r\n\r\n",
+            "<p>Olá   <b>mundo</b></p><blockquote>x</blockquote>\r\n",
+            "--b\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"r.pdf\"\r\n",
+            "Content-Transfer-Encoding: base64\r\n\r\nAAECAw==\r\n--b--\r\n"
+        );
+        let e = extract(raw.as_bytes(), 1000);
+        assert_eq!(e.summary.references, vec!["r@x", "p@x"]);
+        assert_eq!(e.summary.in_reply_to.as_deref(), Some("p@x"));
+        assert!(e.text.contains("mundo"));
+        assert!(e.snippet.starts_with("Olá mundo"));
+        assert_eq!(e.first_attachment, Some(("r.pdf".into(), 4)));
+        assert_eq!(e.attachments, 1);
+        // Corte respeita UTF-8.
+        assert!(extract("Subject: x\r\n\r\nçççç".as_bytes(), 3).text.len() <= 3);
+        assert_eq!(snippet_of("> citado\nnovo  texto\n\nfim"), "novo texto fim");
+        assert_eq!(extract(b"", 10), Extracted::default());
+    }
 
     #[test]
     fn build_then_summarize_roundtrip() {

@@ -182,8 +182,8 @@
     <section class="set-sec" aria-labelledby="s-contas">
       <h2 id="s-contas">Contas</h2>
       <p class="muted small">
-        IMAP, POP3 e SMTP com senha (ou senha de app). Nada é apagado no servidor. As conversas destas contas aparecem
-        na Fase 3; por enquanto a lista de conversas continua com dados sintéticos.
+        IMAP, POP3 e SMTP com senha (ou senha de app). Nada é apagado no servidor. As mensagens guardadas viram
+        conversas na lista; Spam, Lixeira e Rascunhos ficam de fora.
       </p>
       <Accounts />
     </section>
@@ -267,7 +267,7 @@
         <dt>Esquema do banco</dt>
         <dd>{info?.schema_version ?? '…'}</dd>
         <dt>Dados</dt>
-        <dd>{info?.synthetic_data ? 'Sintéticos (nenhuma conta real)' : 'Contas reais conectadas; conversas ainda sintéticas até a Fase 3'}</dd>
+        <dd>{info?.synthetic_data ? 'Sintéticos (nenhuma conta real)' : 'Contas reais'}</dd>
         <dt>Licença</dt>
         <dd>GNU GPL v3.0 (software livre, sem garantia)</dd>
       </dl>

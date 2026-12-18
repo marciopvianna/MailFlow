@@ -28,6 +28,7 @@
       error: boolean;
       lastSync: number | null;
       progress: { mailbox_index: number; mailbox_count: number; downloaded: number; pending: number } | null;
+      index: { stage: 'extract' | 'group' | 'search'; done: number; total: number } | null;
     };
     onnav: (view: View, folderId: number | null) => void;
     ontoggle: () => void;
@@ -40,6 +41,8 @@
       ? 'Sem contas conectadas'
       : mail.syncing
         ? 'Sincronizando…'
+        : mail.index
+          ? 'Organizando conversas…'
         : mail.error
           ? 'Conta precisa de atenção'
           : mail.count === 1
@@ -50,10 +53,20 @@
   const syncDetail = $derived(
     mail.syncing && mail.progress
       ? `Pasta ${mail.progress.mailbox_index + 1} de ${mail.progress.mailbox_count}: ${mail.progress.downloaded} baixada(s), ${mail.progress.pending} restante(s)`
-      : null,
+      : mail.index
+        ? mail.index.stage === 'extract'
+          ? `Lendo mensagens: ${mail.index.done} de ${mail.index.total}`
+          : mail.index.stage === 'group'
+            ? 'Agrupando conversas…'
+            : `Preparando a busca: ${mail.index.done} de ${mail.index.total}`
+        : null,
   );
   const syncPct = $derived(
-    mail.progress && mail.progress.mailbox_count > 0
+    !mail.syncing && mail.index
+      ? mail.index.total > 0
+        ? Math.min(100, Math.round((mail.index.done / mail.index.total) * 100))
+        : 0
+      : mail.progress && mail.progress.mailbox_count > 0
       ? Math.min(100, Math.round(((mail.progress.mailbox_index +
           (mail.progress.downloaded + mail.progress.pending > 0
             ? mail.progress.downloaded / (mail.progress.downloaded + mail.progress.pending)
@@ -209,7 +222,7 @@
   <div
     class="sync"
     role="status"
-    class:idle={mail.count > 0 && !mail.syncing && !mail.error}
+    class:idle={mail.count > 0 && !mail.syncing && !mail.index && !mail.error}
     title={syncDetail ? `${syncText} ${syncDetail}` : syncTitle}
   >
     <i></i><span>{syncText}</span>

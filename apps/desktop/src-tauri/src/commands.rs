@@ -9,7 +9,8 @@ use mailflow_core::{
     Account, ConversationQuery, ConversationSummary, CoreError, DatasetInfo, Folder, Invite,
     InviteResponse, MessageItem, Page, SearchHit, Settings,
 };
-use mailflow_storage::eml::{EmlStats, RecoveryReport};
+use mailflow_mail::mime;
+use mailflow_storage::eml::{EmlRef, EmlStats, RecoveryReport};
 use mailflow_storage::profile::{self, DataMode, LocationIssue};
 use mailflow_storage::{SeedConfig, Store, synthetic};
 use mailflow_vault::{Vault, VaultStatus, unavailable_status};
@@ -73,7 +74,11 @@ pub async fn dataset_ensure(state: State<'_, AppState>, tz_offset_min: i32) -> R
         return Err(CoreError::InvalidInput("fuso horário".into()).into());
     }
     with_store(&state, |s| {
-        if s.is_empty()? && std::env::var_os("MAILFLOW_NO_SEED").is_none() {
+        // Com conta real, a interface mostra as conversas reais (ADR 0011).
+        if s.is_empty()?
+            && s.mail_accounts()?.is_empty()
+            && std::env::var_os("MAILFLOW_NO_SEED").is_none()
+        {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)
@@ -111,6 +116,10 @@ pub async fn conversation_get(state: State<'_, AppState>, id: i64) -> Res<Conver
     with_store(&state, |s| s.conversation_get(id))
 }
 
+/// Texto completo de uma mensagem real exibido na conversa. O HTML formal
+/// fica para o visualizador isolado; aqui só texto.
+const MAX_BODY_TEXT: usize = 256 * 1024;
+
 #[tauri::command]
 pub async fn messages_page(
     state: State<'_, AppState>,
@@ -118,9 +127,38 @@ pub async fn messages_page(
     cursor: Option<String>,
     limit: u32,
 ) -> Res<Page<MessageItem>> {
-    with_store(&state, |s| {
-        s.messages_page(conversation_id, cursor.as_deref(), limit)
-    })
+    // Lê os .eml fora da trava do banco: só os caminhos são buscados com ela.
+    let (mut page, refs) = with_store(&state, |s| {
+        let page = s.messages_page(conversation_id, cursor.as_deref(), limit)?;
+        let ids: Vec<i64> = page.items.iter().map(|m| m.id).collect();
+        let refs: Vec<(i64, Option<EmlRef>)> = s
+            .messages_eml(&ids)?
+            .into_iter()
+            .map(|(id, eml)| (id, s.eml_ref(&eml).ok()))
+            .collect();
+        Ok((page, refs))
+    })?;
+    let root = state.profile.location.root.clone();
+    let bodies: std::collections::HashMap<i64, String> =
+        tauri::async_runtime::spawn_blocking(move || {
+            refs.into_iter()
+                .map(|(id, r)| {
+                    let text = r
+                        .and_then(|r| r.read(&root).ok())
+                        .map(|raw| mime::body_text(&raw, MAX_BODY_TEXT))
+                        .unwrap_or_else(|| "(não foi possível ler esta mensagem do disco)".into());
+                    (id, text)
+                })
+                .collect()
+        })
+        .await
+        .map_err(|_| CmdError::new("internal", "Leitura interrompida.".into()))?;
+    for m in &mut page.items {
+        if let Some(b) = bodies.get(&m.id) {
+            m.body = b.clone();
+        }
+    }
+    Ok(page)
 }
 
 #[tauri::command]

@@ -658,23 +658,26 @@ impl Store {
     /// Lê um `.eml` inteiro e confere o SHA-256 registrado. Arquivo alterado
     /// ou ausente é erro: nunca enviar bytes diferentes dos guardados.
     pub fn eml_read(&self, root: &Path, id: &str) -> Result<Vec<u8>, CoreError> {
-        let (rel, sha): (String, String) = self
-            .conn
+        self.eml_ref(id)?.read(root)
+    }
+
+    /// Onde está o `.eml` e qual hash esperar. Permite ler o arquivo sem
+    /// segurar o banco ([`EmlRef::read`]).
+    pub fn eml_ref(&self, id: &str) -> Result<EmlRef, CoreError> {
+        self.conn
             .query_row(
                 "SELECT rel_path, sha256 FROM eml_objects WHERE id = ?1 AND availability = 'complete'",
                 [id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| {
+                    Ok(EmlRef {
+                        rel_path: r.get(0)?,
+                        sha256: r.get(1)?,
+                    })
+                },
             )
             .optional()
             .map_err(db_err)?
-            .ok_or(CoreError::NotFound)?;
-        let bytes = fs::read(abs(root, &rel)).map_err(io_err)?;
-        if hex(&Sha256::digest(&bytes)) != sha {
-            return Err(CoreError::Storage(
-                "arquivo .eml diferente do registrado".into(),
-            ));
-        }
-        Ok(bytes)
+            .ok_or(CoreError::NotFound)
     }
 
     pub fn eml_stats(&self) -> Result<EmlStats, CoreError> {
@@ -744,6 +747,27 @@ fn list_eml(account: &str, messages: &Path) -> Result<Vec<(String, String)>, Cor
         }
     }
     Ok(out)
+}
+
+/// Referência a um `.eml` guardado: caminho relativo e SHA-256 registrado.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmlRef {
+    pub rel_path: String,
+    pub sha256: String,
+}
+
+impl EmlRef {
+    /// Lê o arquivo inteiro e confere o SHA-256. Arquivo alterado ou ausente
+    /// é erro: nunca usar bytes diferentes dos guardados.
+    pub fn read(&self, root: &Path) -> Result<Vec<u8>, CoreError> {
+        let bytes = fs::read(abs(root, &self.rel_path)).map_err(io_err)?;
+        if hex(&Sha256::digest(&bytes)) != self.sha256 {
+            return Err(CoreError::Storage(
+                "arquivo .eml diferente do registrado".into(),
+            ));
+        }
+        Ok(bytes)
+    }
 }
 
 #[cfg(test)]

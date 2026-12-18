@@ -188,7 +188,7 @@ const LOCATIONS: [&str; 5] = [
 const INVITE_DAYS: [i64; 10] = [-6, -2, 0, 0, 1, 3, 4, 5, 8, 13];
 
 /// Pastas fixas: (id, parent, nome, tipo).
-const FOLDERS: [(i64, Option<i64>, &str, &str); 5] = [
+pub(crate) const FOLDERS: [(i64, Option<i64>, &str, &str); 5] = [
     (1, None, "Projetos", "local"),
     (2, Some(1), "Aurora", "imap"),
     (3, None, "Clientes", "local"),

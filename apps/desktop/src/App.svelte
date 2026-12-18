@@ -35,6 +35,8 @@
     type Folder,
     type Settings as AppSettings,
     type SyncProgress,
+    type IndexProgress,
+    type ConversationsChanged,
   } from './lib/api';
 
   type View = 'conv' | 'agenda' | 'settings';
@@ -63,12 +65,14 @@
     error: boolean;
     lastSync: number | null;
     progress: SyncProgress | null;
+    index: IndexProgress | null;
   }>({
     count: 0,
     syncing: false,
     error: false,
     lastSync: null,
     progress: null,
+    index: null,
   });
 
   async function loadMail() {
@@ -76,6 +80,7 @@
       const list = await mailAccounts();
       const syncing = list.some((a) => a.syncing);
       mail = {
+        index: mail.index,
         progress: syncing ? mail.progress : null,
         count: list.length,
         syncing,
@@ -172,12 +177,38 @@
         mail.progress = e.payload;
       }),
       listen(MAIL_EVENTS.syncDone, () => (mail.progress = null)),
+      listen<IndexProgress>(MAIL_EVENTS.indexProgress, (e) => (mail.index = e.payload)),
+      listen<ConversationsChanged>(MAIL_EVENTS.conversationsChanged, () => {
+        mail.index = null;
+        void conversationsChanged();
+      }),
       ...MAIL_CHANGE_EVENTS.map((ev) => listen(ev, () => void loadMail())),
     ];
     void loadMail();
     void start();
     return () => unlisten.forEach((p) => p.then((f) => f()));
   });
+
+  /** As conversas reais foram (re)montadas: recarrega o que a tela mostra. */
+  async function conversationsChanged() {
+    try {
+      dataset = await datasetEnsure(-new Date().getTimezoneOffset());
+      const [f, a] = await Promise.all([foldersList(), accountsList()]);
+      folders = f;
+      accounts = a;
+      if (conversation) {
+        try {
+          conversation = await conversationGet(conversation.id);
+        } catch {
+          conversation = null;
+        }
+      }
+      await refreshPending();
+      await listRef?.reload();
+    } catch (e) {
+      console.error(errorMessage(e));
+    }
+  }
 
   async function start() {
     try {
@@ -257,7 +288,7 @@
       </div>
     {:else if dataset?.synthetic && mail.count > 0}
       <div class="synthetic" role="note">
-        As conversas ainda são dados sintéticos (Fase 3). Contas reais: Configurações → Contas.
+        Organizando as conversas das contas reais. Até terminar, a lista mostra dados sintéticos.
       </div>
     {:else if dataset?.synthetic}
       <div class="synthetic" role="note">
@@ -326,7 +357,7 @@
           <div class="tl-empty">
             {dataset && dataset.conversations > 0
               ? 'Escolha uma conversa na lista.'
-              : 'Nenhuma conversa ainda. Contas reais chegam na Fase 2.'}
+              : 'Nenhuma conversa ainda. Conecte uma conta em Configurações → Contas.'}
           </div>
         </section>
       {/if}
