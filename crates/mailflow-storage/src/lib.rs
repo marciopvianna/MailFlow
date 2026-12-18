@@ -1,9 +1,12 @@
 //! Armazenamento local do MailFlow: SQLite + FTS5.
 //!
-//! Na Fase 0 o banco contém apenas dados sintéticos gerados por
-//! [`synthetic::seed`]. Arquivos `.eml` chegam na Fase 1 (docs/STORAGE.md).
+//! O banco indexa; os `.eml` em disco são a fonte original ([`eml`]).
+//! [`profile`] decide a pasta de dados e impede duas instâncias.
+//! Conversas ainda vêm do gerador sintético ([`synthetic::seed`]).
 
+pub mod eml;
 mod migrations;
+pub mod profile;
 mod queries;
 pub mod synthetic;
 

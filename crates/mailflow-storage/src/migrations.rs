@@ -4,7 +4,10 @@ use rusqlite::Connection;
 use crate::db_err;
 
 /// Migrations em ordem. Nunca editar uma já publicada: criar a próxima.
-const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("../migrations/0001_init.sql"))];
+const MIGRATIONS: &[(i64, &str)] = &[
+    (1, include_str!("../migrations/0001_init.sql")),
+    (2, include_str!("../migrations/0002_eml_storage.sql")),
+];
 
 pub fn apply(conn: &Connection) -> Result<(), CoreError> {
     conn.execute_batch(
