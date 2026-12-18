@@ -11,6 +11,7 @@
     folderId,
     collapsed,
     pendingInvites,
+    mail,
     onnav,
     ontoggle,
     oncreate,
@@ -21,11 +22,29 @@
     folderId: number | null;
     collapsed: boolean;
     pendingInvites: number;
+    mail: { count: number; syncing: boolean; error: boolean; lastSync: number | null };
     onnav: (view: View, folderId: number | null) => void;
     ontoggle: () => void;
     oncreate: (name: string, parentId: number | null) => Promise<string | null>;
     onrename: (id: number, name: string) => Promise<string | null>;
   } = $props();
+
+  const syncText = $derived(
+    mail.count === 0
+      ? 'Sem contas conectadas'
+      : mail.syncing
+        ? 'Sincronizando…'
+        : mail.error
+          ? 'Conta precisa de atenção'
+          : mail.count === 1
+            ? '1 conta sincronizada'
+            : `${mail.count} contas sincronizadas`,
+  );
+  const syncTitle = $derived(
+    mail.lastSync
+      ? `Última sincronização: ${new Date(mail.lastSync * 1000).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`
+      : 'Nenhuma sincronização concluída',
+  );
 
   let creating = $state(false);
   let newName = $state('');
@@ -167,7 +186,7 @@
   <button class="nav" class:on={view === 'settings'} title="Configurações" onclick={() => onnav('settings', null)}>
     <Icon name="gear" /><span class="lbl">Configurações</span>
   </button>
-  <div class="sync" title="Nenhuma conta conectada: dados sintéticos">
-    <i></i><span>Sem contas conectadas</span>
+  <div class="sync" role="status" class:idle={mail.count > 0 && !mail.syncing && !mail.error} title={syncTitle}>
+    <i></i><span>{syncText}</span>
   </div>
 </nav>

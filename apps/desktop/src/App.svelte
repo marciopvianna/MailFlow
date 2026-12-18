@@ -24,6 +24,8 @@
     selftestFinish,
     selftestInfo,
     EVENTS,
+    MAIL_EVENTS,
+    mailAccounts,
     type SelfTestInfo,
     type Account,
     type RecoveryReport,
@@ -52,6 +54,27 @@
   let recovery = $state<RecoveryReport | null>(null);
   let storageWarning = $state(false);
   let selftest = $state<SelfTestInfo | null>(null);
+  /** Resumo das contas reais para a faixa e o indicador da barra lateral. */
+  let mail = $state<{ count: number; syncing: boolean; error: boolean; lastSync: number | null }>({
+    count: 0,
+    syncing: false,
+    error: false,
+    lastSync: null,
+  });
+
+  async function loadMail() {
+    try {
+      const list = await mailAccounts();
+      mail = {
+        count: list.length,
+        syncing: list.some((a) => a.syncing),
+        error: list.some((a) => !!a.last_error || a.counts.uncertain > 0 || a.counts.failed > 0),
+        lastSync: list.reduce<number | null>((m, a) => (a.last_sync_at && (!m || a.last_sync_at > m) ? a.last_sync_at : m), null),
+      };
+    } catch {
+      /* indicador auxiliar */
+    }
+  }
   let frameLoaded = false;
 
   async function runSelftest(info: SelfTestInfo) {
@@ -133,7 +156,12 @@
     const unlisten = [
       listen<RecoveryReport>(EVENTS.storageRecovered, (e) => (recovery = e.payload)),
       listen<string>(EVENTS.storageWarning, () => (storageWarning = true)),
+      listen(MAIL_EVENTS.syncProgress, () => (mail.syncing = true)),
+      ...[MAIL_EVENTS.syncDone, MAIL_EVENTS.queueDone, MAIL_EVENTS.outgoingRecovered].map((ev) =>
+        listen(ev, () => void loadMail()),
+      ),
     ];
+    void loadMail();
     void start();
     return () => unlisten.forEach((p) => p.then((f) => f()));
   });
@@ -214,6 +242,10 @@
       <div class="synthetic" role="alert">
         A verificação de integridade dos arquivos falhou. Nada foi apagado; feche e abra o MailFlow de novo.
       </div>
+    {:else if dataset?.synthetic && mail.count > 0}
+      <div class="synthetic" role="note">
+        As conversas ainda são dados sintéticos (Fase 3). Contas reais: Configurações → Contas.
+      </div>
     {:else if dataset?.synthetic}
       <div class="synthetic" role="note">
         Dados sintéticos para avaliar desempenho. Nenhuma conta conectada; nada é enviado.
@@ -228,6 +260,7 @@
         {folderId}
         collapsed={settings.rail_collapsed}
         {pendingInvites}
+        {mail}
         onnav={nav}
         ontoggle={() => patchSettings({ rail_collapsed: !settings.rail_collapsed })}
         oncreate={createFolder}

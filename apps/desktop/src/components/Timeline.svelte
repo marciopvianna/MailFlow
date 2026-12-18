@@ -241,8 +241,8 @@
     <div class="line">
       <button class="ib" title="Anexar (disponível na Fase 2)" disabled><Icon name="clip" /></button>
       <textarea rows="1" placeholder="Escreva uma mensagem" aria-label="Mensagem" bind:value={draft} {onkeydown}></textarea>
-      <button class="send" disabled title="O envio chega na Fase 2">Enviar</button>
+      <button class="send" disabled title="O envio pelas conversas chega na Fase 3">Enviar</button>
     </div>
-    <div class="hint">O envio chega na Fase 2. Nada sai deste computador.</div>
+    <div class="hint">O envio pelas conversas chega na Fase 3. Envio de teste: Configurações → Contas.</div>
   </div>
 </section>

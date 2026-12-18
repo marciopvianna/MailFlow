@@ -330,3 +330,5 @@ svg { flex: none; }
 .acc-form textarea { resize: vertical; }
 .acc-form .seg2 { justify-self: start; }
 .acc-form p { margin: 0; }
+/* Tudo em dia: sem limão (limão só para o que pede atenção). */
+.sync.idle i { background: rgba(255, 255, 255, .55); }
