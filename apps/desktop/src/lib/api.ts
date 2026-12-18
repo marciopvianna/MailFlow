@@ -323,7 +323,16 @@ export const MAIL_EVENTS = {
   syncDone: 'mail_sync_done',
   queueDone: 'mail_queue_done',
   outgoingRecovered: 'mail_outgoing_recovered',
+  accountsChanged: 'mail_accounts_changed',
 } as const;
+
+/** Eventos depois dos quais contagens de contas/armazenamento mudam. */
+export const MAIL_CHANGE_EVENTS = [
+  MAIL_EVENTS.syncDone,
+  MAIL_EVENTS.queueDone,
+  MAIL_EVENTS.outgoingRecovered,
+  MAIL_EVENTS.accountsChanged,
+] as const;
 
 /** Texto em português para os códigos estáveis de erro do backend. */
 export function mailErrorText(code: string | null | undefined): string {

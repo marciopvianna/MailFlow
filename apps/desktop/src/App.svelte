@@ -25,6 +25,7 @@
     selftestInfo,
     EVENTS,
     MAIL_EVENTS,
+    MAIL_CHANGE_EVENTS,
     mailAccounts,
     type SelfTestInfo,
     type Account,
@@ -157,9 +158,7 @@
       listen<RecoveryReport>(EVENTS.storageRecovered, (e) => (recovery = e.payload)),
       listen<string>(EVENTS.storageWarning, () => (storageWarning = true)),
       listen(MAIL_EVENTS.syncProgress, () => (mail.syncing = true)),
-      ...[MAIL_EVENTS.syncDone, MAIL_EVENTS.queueDone, MAIL_EVENTS.outgoingRecovered].map((ev) =>
-        listen(ev, () => void loadMail()),
-      ),
+      ...MAIL_CHANGE_EVENTS.map((ev) => listen(ev, () => void loadMail())),
     ];
     void loadMail();
     void start();

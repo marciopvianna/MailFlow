@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
   import {
+    MAIL_CHANGE_EVENTS,
     MAIL_EVENTS,
     errorMessage,
     mailAccountAdd,
@@ -283,7 +284,7 @@
     void listen<SyncProgress>(MAIL_EVENTS.syncProgress, (e) => {
       progress[e.payload.account_id] = e.payload;
     }).then((u) => unlisten.push(u));
-    for (const ev of [MAIL_EVENTS.syncDone, MAIL_EVENTS.queueDone, MAIL_EVENTS.outgoingRecovered]) {
+    for (const ev of MAIL_CHANGE_EVENTS) {
       void listen(ev, () => void load()).then((u) => unlisten.push(u));
     }
   });

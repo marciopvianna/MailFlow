@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { listen } from '@tauri-apps/api/event';
   import {
+    MAIL_CHANGE_EVENTS,
     appInfo,
     errorMessage,
     storageResetLocation,
@@ -136,9 +138,21 @@
     if (recovery) void loadStorage();
   });
 
+  function loadInfo() {
+    void appInfo().then((i) => (info = i)).catch(() => {});
+  }
+
   onMount(() => {
     void loadStorage();
-    void appInfo().then((i) => (info = i)).catch(() => {});
+    loadInfo();
+    // Sincronizar, enviar ou mudar contas altera contagens de .eml e o resumo.
+    const un = MAIL_CHANGE_EVENTS.map((ev) =>
+      listen(ev, () => {
+        void loadStorage();
+        loadInfo();
+      }),
+    );
+    return () => un.forEach((p) => p.then((f) => f()));
   });
 </script>
 
@@ -253,7 +267,7 @@
         <dt>Esquema do banco</dt>
         <dd>{info?.schema_version ?? '…'}</dd>
         <dt>Dados</dt>
-        <dd>{info?.synthetic_data ? 'Sintéticos (nenhuma conta real)' : 'Contas reais'}</dd>
+        <dd>{info?.synthetic_data ? 'Sintéticos (nenhuma conta real)' : 'Contas reais conectadas; conversas ainda sintéticas até a Fase 3'}</dd>
         <dt>Licença</dt>
         <dd>GNU GPL v3.0 (software livre, sem garantia)</dd>
       </dl>

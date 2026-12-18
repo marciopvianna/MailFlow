@@ -4,7 +4,7 @@
 //! devolvida à UI, gravada em arquivo ou registrada em log.
 //!
 //! Eventos são só contagens e códigos (`mail_sync_progress`, `mail_sync_done`,
-//! `mail_queue_done`, `mail_outgoing_recovered`).
+//! `mail_queue_done`, `mail_outgoing_recovered`, `mail_accounts_changed`).
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -201,6 +201,7 @@ pub async fn mail_account_check(
 /// Cria a conta e guarda a senha no cofre. Se o cofre falhar, a conta não fica.
 #[tauri::command]
 pub async fn mail_account_add(
+    app: AppHandle,
     state: State<'_, AppState>,
     settings: AccountSettings,
     password: String,
@@ -216,12 +217,14 @@ pub async fn mail_account_add(
             .map(|s| s.mail_account_remove(&account.id));
         return Err(vault_err(e));
     }
+    let _ = app.emit("mail_accounts_changed", ());
     Ok(account)
 }
 
 /// Atualiza a configuração; `password` só quando o usuário digitou uma nova.
 #[tauri::command]
 pub async fn mail_account_update(
+    app: AppHandle,
     state: State<'_, AppState>,
     id: String,
     settings: AccountSettings,
@@ -235,12 +238,17 @@ pub async fn mail_account_update(
         let r = SecretRef::new(&id, SecretKind::Password).map_err(vault_err)?;
         secrets(&state)?.set(&r, &p).map_err(vault_err)?;
     }
+    let _ = app.emit("mail_accounts_changed", ());
     Ok(())
 }
 
 /// Desconecta a conta e apaga a senha do cofre. Mensagens locais ficam.
 #[tauri::command]
-pub async fn mail_account_remove(state: State<'_, AppState>, id: String) -> Res<()> {
+pub async fn mail_account_remove(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Res<()> {
     state
         .store
         .lock()
@@ -248,6 +256,7 @@ pub async fn mail_account_remove(state: State<'_, AppState>, id: String) -> Res<
         .mail_account_remove(&id)?;
     let r = SecretRef::new(&id, SecretKind::Password).map_err(vault_err)?;
     secrets(&state)?.delete(&r).map_err(vault_err)?;
+    let _ = app.emit("mail_accounts_changed", ());
     Ok(())
 }
 
