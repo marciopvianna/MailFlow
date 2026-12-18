@@ -1,6 +1,7 @@
 //! Camada Tauri: estado da aplicação, início do perfil e registro dos commands.
 
 mod commands;
+mod mail_cmds;
 mod selftest;
 mod viewer;
 
@@ -8,10 +9,10 @@ use std::fs::{File, OpenOptions};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use mailflow_engine::Engine;
 use mailflow_storage::Store;
 use mailflow_storage::eml::{RecoveryMode, RecoveryReport};
 use mailflow_storage::profile::{self, Inputs, Profile};
-use mailflow_vault::{Vault, VaultError};
 use tauri::{Emitter, Manager, RunEvent};
 
 /// Marca de execução: se existir ao abrir, o último encerramento não foi limpo
@@ -37,7 +38,10 @@ pub struct AppState {
     pub store: Arc<Mutex<Store>>,
     pub profile: Profile,
     pub recovery: Arc<Mutex<Option<RecoveryReport>>>,
-    pub vault: OnceLock<Result<Vault, VaultError>>,
+    pub vault: mail_cmds::VaultCell,
+    /// Sincronização e fila de envio das contas reais.
+    pub engine: Engine,
+    pub mail_busy: mail_cmds::Busy,
     /// Arquivo de marcas do benchmark (apenas com MAILFLOW_BENCH=1).
     pub bench: Option<Mutex<File>>,
     pub started: Instant,
@@ -117,11 +121,20 @@ pub fn run() {
         None
     };
 
+    let store = Arc::new(Mutex::new(store));
+    let vault: mail_cmds::VaultCell = Arc::new(OnceLock::new());
+    let engine = Engine::new(
+        Arc::clone(&store),
+        root.clone(),
+        Arc::new(mail_cmds::VaultSecrets(Arc::clone(&vault))),
+    );
     let state = AppState {
-        store: Arc::new(Mutex::new(store)),
+        store,
         profile,
         recovery: Arc::new(Mutex::new(None)),
-        vault: OnceLock::new(),
+        vault,
+        engine,
+        mail_busy: mail_cmds::Busy::default(),
         bench,
         started,
         selftest: selftest::SelfTest::from_env().map(Arc::new),
@@ -159,6 +172,9 @@ pub fn run() {
                     std::thread::sleep(Duration::from_secs(25));
                     finish_selftest(&h, false, true);
                 });
+            }
+            if app.state::<AppState>().selftest.is_none() {
+                mail_cmds::start_background(app.handle());
             }
             // Recuperação fora da thread da janela; o resultado vira evento.
             let st = app.state::<AppState>();
@@ -206,6 +222,17 @@ pub fn run() {
             commands::storage_set_location,
             commands::storage_reset_location,
             commands::vault_status,
+            mail_cmds::mail_accounts,
+            mail_cmds::mail_account_check,
+            mail_cmds::mail_certificate_probe,
+            mail_cmds::mail_account_add,
+            mail_cmds::mail_account_update,
+            mail_cmds::mail_account_remove,
+            mail_cmds::mail_mailboxes,
+            mail_cmds::mail_sync,
+            mail_cmds::mail_send,
+            mail_cmds::mail_outgoing,
+            mail_cmds::mail_outgoing_decide,
             commands::selftest_info,
             commands::selftest_canary,
             commands::selftest_finish,

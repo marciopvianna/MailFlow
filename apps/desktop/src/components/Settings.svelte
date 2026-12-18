@@ -17,6 +17,7 @@
     type VaultStatus,
   } from '../lib/api';
   import { fileSize } from '../lib/format';
+  import Accounts from './Accounts.svelte';
 
   let {
     settings,
@@ -166,7 +167,11 @@
 
     <section class="set-sec" aria-labelledby="s-contas">
       <h2 id="s-contas">Contas</h2>
-      <p class="muted">Nenhuma conta conectada. Adicionar contas IMAP, POP3 e SMTP chega na Fase 2.</p>
+      <p class="muted small">
+        IMAP, POP3 e SMTP com senha (ou senha de app). Nada é apagado no servidor. As conversas destas contas aparecem
+        na Fase 3; por enquanto a lista de conversas continua com dados sintéticos.
+      </p>
+      <Accounts />
     </section>
 
     <section class="set-sec" aria-labelledby="s-arm">
@@ -225,7 +230,7 @@
       <h2 id="s-seg">Segurança e privacidade</h2>
       <p>
         Senhas e tokens ficam só no cofre do sistema operacional, nunca em arquivos, no banco, em logs ou em backups.
-        Ainda não há credenciais: o teste abaixo grava, lê e apaga um valor descartável.
+        O teste abaixo grava, lê e apaga um valor descartável, sem tocar nas senhas das contas.
       </p>
       <div class="set-inline">
         <button class="rb" disabled={vaultBusy} onclick={testVault}>{vaultBusy ? 'Testando…' : 'Testar cofre do sistema'}</button>

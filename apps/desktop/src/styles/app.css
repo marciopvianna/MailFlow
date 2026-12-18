@@ -312,3 +312,21 @@ svg { flex: none; }
 /* Visualizador isolado (ADR 0009). */
 .isolated { width: 100%; min-height: 240px; border: 1px solid var(--mf-line); border-radius: var(--mf-radius); background: #fff; }
 .selftest { padding: 24px; }
+
+/* Contas reais (Fase 2) */
+.acc { padding: 12px 0; border-bottom: 1px solid var(--mf-line); }
+.acc:last-of-type { border-bottom: 0; }
+.acc-h { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
+.acc .kv { margin: 6px 0; }
+.out { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 6px 10px; margin: 6px 0; border-left: 3px solid var(--mf-line); font-size: 14px; }
+.out.attn { border-left-color: var(--mf-accent-ink); }
+.acc-form { display: grid; grid-template-columns: minmax(120px, max-content) minmax(0, 1fr); gap: 8px 14px; align-items: center; margin: 12px 0; max-width: 620px; }
+.acc-form-h { font-weight: 800; font-size: 15px; padding-top: 8px; }
+.acc-form label, .acc-form > span:not(.set-inline):not(.acc-form-h):not(.seg2) { font-size: 14.5px; }
+.acc-form input, .acc-form select, .acc-form textarea {
+  font: inherit; font-size: 14.5px; color: var(--mf-ink); background: var(--mf-paper);
+  border: 1px solid var(--mf-control-line); border-radius: var(--mf-radius-s); padding: 6px 10px; min-height: 36px; width: 100%;
+}
+.acc-form textarea { resize: vertical; }
+.acc-form .seg2 { justify-self: start; }
+.acc-form p { margin: 0; }

@@ -202,3 +202,166 @@ export interface SelfTestInfo {
 }
 export const selftestInfo = () => invoke<SelfTestInfo | null>('selftest_info');
 export const selftestFinish = (frameLoaded: boolean) => invoke<void>('selftest_finish', { frameLoaded });
+
+// ---------- Contas reais (Fase 2) ----------
+export type IncomingProtocol = 'imap' | 'pop3';
+export type Security = 'tls' | 'start_tls';
+export type TlsTrust = { kind: 'platform' } | { kind: 'pinned'; sha256: string };
+export type SentCopy = 'server_saves' | 'append' | 'none';
+
+export interface ServerConfig {
+  host: string;
+  port: number;
+  security: Security;
+  username: string;
+  trust: TlsTrust;
+}
+
+export interface AccountSettings {
+  display_name: string;
+  email: string;
+  incoming_protocol: IncomingProtocol;
+  incoming: ServerConfig;
+  smtp: ServerConfig;
+  sent_copy: SentCopy;
+}
+
+export interface AccountCounts {
+  messages: number;
+  mailboxes: number;
+  queued: number;
+  uncertain: number;
+  failed: number;
+}
+
+export interface MailAccountView {
+  id: string;
+  settings: AccountSettings;
+  enabled: boolean;
+  created_at: number;
+  last_sync_at: number | null;
+  last_error: string | null;
+  pop3_uidl_reliable: boolean;
+  counts: AccountCounts;
+  syncing: boolean;
+}
+
+export interface ConnectionCheck {
+  incoming: { Ok: null } | { Err: string };
+  smtp: { Ok: null } | { Err: string };
+}
+
+export interface SyncReport {
+  mailboxes_synced: number;
+  mailboxes_skipped: number;
+  downloaded: number;
+  deduplicated: number;
+  new_locations: number;
+  gone: number;
+  uidvalidity_resets: number;
+  mailbox_errors: [string, string][];
+  pop3_uidl_unreliable: boolean;
+}
+
+export interface SyncProgress {
+  account_id: string;
+  mailbox_index: number;
+  mailbox_count: number;
+  downloaded: number;
+  pending: number;
+}
+
+export interface QueueReport {
+  accepted: number;
+  failed: number;
+  uncertain: number;
+  retry_later: number;
+  sent_copy_failed: number;
+}
+
+export type OutgoingState = 'queued' | 'sending' | 'accepted' | 'failed' | 'uncertain' | 'cancelled';
+export interface OutgoingRow {
+  id: string;
+  account_id: string;
+  eml_id: string;
+  recipients: number;
+  state: OutgoingState;
+  attempts: number;
+  next_attempt_at: number | null;
+  last_error: string | null;
+  last_code: number | null;
+  sent_copy: 'pending' | 'done' | 'skipped' | 'failed' | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface OutgoingDraft {
+  to: string[];
+  subject: string;
+  text: string;
+}
+
+export const mailAccounts = () => invoke<MailAccountView[]>('mail_accounts');
+export const mailAccountCheck = (settings: AccountSettings, password: string) =>
+  invoke<ConnectionCheck>('mail_account_check', { settings, password });
+export const mailCertificateProbe = (host: string, port: number) =>
+  invoke<string>('mail_certificate_probe', { host, port });
+export const mailAccountAdd = (settings: AccountSettings, password: string) =>
+  invoke<{ id: string }>('mail_account_add', { settings, password });
+export const mailAccountUpdate = (id: string, settings: AccountSettings, password: string | null) =>
+  invoke<void>('mail_account_update', { id, settings, password });
+export const mailAccountRemove = (id: string) => invoke<void>('mail_account_remove', { id });
+export const mailSync = (id: string) => invoke<SyncReport>('mail_sync', { id });
+export const mailSend = (id: string, draft: OutgoingDraft) =>
+  invoke<{ queue_id: string; report: QueueReport }>('mail_send', { id, draft });
+export const mailOutgoing = (id: string) => invoke<OutgoingRow[]>('mail_outgoing', { id });
+export const mailOutgoingDecide = (accountId: string, queueId: string, resend: boolean) =>
+  invoke<QueueReport>('mail_outgoing_decide', { accountId, queueId, resend });
+
+export const MAIL_EVENTS = {
+  syncProgress: 'mail_sync_progress',
+  syncDone: 'mail_sync_done',
+  queueDone: 'mail_queue_done',
+  outgoingRecovered: 'mail_outgoing_recovered',
+} as const;
+
+/** Texto em português para os códigos estáveis de erro do backend. */
+export function mailErrorText(code: string | null | undefined): string {
+  switch (code) {
+    case null:
+    case undefined:
+      return '';
+    case 'auth':
+      return 'Usuário ou senha recusados. No Gmail, use uma senha de app.';
+    case 'certificate':
+      return 'O certificado do servidor não é confiável.';
+    case 'tls':
+      return 'Falha na conexão segura (TLS).';
+    case 'starttls_unavailable':
+      return 'O servidor não oferece STARTTLS nesta porta; o MailFlow não conecta sem criptografia.';
+    case 'connect':
+      return 'Não foi possível conectar ao servidor.';
+    case 'timeout':
+      return 'O servidor demorou demais para responder.';
+    case 'connection_lost':
+      return 'A conexão caiu.';
+    case 'missing_secret':
+      return 'A senha não está no cofre do sistema. Edite a conta e informe a senha.';
+    case 'vault':
+    case 'vault_unavailable':
+    case 'vault_locked':
+    case 'vault_failure':
+      return 'O cofre de credenciais do sistema não está disponível.';
+    case 'mailbox_not_found':
+      return 'Pasta não encontrada no servidor.';
+    case 'interrupted':
+      return 'O MailFlow foi fechado durante o envio.';
+    case 'invalid_config':
+    case 'invalid_input':
+      return 'Configuração inválida.';
+    case 'busy':
+      return 'Já está sincronizando.';
+    default:
+      return `Erro (${code}).`;
+  }
+}

@@ -24,10 +24,14 @@ pub struct CmdError {
     message: String,
 }
 
-impl From<CoreError> for CmdError {
-    fn from(e: CoreError) -> Self {
+impl CmdError {
+    pub(crate) fn new(code: &'static str, message: String) -> Self {
+        CmdError { code, message }
+    }
+
+    pub(crate) fn from_core(e: &CoreError) -> Self {
         // Detalhes internos de armazenamento não vão para a UI.
-        let message = match &e {
+        let message = match e {
             CoreError::Storage(_) => "Falha no armazenamento local.".to_string(),
             other => other.to_string(),
         };
@@ -35,6 +39,12 @@ impl From<CoreError> for CmdError {
             code: e.code(),
             message,
         }
+    }
+}
+
+impl From<CoreError> for CmdError {
+    fn from(e: CoreError) -> Self {
+        CmdError::from_core(&e)
     }
 }
 
@@ -176,12 +186,14 @@ pub struct AppInfo {
 
 #[tauri::command]
 pub async fn app_info(state: State<'_, AppState>) -> Res<AppInfo> {
-    let schema_version = with_store(&state, |s| s.schema_version())?;
+    let (schema_version, real) = with_store(&state, |s| {
+        Ok((s.schema_version()?, s.mail_accounts()?.len()))
+    })?;
     Ok(AppInfo {
         version: env!("CARGO_PKG_VERSION"),
         schema_version,
-        // Fase 1: conversas ainda são sintéticas; não há contas reais.
-        synthetic_data: true,
+        // Conversas ainda são sintéticas até a Fase 3, mesmo com contas reais.
+        synthetic_data: real == 0,
     })
 }
 

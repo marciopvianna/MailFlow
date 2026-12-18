@@ -1,0 +1,394 @@
+//! Commands das contas reais (Fase 2): cadastro, teste de conexão,
+//! sincronização e envio. A senha atravessa o IPC só no cadastro/teste
+//! (digitada pelo usuário) e vai direto para o cofre do SO; nunca é
+//! devolvida à UI, gravada em arquivo ou registrada em log.
+//!
+//! Eventos são só contagens e códigos (`mail_sync_progress`, `mail_sync_done`,
+//! `mail_queue_done`, `mail_outgoing_recovered`).
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use mailflow_core::account::{AccountSettings, MailAccount};
+use mailflow_engine::{
+    ConnectionCheck, Engine, EngineError, OutgoingDraft, QueueReport, Secrets, SyncReport,
+};
+use mailflow_storage::mail::{AccountCounts, MailboxRow, OutgoingRow};
+use mailflow_vault::{SecretKind, SecretRef, Vault, VaultError};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::AppState;
+use crate::commands::CmdError;
+
+/// Repetição automática da fila e sincronização periódica.
+const QUEUE_TICK: Duration = Duration::from_secs(60);
+const SYNC_EVERY_SECS: i64 = 15 * 60;
+
+pub type VaultCell = Arc<OnceLock<Result<Vault, VaultError>>>;
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Senhas lidas do cofre do SO no momento do uso.
+pub struct VaultSecrets(pub VaultCell);
+
+impl VaultSecrets {
+    fn vault(&self) -> Result<&Vault, EngineError> {
+        self.0
+            .get_or_init(Vault::native)
+            .as_ref()
+            .map_err(|_| EngineError::Vault)
+    }
+}
+
+impl Secrets for VaultSecrets {
+    fn password(&self, account_id: &str) -> Result<String, EngineError> {
+        let r = SecretRef::new(account_id, SecretKind::Password).map_err(|_| EngineError::Vault)?;
+        self.vault()?
+            .get(&r)
+            .map_err(|_| EngineError::Vault)?
+            .ok_or(EngineError::MissingSecret)
+    }
+}
+
+impl From<EngineError> for CmdError {
+    fn from(e: EngineError) -> Self {
+        let message = match &e {
+            EngineError::Core(c) => return CmdError::from_core(c),
+            EngineError::Mail(m) => m.to_string(),
+            EngineError::MissingSecret => {
+                "A senha desta conta não está no cofre do sistema. Edite a conta e informe a senha de novo.".into()
+            }
+            EngineError::Vault => "O cofre de credenciais do sistema não está disponível.".into(),
+            EngineError::Poisoned => "Estado interno indisponível. Reinicie o MailFlow.".into(),
+        };
+        CmdError::new(e.code(), message)
+    }
+}
+
+fn vault_err(e: VaultError) -> CmdError {
+    CmdError::new(e.code(), e.to_string())
+}
+
+type Res<T> = Result<T, CmdError>;
+
+/// Contas com sincronização em andamento (evita duas ao mesmo tempo).
+#[derive(Default, Clone)]
+pub struct Busy(Arc<Mutex<HashSet<String>>>);
+
+struct BusyGuard(Busy, String);
+
+impl Busy {
+    fn try_take(&self, id: &str) -> Option<BusyGuard> {
+        let mut g = self.0.lock().ok()?;
+        g.insert(id.to_string())
+            .then(|| BusyGuard(self.clone(), id.to_string()))
+    }
+
+    fn contains(&self, id: &str) -> bool {
+        self.0.lock().map(|g| g.contains(id)).unwrap_or(false)
+    }
+}
+
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        if let Ok(mut g) = self.0.0.lock() {
+            g.remove(&self.1);
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct AccountView {
+    #[serde(flatten)]
+    account: MailAccount,
+    last_sync_at: Option<i64>,
+    last_error: Option<String>,
+    pop3_uidl_reliable: bool,
+    counts: AccountCounts,
+    syncing: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct SyncDone<'a> {
+    account_id: &'a str,
+    error: Option<&'static str>,
+    report: Option<&'a SyncReport>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct ProgressEvent<'a> {
+    account_id: &'a str,
+    #[serde(flatten)]
+    progress: mailflow_engine::SyncProgress,
+}
+
+fn engine(state: &State<'_, AppState>) -> Engine {
+    state.engine.clone()
+}
+
+fn secrets<'a>(state: &'a State<'_, AppState>) -> Res<&'a Vault> {
+    state
+        .vault
+        .get_or_init(Vault::native)
+        .as_ref()
+        .map_err(|e| vault_err(*e))
+}
+
+fn check_password(p: &str) -> Res<()> {
+    if p.is_empty() || p.len() > 1024 || p.contains(['\r', '\n', '\0']) {
+        return Err(CmdError::new("invalid_input", "Senha inválida.".into()));
+    }
+    Ok(())
+}
+
+/// Lê a impressão digital SHA-256 do certificado de um servidor TLS, para o
+/// usuário decidir se confia nele (servidor próprio, autoassinado). Só a
+/// confirmação explícita na UI grava `TlsTrust::Pinned`.
+#[tauri::command]
+pub async fn mail_certificate_probe(host: String, port: u16) -> Res<String> {
+    let cfg = mailflow_core::account::ServerConfig {
+        host,
+        port,
+        security: mailflow_core::account::Security::Tls,
+        username: "x".into(),
+        trust: mailflow_core::account::TlsTrust::Platform,
+    }
+    .validate()?;
+    mailflow_mail::tls::probe_fingerprint(&cfg.host, cfg.port)
+        .await
+        .map_err(|e| CmdError::from(EngineError::Mail(e)))
+}
+
+#[tauri::command]
+pub async fn mail_accounts(state: State<'_, AppState>) -> Res<Vec<AccountView>> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|_| CmdError::new("storage", "Banco indisponível.".into()))?;
+    let rows = store.mail_accounts()?;
+    rows.into_iter()
+        .map(|r| {
+            let counts = store.mail_account_counts(&r.account.id)?;
+            let syncing = state.mail_busy.contains(&r.account.id);
+            Ok(AccountView {
+                account: r.account,
+                last_sync_at: r.last_sync_at,
+                last_error: r.last_error,
+                pop3_uidl_reliable: r.pop3_uidl_reliable,
+                counts,
+                syncing,
+            })
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn mail_account_check(
+    settings: AccountSettings,
+    password: String,
+) -> Res<ConnectionCheck> {
+    check_password(&password)?;
+    Ok(Engine::check_connection(&settings, &password).await?)
+}
+
+/// Cria a conta e guarda a senha no cofre. Se o cofre falhar, a conta não fica.
+#[tauri::command]
+pub async fn mail_account_add(
+    state: State<'_, AppState>,
+    settings: AccountSettings,
+    password: String,
+) -> Res<MailAccount> {
+    check_password(&password)?;
+    let vault = secrets(&state)?;
+    let account = engine(&state).create_account(&settings, now())?;
+    let r = SecretRef::new(&account.id, SecretKind::Password).map_err(vault_err)?;
+    if let Err(e) = vault.set(&r, &password) {
+        let _ = state
+            .store
+            .lock()
+            .map(|s| s.mail_account_remove(&account.id));
+        return Err(vault_err(e));
+    }
+    Ok(account)
+}
+
+/// Atualiza a configuração; `password` só quando o usuário digitou uma nova.
+#[tauri::command]
+pub async fn mail_account_update(
+    state: State<'_, AppState>,
+    id: String,
+    settings: AccountSettings,
+    password: Option<String>,
+) -> Res<()> {
+    if let Some(p) = &password {
+        check_password(p)?;
+    }
+    engine(&state).update_account(&id, &settings)?;
+    if let Some(p) = password {
+        let r = SecretRef::new(&id, SecretKind::Password).map_err(vault_err)?;
+        secrets(&state)?.set(&r, &p).map_err(vault_err)?;
+    }
+    Ok(())
+}
+
+/// Desconecta a conta e apaga a senha do cofre. Mensagens locais ficam.
+#[tauri::command]
+pub async fn mail_account_remove(state: State<'_, AppState>, id: String) -> Res<()> {
+    state
+        .store
+        .lock()
+        .map_err(|_| CmdError::new("storage", "Banco indisponível.".into()))?
+        .mail_account_remove(&id)?;
+    let r = SecretRef::new(&id, SecretKind::Password).map_err(vault_err)?;
+    secrets(&state)?.delete(&r).map_err(vault_err)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn mail_mailboxes(state: State<'_, AppState>, id: String) -> Res<Vec<MailboxRow>> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|_| CmdError::new("storage", "Banco indisponível.".into()))?;
+    Ok(store.mailboxes(&id)?)
+}
+
+async fn run_sync(
+    app: &AppHandle,
+    engine: &Engine,
+    busy: &Busy,
+    id: &str,
+) -> Result<SyncReport, CmdError> {
+    let Some(_guard) = busy.try_take(id) else {
+        return Err(CmdError::new(
+            "busy",
+            "Esta conta já está sincronizando.".into(),
+        ));
+    };
+    let progress_app = app.clone();
+    let pid = id.to_string();
+    let result = engine
+        .sync_account(id, &move |p| {
+            let _ = progress_app.emit(
+                "mail_sync_progress",
+                ProgressEvent {
+                    account_id: &pid,
+                    progress: p,
+                },
+            );
+        })
+        .await;
+    let _ = app.emit(
+        "mail_sync_done",
+        SyncDone {
+            account_id: id,
+            error: result.as_ref().err().map(|e| e.code()),
+            report: result.as_ref().ok(),
+        },
+    );
+    Ok(result?)
+}
+
+#[tauri::command]
+pub async fn mail_sync(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<SyncReport> {
+    run_sync(&app, &engine(&state), &state.mail_busy, &id).await
+}
+
+#[derive(Debug, Serialize)]
+pub struct SendResult {
+    queue_id: String,
+    report: QueueReport,
+}
+
+/// Grava a mensagem, põe na fila e tenta enviar na hora.
+#[tauri::command]
+pub async fn mail_send(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    draft: OutgoingDraft,
+) -> Res<SendResult> {
+    let engine = engine(&state);
+    let queue_id = engine.enqueue(&id, &draft, now())?;
+    let report = engine.process_queue(&id, now()).await?;
+    let _ = app.emit("mail_queue_done", (&id, &report));
+    Ok(SendResult { queue_id, report })
+}
+
+#[tauri::command]
+pub async fn mail_outgoing(state: State<'_, AppState>, id: String) -> Res<Vec<OutgoingRow>> {
+    Ok(engine(&state).outgoing(&id, 50)?)
+}
+
+/// Decisão do usuário sobre envio incerto ou com falha.
+#[tauri::command]
+pub async fn mail_outgoing_decide(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+    queue_id: String,
+    resend: bool,
+) -> Res<QueueReport> {
+    let engine = engine(&state);
+    engine.decide_outgoing(&queue_id, resend)?;
+    if !resend {
+        return Ok(QueueReport::default());
+    }
+    let report = engine.process_queue(&account_id, now()).await?;
+    let _ = app.emit("mail_queue_done", (&account_id, &report));
+    Ok(report)
+}
+
+/// No início: itens que estavam sendo enviados viram incertos; depois um
+/// laço leve repete a fila e sincroniza contas paradas há mais de 15 min.
+pub fn start_background(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let recovered = st
+        .store
+        .lock()
+        .ok()
+        .and_then(|s| s.outgoing_recover().ok())
+        .unwrap_or(0);
+    if recovered > 0 {
+        let _ = app.emit("mail_outgoing_recovered", recovered);
+    }
+    let (engine, busy, store, handle) = (
+        st.engine.clone(),
+        st.mail_busy.clone(),
+        Arc::clone(&st.store),
+        app.clone(),
+    );
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(QUEUE_TICK).await;
+            let accounts = match store.lock() {
+                Ok(s) => s.mail_accounts().unwrap_or_default(),
+                Err(_) => return,
+            };
+            for a in accounts.iter().filter(|a| a.account.enabled) {
+                let id = &a.account.id;
+                if let Ok(r) = engine.process_queue(id, now()).await
+                    && r != QueueReport::default()
+                {
+                    let _ = handle.emit("mail_queue_done", (id, &r));
+                }
+                let stale = a.last_sync_at.is_none_or(|t| now() - t >= SYNC_EVERY_SECS);
+                // Conta com erro de senha não fica tentando sozinha.
+                let blocked = matches!(
+                    a.last_error.as_deref(),
+                    Some("auth" | "missing_secret" | "certificate")
+                );
+                if stale && !blocked {
+                    let _ = run_sync(&handle, &engine, &busy, id).await;
+                }
+            }
+        }
+    });
+}

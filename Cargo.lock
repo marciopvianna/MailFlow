@@ -2205,12 +2205,15 @@ name = "mailflow-desktop"
 version = "0.1.0"
 dependencies = [
  "mailflow-core",
+ "mailflow-engine",
+ "mailflow-mail",
  "mailflow-storage",
  "mailflow-vault",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "tokio",
  "windows-sys 0.61.2",
 ]
 
