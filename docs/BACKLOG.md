@@ -43,14 +43,15 @@ Fora da Fase 1, de propósito: Contatos (Fase 3, precisa de contas reais); migra
 | 2.6 | Fila de envio com backoff, recuperação e decisão do usuário | P0 | M | feito; testado |
 | 2.7 | Contas na UI (cadastro, teste, fixação, sincronizar, envio de teste, desconectar) | P0 | M | feito; testado na UI contra GreenMail |
 | 2.8 | Teste em conta Gmail real | P0 | P | feito: 14.559 mensagens, 0 duplicadas, 2ª sincronização sem novas, envio aceito |
-| 2.11 | Gmail: baixar "Todos os e-mails" sem baixar de novo (`X-GM-MSGID`) | P0 | M | **pendente**: arquivadas sem marcador ainda sem cópia local |
+| 2.11 | Gmail: baixar "Todos os e-mails" sem baixar de novo (`X-GM-MSGID`) | P0 | M | feito na Fase 3 (item 3.1) |
 | 2.9 | OAuth 2.0 | P2 | G | adiado por decisão do usuário |
 | 2.10 | CONDSTORE/QRESYNC, IDLE, sincronização de flags | P2 | M | depois |
 
 ## Fase 3 — Conversas
 | # | Item | Prio | Tam | Estado |
 |---|---|---|---|---|
-| 3.1 | Gmail: "Todos os e-mails" ligado por `X-GM-MSGID` (vindo de 2.11) | P0 | M | em andamento |
+| 3.1 | Gmail: "Todos os e-mails" ligado por `X-GM-MSGID` (vindo de 2.11) | P0 | M | feito; validado na conta real (14.558 ligadas, 21 baixadas, 0 duplicadas) |
+| 3.1b | Progresso da sincronização visível em qualquer tela (indicador da barra lateral). Sugestão do usuário | P1 | P | feito |
 | 3.2 | Motor de conversas sobre os `.eml` reais (Message-ID, In-Reply-To, References, assunto) | P0 | G | — |
 | 3.3 | Lista e linha do tempo com dados reais; pastas/marcadores do servidor como filtros e pastas | P0 | G | — |
 | 3.4 | Sanitizador HTML + exibição no visualizador isolado; imagens externas só com confirmação | P0 | G | — |
