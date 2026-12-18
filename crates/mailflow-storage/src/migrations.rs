@@ -11,6 +11,10 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (4, include_str!("../migrations/0004_gmail_ids.sql")),
     (5, include_str!("../migrations/0005_real_conversations.sql")),
     (6, include_str!("../migrations/0006_image_senders.sql")),
+    (
+        7,
+        include_str!("../migrations/0007_hidden_conversations.sql"),
+    ),
 ];
 
 pub fn apply(conn: &Connection) -> Result<(), CoreError> {

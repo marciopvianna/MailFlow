@@ -40,6 +40,7 @@ fn all_conversations(
                 filter,
                 folder_id,
                 account_id: None,
+                mailbox_id: None,
                 limit: page,
             })
             .unwrap();
@@ -81,8 +82,8 @@ fn migrations_are_idempotent() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("m.sqlite3");
     let _ = std::fs::remove_file(&path);
-    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 6);
-    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 6);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 7);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 7);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -53,7 +53,7 @@ Fora da Fase 1, de propósito: Contatos (Fase 3, precisa de contas reais); migra
 | 3.1 | Gmail: "Todos os e-mails" ligado por `X-GM-MSGID` (vindo de 2.11) | P0 | M | feito; validado na conta real (14.558 ligadas, 21 baixadas, 0 duplicadas) |
 | 3.1b | Progresso da sincronização visível em qualquer tela (indicador da barra lateral). Sugestão do usuário | P1 | P | feito |
 | 3.2 | Motor de conversas sobre os `.eml` reais (Message-ID, In-Reply-To, References) | P0 | G | feito (ADR 0011); conta real: 9.422 conversas em ~110 s |
-| 3.3 | Lista e linha do tempo com dados reais; pastas/marcadores do servidor como filtros e pastas | P0 | G | — |
+| 3.3 | Lista e linha do tempo com dados reais; pastas/marcadores do servidor como filtros e pastas | P0 | G | Feito: filtros no menu "Mais" (pastas de sistema e marcadores, com contagens), "No servidor" no painel de contexto, conversas só de Spam/Lixeira ocultas fora do filtro (ADR 0011 adendo 2). Mover/marcar no servidor: Fase 4 |
 | 3.4 | Sanitizador HTML + exibição no visualizador isolado; imagens externas só com confirmação | P0 | G | Feito: sanitizador, "Carregar imagens" e "Sempre carregar deste remetente" (imagens baixadas pelo backend; ADR 0009 adendos) |
 | 3.5 | **Ver e-mail original**: ação em cada mensagem da conversa que abre o HTML formal numa janela própria (como no Gmail), com o mesmo isolamento do visualizador (sandbox, sem rede, sem IPC). Pedido do usuário em 2026-12-18 | P1 | M | Feito (ADR 0009 adendo) |
 | 3.6 | **Assinatura por conta** em Configurações → Contas, aplicada a todo e-mail enviado (texto e HTML formal). Pedido do usuário em 2026-12-18 | P1 | M | Feito: texto simples (depois de `-- `) ou HTML colado (envio multipart/alternative, versão texto derivada, pré-visualização isolada) |

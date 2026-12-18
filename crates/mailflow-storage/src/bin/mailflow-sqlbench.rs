@@ -105,6 +105,7 @@ fn main() {
         filter,
         folder_id: None,
         account_id: None,
+        mailbox_id: None,
         limit: 100,
     };
     let report =

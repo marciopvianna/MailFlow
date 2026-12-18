@@ -117,8 +117,20 @@ export const conversationsList = (query: {
   filter: ConversationFilter;
   folder_id: number | null;
   account_id: number | null;
+  mailbox_id?: number | null;
   limit: number;
 }) => invoke<Page<ConversationSummary>>('conversations_list', { query });
+/** Pasta ou marcador do servidor (filtro da lista; não é pasta da barra lateral). */
+export interface ServerFolder {
+  id: number;
+  account_id: number;
+  label: string;
+  role: string | null;
+  conversations: number;
+  unread: number;
+}
+export const serverFolders = () => invoke<ServerFolder[]>('server_folders');
+export const conversationFolders = (id: number) => invoke<ServerFolder[]>('conversation_folders', { id });
 export const conversationGet = (id: number) => invoke<ConversationSummary>('conversation_get', { id });
 export const messagesPage = (conversationId: number, cursor: string | null, limit: number) =>
   invoke<Page<MessageItem>>('messages_page', { conversationId, cursor, limit });

@@ -50,3 +50,39 @@ Pedido do usuário: na conversa, só o texto que a pessoa escreveu, sem assinatu
   - 76,7% limpas; o texto exibido caiu para 12,6% dos caracteres originais;
   - restos detectados: cabeçalho De/Para 0,9%, "escreveu/wrote" 0,2%, linha `>` 0,1%, link 0,1%, despedida nas 3 últimas linhas 1,1% e telefone nas 3 últimas linhas 2,9%;
   - nenhuma mensagem ficou vazia.
+
+## Adendo 2 (2026-12-18): pastas e marcadores do servidor como filtros (backlog 3.3)
+Regra 4 do projeto: Caixa de entrada, Enviados, Spam, Lixeira etc. não vão para a barra lateral; ficam em filtros.
+
+### Alternativas
+- **Pastas do servidor na barra lateral, como no cliente clássico.** Descartada pela regra 4.
+- **Spam e Lixeira fora das conversas (como antes), com o filtro mostrando só o que já está nelas.** Descartada: filtrar por Spam ou Lixeira mostraria sempre vazio.
+- **Escolhido:** mensagens do Spam/Lixeira entram no agrupamento. A conversa formada só por elas fica com `hidden = 1`: some da lista padrão e da busca e aparece ao filtrar pela pasta.
+
+### Decisão
+- Numa conversa visível, a mensagem que só está no Spam ou na Lixeira continua fora da linha do tempo, como antes. Assim, apagar uma resposta no servidor a tira da conversa.
+- Filtro por pasta (`ConversationQuery.mailbox_id`): conversas com alguma mensagem presente naquela pasta, combinável com os filtros rápidos e as pastas locais.
+- "Todos os e-mails" (`all`) não aparece no menu, porque equivale à visão padrão.
+- "Com estrela" (`flagged`) é virtual no Gmail e não é sincronizada. Ela filtra pela marca de estrela gravada no download.
+- Nomes: as pastas de sistema aparecem em português. Os marcadores são decodificados do UTF-7 modificado (RFC 3501 §5.1.3), sem o contêiner `[Gmail]` e com os níveis unidos por " › ". O nome bruto continua sendo a identidade.
+- Commands `server_folders` (com contagens, recarregado a cada abertura do menu) e `conversation_folders` (painel de contexto, linha "No servidor").
+
+### Consequências
+- Flags e pastas refletem o estado do download (sem CONDSTORE nem reconciliação de marcadores). Mover, arquivar e marcar no servidor ficam para a Fase 4.
+- Filtrar pela Lixeira não mostra a resposta apagada de uma conversa que continua visível. O `.eml` dela segue guardado.
+- Mensagens só em Rascunhos continuam fora das conversas (o compositor cuidará delas).
+
+### Evidência
+- Unitários:
+  - `decodes_modified_utf7_names` (incluindo o exemplo da RFC);
+  - `labels_mailboxes_for_display`;
+  - `spam_only_threads_are_hidden_and_trashed_replies_leave_visible_threads`;
+  - `server_folders_filter_and_hide_spam_only_conversations` (lista padrão, filtros por Spam, estrela e marcador, busca, contagens, pastas da conversa).
+- GreenMail: `spam_only_conversation_is_hidden_until_filtered`, com uma pasta de nome acentuado vinda do servidor. As 11 integrações do motor passaram 3 vezes seguidas em paralelo.
+- Cópia local do banco da conta Gmail real (build release, só contagens):
+  - 9.431 conversas, 2 ocultas (só Lixeira);
+  - re-indexação em 0,34 s;
+  - menu de pastas (16 pastas) em 38 ms de mediana e 40 ms de p95;
+  - primeira página filtrada entre 0,1 e 12,4 ms de mediana (a maior pasta tem 5.377 conversas);
+  - lista padrão em 0,1 ms;
+  - pastas de 50 conversas em 0,6 ms.

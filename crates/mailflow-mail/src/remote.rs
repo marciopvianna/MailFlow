@@ -243,11 +243,15 @@ mod tests {
     #[test]
     #[ignore]
     fn network_fetches_public_bitmaps_only() {
-        let png = "https://www.google.com/images/branding/googlelogo/2x/googlelogo_color_272x92dp.png";
+        let png =
+            "https://www.google.com/images/branding/googlelogo/2x/googlelogo_color_272x92dp.png";
         let svg = "https://www.rust-lang.org/static/images/rust-logo-blk.svg";
         let local = "http://127.0.0.1/x.png";
         let got = fetch_images(&[png.into(), svg.into(), local.into()]);
-        assert!(got.get(png).is_some_and(|d| d.starts_with("data:image/png;base64,")));
+        assert!(
+            got.get(png)
+                .is_some_and(|d| d.starts_with("data:image/png;base64,"))
+        );
         assert!(!got.contains_key(svg));
         assert!(!got.contains_key(local));
     }

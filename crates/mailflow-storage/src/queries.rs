@@ -140,6 +140,36 @@ impl Store {
             ConversationFilter::FollowUp => sql.push_str(" AND follow_up = 1"),
             ConversationFilter::Attachment => sql.push_str(" AND has_attachment = 1"),
         }
+        match q.mailbox_id {
+            None => sql.push_str(" AND hidden = 0"),
+            Some(mb) => {
+                let role: Option<String> = self
+                    .conn
+                    .query_row("SELECT role FROM mailboxes WHERE id = ?1", [mb], |r| {
+                        r.get(0)
+                    })
+                    .optional()
+                    .map_err(db_err)?
+                    .ok_or(CoreError::NotFound)?;
+                if role.as_deref() == Some("flagged") {
+                    // "Com estrela" é virtual no Gmail (não sincronizada): vale a marca \Flagged.
+                    sql.push_str(
+                        " AND hidden = 0 AND id IN (SELECT m.conversation_id FROM message_locations l
+                           JOIN messages m ON m.eml_id = l.eml_id
+                           JOIN mailboxes b ON b.id = l.mailbox_id
+                          WHERE b.account_id = (SELECT account_id FROM mailboxes WHERE id = ?)
+                            AND (l.flags & 4) = 4 AND l.remote_state = 'present')",
+                    );
+                } else {
+                    sql.push_str(
+                        " AND id IN (SELECT m.conversation_id FROM message_locations l
+                           JOIN messages m ON m.eml_id = l.eml_id
+                          WHERE l.mailbox_id = ? AND l.remote_state = 'present')",
+                    );
+                }
+                args.push(Value::Integer(mb));
+            }
+        }
         if let Some(folder) = q.folder_id {
             // A pasta inclui as subpastas diretas (ex.: Projetos > Aurora).
             sql.push_str(
@@ -401,6 +431,7 @@ impl Store {
                    JOIN messages m ON m.id = f.rowid
                    JOIN conversations c ON c.id = m.conversation_id
                   WHERE messages_fts MATCH ?1
+                    AND c.hidden = 0
                     AND (?2 IS NULL OR m.sent_at < ?2 OR (m.sent_at = ?2 AND m.id < ?3))
                   ORDER BY m.sent_at DESC, m.id DESC
                   LIMIT ?4",

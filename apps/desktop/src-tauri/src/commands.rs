@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use mailflow_core::{
     Account, ConversationQuery, ConversationSummary, CoreError, DatasetInfo, Folder, Invite,
-    InviteResponse, MessageItem, Page, SearchHit, Settings,
+    InviteResponse, MessageItem, Page, SearchHit, ServerFolder, Settings,
 };
 use mailflow_mail::mime;
 use mailflow_storage::eml::{EmlRef, EmlStats, RecoveryReport};
@@ -109,6 +109,68 @@ pub async fn conversations_list(
     query: ConversationQuery,
 ) -> Res<Page<ConversationSummary>> {
     with_store(&state, |s| s.conversations_list(&query))
+}
+
+fn folder_dto(r: mailflow_storage::threads::ServerFolderRow) -> ServerFolder {
+    let m = r.mailbox;
+    ServerFolder {
+        id: m.id,
+        account_id: m.account_id,
+        label: mailflow_mail::imap::mailbox_label(
+            &m.name,
+            m.delimiter.as_deref(),
+            m.role.as_deref(),
+        ),
+        role: m.role,
+        conversations: r.conversations,
+        unread: r.unread,
+    }
+}
+
+/// Ordem: pastas de sistema primeiro, depois marcadores em ordem alfabética.
+fn sort_folders(v: &mut [ServerFolder]) {
+    const ORDER: [&str; 7] = [
+        "inbox", "flagged", "sent", "drafts", "archive", "junk", "trash",
+    ];
+    let rank = |f: &ServerFolder| {
+        f.role
+            .as_deref()
+            .and_then(|r| ORDER.iter().position(|o| *o == r))
+            .unwrap_or(ORDER.len())
+    };
+    v.sort_by(|a, b| {
+        a.account_id
+            .cmp(&b.account_id)
+            .then(rank(a).cmp(&rank(b)))
+            .then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase()))
+    });
+}
+
+/// Pastas e marcadores do servidor com conversas (filtros da lista).
+#[tauri::command]
+pub async fn server_folders(state: State<'_, AppState>) -> Res<Vec<ServerFolder>> {
+    let rows = with_store(&state, |s| s.server_folder_rows())?;
+    let mut v: Vec<ServerFolder> = rows.into_iter().map(folder_dto).collect();
+    sort_folders(&mut v);
+    Ok(v)
+}
+
+/// Pastas do servidor onde a conversa está (painel de contexto).
+#[tauri::command]
+pub async fn conversation_folders(state: State<'_, AppState>, id: i64) -> Res<Vec<ServerFolder>> {
+    let rows = with_store(&state, |s| s.conversation_mailboxes(id))?;
+    let mut v: Vec<ServerFolder> = rows
+        .into_iter()
+        .map(|mailbox| {
+            folder_dto(mailflow_storage::threads::ServerFolderRow {
+                mailbox,
+                conversations: 0,
+                unread: 0,
+            })
+        })
+        .collect();
+    sort_folders(&mut v);
+    Ok(v)
 }
 
 #[tauri::command]

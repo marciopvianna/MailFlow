@@ -93,7 +93,24 @@ pub struct ConversationQuery {
     pub filter: ConversationFilter,
     pub folder_id: Option<i64>,
     pub account_id: Option<i64>,
+    /// Pasta/marcador do servidor (`mailboxes.id`). Sem ela, conversas só de
+    /// Spam/Lixeira ficam de fora.
+    #[serde(default)]
+    pub mailbox_id: Option<i64>,
     pub limit: u32,
+}
+
+/// Pasta ou marcador do servidor, para os filtros da lista (Fase 3).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ServerFolder {
+    pub id: i64,
+    /// Conta da interface (`accounts.id`).
+    pub account_id: i64,
+    /// Nome para exibir (pastas de sistema em português; marcadores decodificados).
+    pub label: String,
+    pub role: Option<String>,
+    pub conversations: u32,
+    pub unread: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

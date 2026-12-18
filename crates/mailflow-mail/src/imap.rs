@@ -449,9 +449,126 @@ impl ImapSession {
     }
 }
 
+/// Decodifica um nome de pasta IMAP em UTF-7 modificado (RFC 3501 §5.1.3):
+/// `&` + base64 (`,` no lugar de `/`) de UTF-16BE + `-`; `&-` é `&`.
+/// Trecho inválido fica como veio (o nome bruto continua sendo a identidade).
+pub fn decode_mailbox_name(raw: &str) -> String {
+    use base64::Engine;
+    let engine = base64::engine::general_purpose::STANDARD_NO_PAD;
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find('&') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('-') else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        let chunk = &after[..end];
+        if chunk.is_empty() {
+            out.push('&');
+        } else {
+            let b64 = chunk.replace(',', "/");
+            let decoded = engine.decode(b64.as_bytes()).ok().and_then(|bytes| {
+                if bytes.len() % 2 != 0 {
+                    return None;
+                }
+                let units: Vec<u16> = bytes
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| u16::from_be_bytes(*c))
+                    .collect();
+                String::from_utf16(&units).ok()
+            });
+            match decoded {
+                Some(text) => out.push_str(&text),
+                None => out.push_str(&rest[start..start + 1 + end + 1]),
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Nome para exibir de uma pasta do servidor: pastas de sistema em português,
+/// marcadores decodificados, sem o contêiner `[Gmail]` e com níveis unidos
+/// por " › ".
+pub fn mailbox_label(raw: &str, delimiter: Option<&str>, role: Option<&str>) -> String {
+    let fixed = match role {
+        Some("inbox") => Some("Caixa de entrada"),
+        Some("flagged") => Some("Com estrela"),
+        Some("sent") => Some("Enviados"),
+        Some("drafts") => Some("Rascunhos"),
+        Some("archive") => Some("Arquivados"),
+        Some("junk") => Some("Spam"),
+        Some("trash") => Some("Lixeira"),
+        Some("all") => Some("Todos os e-mails"),
+        _ => None,
+    };
+    if let Some(label) = fixed {
+        return label.to_string();
+    }
+    let name = decode_mailbox_name(raw);
+    let mut parts: Vec<&str> = match delimiter.filter(|d| !d.is_empty()) {
+        Some(d) => name.split(d).filter(|p| !p.is_empty()).collect(),
+        None => vec![name.as_str()],
+    };
+    if parts.len() > 1 && matches!(parts[0], "[Gmail]" | "[Google Mail]") {
+        parts.remove(0);
+    }
+    if parts.is_empty() {
+        return name;
+    }
+    parts.join(" › ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decodes_modified_utf7_names() {
+        assert_eq!(decode_mailbox_name("INBOX"), "INBOX");
+        assert_eq!(decode_mailbox_name("[Gmail]/Lixeira"), "[Gmail]/Lixeira");
+        assert_eq!(decode_mailbox_name("Not&AO0-cias"), "Notícias");
+        assert_eq!(
+            decode_mailbox_name("[Gmail]/E-mails enviados"),
+            "[Gmail]/E-mails enviados"
+        );
+        assert_eq!(decode_mailbox_name("A &- B"), "A & B");
+        // RFC 3501: "~peter/mail/&U,BTFw-/&ZeVnLIqe-" (台北/日本語).
+        assert_eq!(
+            decode_mailbox_name("~peter/mail/&U,BTFw-/&ZeVnLIqe-"),
+            "~peter/mail/台北/日本語"
+        );
+        // Inválido ou sem fechamento: fica como veio.
+        assert_eq!(decode_mailbox_name("x&@@@-y"), "x&@@@-y");
+        assert_eq!(decode_mailbox_name("aberto&AO0"), "aberto&AO0");
+    }
+
+    #[test]
+    fn labels_mailboxes_for_display() {
+        assert_eq!(
+            mailbox_label("INBOX", Some("/"), Some("inbox")),
+            "Caixa de entrada"
+        );
+        assert_eq!(
+            mailbox_label("[Gmail]/Spam", Some("/"), Some("junk")),
+            "Spam"
+        );
+        assert_eq!(
+            mailbox_label("[Gmail]/Importante", Some("/"), None),
+            "Importante"
+        );
+        assert_eq!(
+            mailbox_label("Projetos/Aurora", Some("/"), None),
+            "Projetos › Aurora"
+        );
+        assert_eq!(mailbox_label("Not&AO0-cias", None, None), "Notícias");
+        assert_eq!(mailbox_label("[Gmail]", Some("/"), None), "[Gmail]");
+    }
 
     #[test]
     fn compacts_uid_sets() {

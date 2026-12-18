@@ -148,7 +148,15 @@ pub(crate) fn plan(inputs: &[ThreadInput], me: &str) -> Vec<ConvPlan> {
     thread(&items)
         .into_iter()
         .map(|t| {
-            let members: Vec<&ThreadInput> = t.members.iter().map(|&i| kept[i]).collect();
+            let mut members: Vec<&ThreadInput> = t.members.iter().map(|&i| kept[i]).collect();
+            // Conversa só de Spam/Lixeira fica oculta (aparece ao filtrar pela
+            // pasta). Numa conversa visível, a mensagem que só está no Spam ou na
+            // Lixeira fica de fora, como antes: apagar uma resposta a tira da
+            // linha do tempo. O .eml continua guardado.
+            let hidden = members.iter().all(|m| m.junk_or_trash_only);
+            if !hidden {
+                members.retain(|m| !m.junk_or_trash_only);
+            }
             let title = members
                 .iter()
                 .find_map(|m| {
@@ -202,6 +210,7 @@ pub(crate) fn plan(inputs: &[ThreadInput], me: &str) -> Vec<ConvPlan> {
                 has_attachment: members
                     .iter()
                     .any(|m| m.has_attachments || m.attachment_name.is_some()),
+                hidden,
                 messages,
             }
         })
@@ -331,10 +340,32 @@ mod tests {
             seen: false,
             in_sent: false,
             on_server: true,
+            junk_or_trash_only: false,
         }
     }
 
     const D: i64 = 1_700_000_000;
+
+    #[test]
+    fn spam_only_threads_are_hidden_and_trashed_replies_leave_visible_threads() {
+        let root = input("root", Some("r"), &[], "ana@x.org", D);
+        let mut trashed = input("trashed", Some("t"), &["r"], "bia@x.org", D + 60);
+        trashed.junk_or_trash_only = true;
+        let mut spam = input("spam", Some("s"), &[], "promo@x.org", D + 120);
+        spam.junk_or_trash_only = true;
+        let mut plans = plan(&[root, trashed, spam], "eu@x.org");
+        plans.sort_by_key(|p| p.last_at);
+        assert_eq!(plans.len(), 2);
+        assert!(!plans[0].hidden);
+        assert_eq!(
+            plans[0].messages.len(),
+            1,
+            "resposta apagada sai da conversa visível"
+        );
+        assert_eq!(plans[0].last_at, D);
+        assert!(plans[1].hidden, "conversa só de Spam fica oculta");
+        assert_eq!(plans[1].messages.len(), 1);
+    }
 
     #[test]
     fn local_copy_of_sent_message_is_hidden_behind_server_copy() {

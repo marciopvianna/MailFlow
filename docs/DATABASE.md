@@ -47,6 +47,10 @@ Chaves estrangeiras para `eml_objects` usam `ON UPDATE CASCADE`: quando um gême
 ## Esquema v6 (Fase 3, migration `0006_image_senders.sql`)
 - `image_senders(address COLLATE NOCASE PRIMARY KEY, added_at)`: remetentes cujas imagens externas o usuário mandou sempre carregar ("Sempre carregar deste remetente"). Só o endereço e a data.
 
+## Esquema v7 (Fase 3, migration `0007_hidden_conversations.sql`)
+- `conversations.hidden` (0/1): 1 quando todas as mensagens da conversa estão só no Spam ou na Lixeira. Fica fora da lista padrão e da busca; aparece ao filtrar pela pasta do servidor. Índice `conversations_visible(hidden, last_at DESC, id DESC)`.
+- O filtro por pasta do servidor usa `message_locations` (`mailbox_id`, `remote_state = 'present'`) ligada a `messages.eml_id`; "Com estrela" (virtual no Gmail, não sincronizada) usa o bit 4 de `message_locations.flags` em qualquer pasta da conta.
+
 ## Esquema alvo (Fases 2–5, proposta)
 identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts, **calendar_events** (uid, sequence, method, organizer, dtstart, dtend, tzid, rrule_text, location, status, my_partstat, attendees_json, message_id, conversation_id; único em (account_id, uid)).
 

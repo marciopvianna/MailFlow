@@ -61,6 +61,8 @@ pub struct ThreadInput {
     pub in_sent: bool,
     /// Tem pelo menos uma localização no servidor (a cópia local de um envio não tem).
     pub on_server: bool,
+    /// Só está em Spam/Lixeira (nem em outra pasta, nem na fila de envio).
+    pub junk_or_trash_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +85,8 @@ pub struct ConvPlan {
     pub last_preview: String,
     pub unread: u32,
     pub has_attachment: bool,
+    /// Todas as mensagens estão só em Spam/Lixeira: fora da lista padrão.
+    pub hidden: bool,
     pub messages: Vec<MsgPlan>,
 }
 
@@ -273,13 +277,18 @@ impl Store {
                         EXISTS(SELECT 1 FROM message_locations l WHERE l.eml_id = mm.eml_id AND (l.flags & 1) = 1),
                         EXISTS(SELECT 1 FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
                                 WHERE l.eml_id = mm.eml_id AND b.role = 'sent'),
-                        EXISTS(SELECT 1 FROM message_locations l WHERE l.eml_id = mm.eml_id)
+                        EXISTS(SELECT 1 FROM message_locations l WHERE l.eml_id = mm.eml_id),
+                        NOT EXISTS(SELECT 1 FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
+                                    WHERE l.eml_id = mm.eml_id
+                                      AND coalesce(b.role, '') NOT IN ('junk', 'trash', 'drafts'))
+                        AND NOT EXISTS(SELECT 1 FROM outgoing_queue o
+                                        WHERE o.eml_id = mm.eml_id AND o.state <> 'cancelled')
                    FROM mail_messages mm
                    JOIN eml_objects e ON e.id = mm.eml_id
                   WHERE mm.account_id = ?1
+                    -- Rascunhos ficam de fora (são do compositor).
                     AND (EXISTS(SELECT 1 FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
-                                 WHERE l.eml_id = mm.eml_id
-                                   AND coalesce(b.role, '') NOT IN ('junk', 'trash', 'drafts'))
+                                 WHERE l.eml_id = mm.eml_id AND coalesce(b.role, '') <> 'drafts')
                          OR EXISTS(SELECT 1 FROM outgoing_queue o
                                     WHERE o.eml_id = mm.eml_id AND o.state <> 'cancelled'))",
             )
@@ -307,6 +316,7 @@ impl Store {
                     seen: r.get(15)?,
                     in_sent: r.get(16)?,
                     on_server: r.get(17)?,
+                    junk_or_trash_only: r.get(18)?,
                 })
             })
             .map_err(db_err)?;
@@ -359,14 +369,14 @@ impl Store {
             let mut upd_conv = tx
                 .prepare(
                     "UPDATE conversations SET title = ?2, participants = ?3, last_at = ?4, last_preview = ?5,
-                            unread = ?6, has_attachment = ?7, msg_count = ?8 WHERE id = ?1",
+                            unread = ?6, has_attachment = ?7, msg_count = ?8, hidden = ?9 WHERE id = ?1",
                 )
                 .map_err(db_err)?;
             let mut ins_conv = tx
                 .prepare(
                     "INSERT INTO conversations(account_id, title, participants, last_at, last_preview, unread,
-                                               has_attachment, msg_count, thread_key)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                                               has_attachment, msg_count, thread_key, hidden)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 )
                 .map_err(db_err)?;
             let mut upd_msg = tx
@@ -398,7 +408,8 @@ impl Store {
                                 p.last_preview,
                                 p.unread,
                                 p.has_attachment,
-                                msg_count
+                                msg_count,
+                                p.hidden
                             ])
                             .map_err(db_err)?;
                         id
@@ -414,7 +425,8 @@ impl Store {
                                 p.unread,
                                 p.has_attachment,
                                 msg_count,
-                                p.key
+                                p.key,
+                                p.hidden
                             ])
                             .map_err(db_err)?;
                         rep.conversations_created += 1;
@@ -629,6 +641,137 @@ impl Store {
             .map_err(db_err)?;
         Ok((extract, fts))
     }
+
+    /// Pastas e marcadores do servidor que têm conversas, para os filtros da
+    /// lista. `all` fica de fora (é a visão padrão); `flagged` é virtual no
+    /// Gmail e conta pela marca de estrela. Nome bruto: a interface decodifica.
+    pub fn server_folder_rows(&self) -> Result<Vec<ServerFolderRow>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT b.id, a.id, b.name, b.delimiter, b.role
+                   FROM mailboxes b
+                   JOIN mail_accounts ma ON ma.id = b.account_id AND ma.removed_at IS NULL
+                   JOIN accounts a ON a.mail_account_id = b.account_id
+                  WHERE b.present = 1
+                    AND (b.selectable = 1 OR b.role = 'flagged')
+                    AND COALESCE(b.role, '') <> 'all'
+                  ORDER BY a.id, b.id",
+            )
+            .map_err(db_err)?;
+        let mut rows: Vec<ServerFolderRow> = stmt
+            .query_map([], |r| {
+                Ok(ServerFolderRow {
+                    mailbox: MailboxRef {
+                        id: r.get(0)?,
+                        account_id: r.get(1)?,
+                        name: r.get(2)?,
+                        delimiter: r.get(3)?,
+                        role: r.get(4)?,
+                    },
+                    conversations: 0,
+                    unread: 0,
+                })
+            })
+            .map_err(db_err)?
+            .collect::<Result<_, _>>()
+            .map_err(db_err)?;
+        let mut by_box = self
+            .conn
+            .prepare_cached(
+                "SELECT count(*), COALESCE(sum(c.unread > 0), 0) FROM conversations c
+                  WHERE c.id IN (SELECT m.conversation_id FROM message_locations l
+                                   JOIN messages m ON m.eml_id = l.eml_id
+                                  WHERE l.mailbox_id = ?1 AND l.remote_state = 'present')",
+            )
+            .map_err(db_err)?;
+        let mut by_star = self
+            .conn
+            .prepare_cached(
+                "SELECT count(*), COALESCE(sum(c.unread > 0), 0) FROM conversations c
+                  WHERE c.hidden = 0
+                    AND c.id IN (SELECT m.conversation_id FROM message_locations l
+                                   JOIN messages m ON m.eml_id = l.eml_id
+                                   JOIN mailboxes b ON b.id = l.mailbox_id
+                                  WHERE b.account_id = (SELECT account_id FROM mailboxes WHERE id = ?1)
+                                    AND (l.flags & 4) = 4 AND l.remote_state = 'present')",
+            )
+            .map_err(db_err)?;
+        for row in &mut rows {
+            let stmt = if row.mailbox.role.as_deref() == Some("flagged") {
+                &mut by_star
+            } else {
+                &mut by_box
+            };
+            let (n, unread): (i64, i64) = stmt
+                .query_row([row.mailbox.id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(db_err)?;
+            row.conversations = n as u32;
+            row.unread = unread as u32;
+        }
+        rows.retain(|r| r.conversations > 0 || r.mailbox.role.as_deref() == Some("inbox"));
+        Ok(rows)
+    }
+
+    /// Pastas do servidor onde a conversa está (inclui "Com estrela" quando
+    /// alguma mensagem tem a marca).
+    pub fn conversation_mailboxes(
+        &self,
+        conversation_id: i64,
+    ) -> Result<Vec<MailboxRef>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT b.id, a.id, b.name, b.delimiter, b.role
+                   FROM mailboxes b JOIN accounts a ON a.mail_account_id = b.account_id
+                  WHERE b.id IN (SELECT l.mailbox_id FROM messages m
+                                   JOIN message_locations l ON l.eml_id = m.eml_id
+                                  WHERE m.conversation_id = ?1 AND l.remote_state = 'present')
+                     OR (b.role = 'flagged' AND EXISTS (
+                           SELECT 1 FROM messages m
+                             JOIN message_locations l ON l.eml_id = m.eml_id
+                             JOIN mailboxes x ON x.id = l.mailbox_id
+                            WHERE m.conversation_id = ?1 AND x.account_id = b.account_id
+                              AND (l.flags & 4) = 4 AND l.remote_state = 'present'))
+                  ORDER BY b.id",
+            )
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([conversation_id], |r| {
+                Ok(MailboxRef {
+                    id: r.get(0)?,
+                    account_id: r.get(1)?,
+                    name: r.get(2)?,
+                    delimiter: r.get(3)?,
+                    role: r.get(4)?,
+                })
+            })
+            .map_err(db_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_err)?;
+        Ok(rows
+            .into_iter()
+            .filter(|m| m.role.as_deref() != Some("all"))
+            .collect())
+    }
+}
+
+/// Pasta do servidor (nome bruto, como o servidor envia).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailboxRef {
+    pub id: i64,
+    /// Conta da interface (`accounts.id`).
+    pub account_id: i64,
+    pub name: String,
+    pub delimiter: Option<String>,
+    pub role: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerFolderRow {
+    pub mailbox: MailboxRef,
+    pub conversations: u32,
+    pub unread: u32,
 }
 
 #[cfg(test)]
@@ -675,6 +818,7 @@ mod tests {
             last_preview: "p".into(),
             unread: 1,
             has_attachment: false,
+            hidden: false,
             messages: msgs,
         }
     }
@@ -802,6 +946,138 @@ mod tests {
         );
         assert_eq!(count("SELECT count(*) FROM folders WHERE kind = 'imap'"), 0);
         assert!(!s.dataset_info().unwrap().synthetic);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn server_folders_filter_and_hide_spam_only_conversations() {
+        use mailflow_core::ConversationQuery;
+        let (mut s, e, dir) = store_with_eml(3);
+        s.conn
+            .execute(
+                "INSERT INTO mail_accounts (id, settings_json, created_at) VALUES (?1, '{}', 0)",
+                [ACC],
+            )
+            .unwrap();
+        let ui = s.ui_account_for_mail(ACC, "Conta", "a@x.org").unwrap();
+        let boxes = [
+            ("INBOX", Some("inbox"), 1),
+            ("[Gmail]", None, 0),
+            ("[Gmail]/Spam", Some("junk"), 1),
+            ("[Gmail]/Com estrela", Some("flagged"), 1),
+            ("[Gmail]/Todos os e-mails", Some("all"), 1),
+            ("Not&AO0-cias", None, 1),
+            ("Vazia", None, 1),
+        ];
+        let mut ids = HashMap::new();
+        for (name, role, selectable) in boxes {
+            s.conn
+                .execute(
+                    "INSERT INTO mailboxes (account_id, name, delimiter, role, selectable)
+                     VALUES (?1, ?2, '/', ?3, ?4)",
+                    params![ACC, name, role, selectable],
+                )
+                .unwrap();
+            ids.insert(name, s.conn.last_insert_rowid());
+        }
+        // e0: entrada com estrela e lida; e1: só no Spam; e2: marcador, não lida.
+        let locs = [
+            ("INBOX", &e[0], 5),
+            ("[Gmail]/Todos os e-mails", &e[0], 5),
+            ("[Gmail]/Spam", &e[1], 1),
+            ("Not&AO0-cias", &e[2], 0),
+        ];
+        for (i, (mb, eml, flags)) in locs.iter().enumerate() {
+            s.conn
+                .execute(
+                    "INSERT INTO message_locations (mailbox_id, uid_validity, uid, eml_id, flags, first_seen_at)
+                     VALUES (?1, 1, ?2, ?3, ?4, 0)",
+                    params![ids[mb], i as i64 + 1, eml, flags],
+                )
+                .unwrap();
+        }
+        let mut spam = conv("k2", vec![msg(&e[1], 2)]);
+        spam.hidden = true;
+        s.threads_apply(
+            ui,
+            &[
+                conv("k1", vec![msg(&e[0], 1)]),
+                spam,
+                conv("k3", vec![msg(&e[2], 3)]),
+            ],
+        )
+        .unwrap();
+        let rows: Vec<(i64, String)> = s
+            .fts_pending(10)
+            .unwrap()
+            .iter()
+            .map(|p| (p.message_id, p.title.clone()))
+            .collect();
+        let fts: Vec<_> = rows
+            .into_iter()
+            .map(|(id, t)| (id, t, "Ana".to_string(), "termocomum".to_string()))
+            .collect();
+        s.fts_save(&fts).unwrap();
+
+        let keys = |s: &Store, mailbox_id: Option<i64>| -> Vec<String> {
+            let page = s
+                .conversations_list(&ConversationQuery {
+                    mailbox_id,
+                    limit: 50,
+                    ..ConversationQuery::default()
+                })
+                .unwrap();
+            page.items.iter().map(|c| c.title.clone()).collect()
+        };
+        assert_eq!(
+            keys(&s, None),
+            ["T k3", "T k1"],
+            "só-Spam fica fora da lista padrão"
+        );
+        assert_eq!(keys(&s, Some(ids["[Gmail]/Spam"])), ["T k2"]);
+        assert_eq!(keys(&s, Some(ids["[Gmail]/Com estrela"])), ["T k1"]);
+        assert_eq!(keys(&s, Some(ids["Not&AO0-cias"])), ["T k3"]);
+        assert!(
+            s.conversations_list(&ConversationQuery {
+                mailbox_id: Some(9999),
+                limit: 10,
+                ..ConversationQuery::default()
+            })
+            .is_err()
+        );
+        let hits = s.search("termocomum", None, 10).unwrap();
+        assert_eq!(hits.items.len(), 2, "conversa oculta fica fora da busca");
+
+        let folders: Vec<(String, u32, u32)> = s
+            .server_folder_rows()
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.mailbox.name, r.conversations, r.unread))
+            .collect();
+        assert_eq!(
+            folders,
+            [
+                ("INBOX".to_string(), 1, 1),
+                ("[Gmail]/Spam".to_string(), 1, 1),
+                ("[Gmail]/Com estrela".to_string(), 1, 1),
+                ("Not&AO0-cias".to_string(), 1, 1),
+            ]
+        );
+        let k1: i64 = s
+            .conn
+            .query_row(
+                "SELECT id FROM conversations WHERE thread_key = 'k1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let in_k1: Vec<String> = s
+            .conversation_mailboxes(k1)
+            .unwrap()
+            .into_iter()
+            .map(|m| m.name)
+            .collect();
+        assert_eq!(in_k1, ["INBOX", "[Gmail]/Com estrela"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 

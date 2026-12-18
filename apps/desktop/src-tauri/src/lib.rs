@@ -241,6 +241,8 @@ pub fn run() {
             commands::accounts_list,
             commands::conversations_list,
             commands::conversation_get,
+            commands::server_folders,
+            commands::conversation_folders,
             commands::messages_page,
             commands::message_full_text,
             commands::message_original_meta,

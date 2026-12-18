@@ -61,7 +61,8 @@ fn now() -> i64 {
 }
 
 fn ctx() -> Ctx {
-    let root = std::env::temp_dir().join(format!("mf-engine-{}", nanos()));
+    // UUID, não o relógio: testes em paralelo começam no mesmo instante.
+    let root = std::env::temp_dir().join(format!("mf-engine-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(root.join("database")).unwrap();
     let store = Store::open(&db_path(&root)).unwrap();
     let secrets = Arc::new(MapSecrets(Mutex::new(HashMap::new())));
@@ -157,7 +158,7 @@ impl Ctx {
 
 /// Destinatário novo: o GreenMail cria a caixa ao receber (senha = endereço).
 fn fresh_user(tag: &str) -> String {
-    format!("{tag}-{}@example.org", nanos())
+    format!("{tag}-{}@example.org", uuid::Uuid::new_v4().simple())
 }
 
 async fn send_raw(to: &str, subject: &str) {
@@ -683,6 +684,101 @@ async fn conversations_from_synced_mail_are_grouped_and_stable() {
         (0, 0, 0, 0, 0, 0)
     );
     assert_eq!(c.eml_count(), 3);
+}
+
+/// Pastas do servidor como filtros: conversa só de Spam fica oculta da lista
+/// padrão e aparece ao filtrar pela pasta. O GreenMail não anuncia SPECIAL-USE,
+/// então o papel `junk` é marcado direto no banco depois da sincronização.
+#[tokio::test]
+#[ignore]
+async fn spam_only_conversation_is_hidden_until_filtered() {
+    let c = ctx();
+    let user = fresh_user("boxes");
+    let t = nanos();
+    send_raw(&user, &format!("solo-{t}")).await;
+    let id = c
+        .account(&user, &user, IncomingProtocol::Imap, SentCopy::None)
+        .await;
+    sync_until(&c, &id, 1).await;
+    let msg = |tag: &str, subject: &str| {
+        format!(
+            "Message-ID: <{tag}-{t}@x.org>\r\nFrom: Ana <ana@x.org>\r\nTo: {user}\r\nSubject: {subject}\r\n\
+             Date: Mon, 1 Dec 2025 10:00:00 +0000\r\n\r\ncorpo palavrafiltro\r\n"
+        )
+    };
+    let mut raw = raw_imap(&user, &user).await;
+    raw.create("Lixo").await.unwrap();
+    raw.create("Not&AO0-cias").await.unwrap();
+    raw.append("INBOX", None, None, msg("a", "Normal").as_bytes())
+        .await
+        .unwrap();
+    raw.append("Lixo", None, None, msg("b", "Promo").as_bytes())
+        .await
+        .unwrap();
+    raw.append("Not&AO0-cias", None, None, msg("c", "Boletim").as_bytes())
+        .await
+        .unwrap();
+    let _ = raw.logout().await;
+    sync_until(&c, &id, 3).await;
+
+    let db = rusqlite::Connection::open(db_path(&c.root)).unwrap();
+    db.execute("UPDATE mailboxes SET role = 'junk' WHERE name = 'Lixo'", [])
+        .unwrap();
+    let r = c.engine.index_account(&id, &|_| {}).unwrap();
+    assert_eq!(
+        r.apply.conversations, 4,
+        "a mensagem do Spam também vira conversa"
+    );
+    let hidden: String = db
+        .query_row(
+            "SELECT title FROM conversations WHERE hidden = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(hidden, "Promo");
+
+    let store = Store::open(&db_path(&c.root)).unwrap();
+    let titles = |mailbox_id: Option<i64>| -> Vec<String> {
+        let mut v: Vec<String> = store
+            .conversations_list(&mailflow_core::ConversationQuery {
+                mailbox_id,
+                limit: 50,
+                ..Default::default()
+            })
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|c| c.title)
+            .collect();
+        v.sort();
+        v
+    };
+    let visible = titles(None);
+    assert_eq!(visible.len(), 3);
+    assert!(!visible.iter().any(|t| t == "Promo"));
+    let folders = store.server_folder_rows().unwrap();
+    let junk = folders
+        .iter()
+        .find(|f| f.mailbox.role.as_deref() == Some("junk"))
+        .expect("Spam com conversa aparece nos filtros");
+    assert_eq!((junk.conversations, junk.unread), (1, 1));
+    assert_eq!(titles(Some(junk.mailbox.id)), ["Promo"]);
+    let label = folders
+        .iter()
+        .find(|f| f.mailbox.name == "Not&AO0-cias")
+        .unwrap();
+    assert_eq!(
+        mailflow_mail::imap::mailbox_label(
+            &label.mailbox.name,
+            label.mailbox.delimiter.as_deref(),
+            label.mailbox.role.as_deref()
+        ),
+        "Notícias"
+    );
+    assert_eq!(titles(Some(label.mailbox.id)), ["Boletim"]);
+    let hits = store.search("palavrafiltro", None, 10).unwrap();
+    assert_eq!(hits.items.len(), 2, "conversa oculta fica fora da busca");
 }
 
 /// Responder pelo compositor: a resposta leva In-Reply-To/References, a

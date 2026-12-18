@@ -130,6 +130,13 @@ svg { flex: none; }
 .menu p { margin: 4px 10px 6px; font-size: 13px; color: var(--mf-ink-2); }
 .menu button { display: block; width: 100%; border: 0; background: none; padding: 7px 10px; border-radius: 7px; text-align: left; font-size: 14px; }
 .menu hr { border: 0; border-top: 1px solid var(--mf-line); margin: 5px 0; }
+.menu.boxes { width: 290px; max-height: 60vh; overflow-y: auto; }
+.menu.boxes button { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+.menu.boxes button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu.boxes button small { flex: none; color: var(--mf-ink-2); font-size: 12px; }
+.menu.boxes button:hover { background: var(--mf-hover); }
+.menu.boxes button.on { font-weight: 700; }
+.chip.clear { padding-inline: 7px; display: inline-flex; align-items: center; }
 .scroller { flex: 1; overflow-y: auto; position: relative; border-top: 1px solid var(--mf-line); outline: none; }
 .spacer-box { position: relative; width: 100%; }
 .cv {

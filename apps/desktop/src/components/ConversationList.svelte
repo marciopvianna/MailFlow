@@ -7,12 +7,14 @@
     conversationsList,
     errorMessage,
     search,
+    serverFolders,
     type Account,
     type ConversationFilter,
     type ConversationSummary,
     type Density,
     type Folder,
     type SearchHit,
+    type ServerFolder,
   } from '../lib/api';
 
   let {
@@ -56,6 +58,9 @@
   let scrollTop = $state(0);
   let viewport = $state(600);
   let menuOpen = $state(false);
+  let mailbox = $state<ServerFolder | null>(null);
+  let boxes = $state<ServerFolder[] | null>(null);
+  let boxesError = $state<string | null>(null);
 
   let q = $state('');
   let hits = $state<SearchHit[] | null>(null);
@@ -66,7 +71,9 @@
   const rowH = $derived(ROW[density]);
   const range = $derived(fixedRange(scrollTop, viewport, rowH, items.length));
   const visible = $derived(items.slice(range.start, range.end));
-  const title = $derived(folderId === null ? 'Conversas' : (folders.find((f) => f.id === folderId)?.name ?? 'Pasta'));
+  const title = $derived(
+    mailbox?.label ?? (folderId === null ? 'Conversas' : (folders.find((f) => f.id === folderId)?.name ?? 'Pasta')),
+  );
   const acctById = $derived(new Map(accounts.map((a) => [a.id, a])));
 
   async function loadMore() {
@@ -74,7 +81,7 @@
     loading = true;
     const gen = generation;
     try {
-      const page = await conversationsList({ cursor, filter, folder_id: folderId, account_id: accountId, limit: PAGE });
+      const page = await conversationsList({ cursor, filter, folder_id: folderId, account_id: accountId, mailbox_id: mailbox?.id ?? null, limit: PAGE });
       if (gen !== generation) return;
       items = items.concat(page.items);
       cursor = page.next_cursor;
@@ -103,8 +110,26 @@
     void filter;
     void folderId;
     void accountId;
+    void mailbox;
     untrack(() => reload());
   });
+
+  // Pastas do servidor: recarregadas a cada abertura do menu (contagens mudam com a sincronização).
+  async function toggleMenu() {
+    menuOpen = !menuOpen;
+    if (!menuOpen) return;
+    try {
+      boxes = await serverFolders();
+      boxesError = null;
+    } catch (e) {
+      boxesError = errorMessage(e);
+    }
+  }
+
+  function pickMailbox(b: ServerFolder | null) {
+    mailbox = b;
+    menuOpen = false;
+  }
 
   function onscroll() {
     if (!scroller) return;
@@ -202,15 +227,37 @@
         {#each FILTERS as [v, label] (v)}
           <button class="chip" class:on={filter === v} aria-pressed={filter === v} onclick={() => (filter = v)}>{label}</button>
         {/each}
-        <button class="chip" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>Mais</button>
+        <button class="chip" class:on={mailbox !== null} aria-expanded={menuOpen} aria-haspopup="menu" onclick={toggleMenu}>
+          {mailbox ? mailbox.label : 'Mais'}
+        </button>
+        {#if mailbox}
+          <button class="chip clear" title="Sem filtro de pasta do servidor" aria-label="Limpar filtro de pasta do servidor" onclick={() => pickMailbox(null)}>
+            <Icon name="x" size={13} />
+          </button>
+        {/if}
         {#if menuOpen}
-          <div class="menu" role="menu">
-            <p>Visões por pasta do servidor. Disponíveis quando houver contas reais (Fase 2).</p>
-            <button disabled role="menuitem">Enviados</button>
-            <button disabled role="menuitem">Rascunhos</button>
-            <button disabled role="menuitem">Arquivados</button>
-            <button disabled role="menuitem">Spam</button>
-            <button disabled role="menuitem">Lixeira</button>
+          <div class="menu boxes" role="menu">
+            <p>Pastas do servidor</p>
+            {#if boxesError}
+              <p role="alert">{boxesError}</p>
+            {:else if boxes === null}
+              <p>Carregando…</p>
+            {:else if boxes.length === 0}
+              <p>Nenhuma pasta sincronizada ainda.</p>
+            {:else}
+              <button role="menuitemradio" aria-checked={mailbox === null} class:on={mailbox === null} onclick={() => pickMailbox(null)}>
+                <span>Todas as conversas</span>
+              </button>
+              {#each boxes as b, i (b.id)}
+                {#if accounts.length > 1 && (i === 0 || boxes[i - 1].account_id !== b.account_id)}
+                  <hr /><p>{acctById.get(b.account_id)?.address ?? 'Conta'}</p>
+                {/if}
+                <button role="menuitemradio" aria-checked={mailbox?.id === b.id} class:on={mailbox?.id === b.id} onclick={() => pickMailbox(b)}>
+                  <span>{b.label}</span>
+                  <small>{b.unread > 0 ? `${b.unread} não lidas · ` : ''}{b.conversations}</small>
+                </button>
+              {/each}
+            {/if}
           </div>
         {/if}
       </div>
