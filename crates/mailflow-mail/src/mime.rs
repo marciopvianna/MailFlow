@@ -144,6 +144,12 @@ pub fn build(draft: &Draft, message_uuid: &str, now: i64) -> Result<Built, MailE
         .text_body(draft.text.as_str())
         .write_to_vec()
         .map_err(|_| MailError::Protocol("mime: falha ao montar"))?;
+    let mut raw = raw;
+    // SMTP e POP3 trabalham por linhas: terminar sempre em CRLF para o `.eml`
+    // local ser idêntico ao que é transmitido.
+    if !raw.ends_with(b"\r\n") {
+        raw.extend_from_slice(b"\r\n");
+    }
     Ok(Built { message_id, raw })
 }
 
@@ -169,6 +175,7 @@ mod tests {
         );
         let text = String::from_utf8_lossy(&b.raw);
         assert!(!text.contains('\u{0}'));
+        assert!(b.raw.ends_with(b"\r\n"));
         let s = summarize(&b.raw);
         assert_eq!(s.message_id.as_deref(), Some(b.message_id.as_str()));
         assert_eq!(s.subject.as_deref(), Some("Olá, mundo"));

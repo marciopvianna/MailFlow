@@ -132,6 +132,8 @@ impl Flags {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteMeta {
     pub uid: u32,
+    /// RFC822.SIZE como o servidor informa. Só estimativa: há servidores que
+    /// contam errado (o GreenMail conta só o corpo). Nunca usar para validar bytes.
     pub size: Option<u32>,
     pub flags: Flags,
 }
