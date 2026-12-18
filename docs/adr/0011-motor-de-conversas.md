@@ -1,6 +1,6 @@
 # ADR 0011 — Motor de conversas sobre os `.eml` reais
 
-- **Status:** aceita (Fase 3, 2026-12-18). Testado com GreenMail; conta Gmail real: em validação.
+- **Status:** aceita (Fase 3, 2026-12-18). Testado com GreenMail e na conta Gmail real do usuário (só contagens).
 
 ## Contexto
 A Fase 2 guarda as mensagens (`.eml` + `mail_messages`), mas a interface ainda lia conversas sintéticas. A interface da Fase 0 já consome `accounts`, `conversations`, `messages` e `messages_fts` com paginação por cursor, filtros e busca, e foi medida e aprovada assim.
@@ -34,3 +34,9 @@ Agrupamento: (a) só por identificadores (Message-ID, In-Reply-To, References), 
 ## Evidência
 - Unitários: `mailflow-threading` (6), plano de conversas (4), projeção e limpeza (2), extração MIME (1).
 - GreenMail: `conversations_from_synced_mail_are_grouped_and_stable` (2 conversas, 3 mensagens, resposta minha não conta como não lida, prévia sem citação, busca, segunda execução sem mudanças).
+- Conta Gmail real (2026-12-18, build release, só contagens):
+  - **Volume e tempo:** 14.582 `.eml` extraídos, 9.422 conversas, 14.579 mensagens e todas indexadas na busca, em **cerca de 110 s** (extração ~95 s, agrupamento e gravação < 10 s, busca ~10 s).
+  - **Distribuição:** 8.220 conversas de 1 mensagem, 609 de 2, 210 de 3, 98 de 4, 226 de 5 a 19 e 59 de 20 ou mais. A maior tem 143 mensagens em 645 dias, e todas citam a mesma raiz.
+  - **Respostas sozinhas:** 714 respostas ficaram sem conversa porque a mensagem citada não está na conta. O Gmail as juntaria pelo assunto; aqui ficam sozinhas, por decisão.
+  - **Conferências:** 0 mensagens sem Message-ID, 0 datas no futuro, 0 restos sintéticos.
+  - **Memória** depois da indexação: **98,5 MB** (7 processos, working set privado).
