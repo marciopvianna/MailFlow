@@ -230,15 +230,14 @@ pub fn assess(
             .map(|(_, p)| p.clone());
     }
     if provider.is_none() {
-        provider = path.components().find_map(|c| match c {
-            Component::Normal(n) => {
-                let n = n.to_string_lossy().to_lowercase();
-                SYNC_NAMES
-                    .iter()
-                    .find(|(name, _)| n == *name || n.starts_with(&format!("{name} - ")))
-                    .map(|(_, p)| p.to_string())
-            }
-            _ => None,
+        // Separa por barra e barra invertida em qualquer SO: no Unix a invertida não é separador,
+        // mas um caminho de Windows (ex.: vindo de configuração) deve ser reconhecido igual.
+        let lower = path.to_string_lossy().to_lowercase();
+        provider = lower.split(['/', '\\']).find_map(|n| {
+            SYNC_NAMES
+                .iter()
+                .find(|(name, _)| n == *name || n.starts_with(&format!("{name} - ")))
+                .map(|(_, p)| p.to_string())
         });
     }
     if let Some(provider) = provider {
