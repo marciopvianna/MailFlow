@@ -629,6 +629,28 @@ impl Store {
         }
     }
 
+    /// Lê um `.eml` inteiro e confere o SHA-256 registrado. Arquivo alterado
+    /// ou ausente é erro: nunca enviar bytes diferentes dos guardados.
+    pub fn eml_read(&self, root: &Path, id: &str) -> Result<Vec<u8>, CoreError> {
+        let (rel, sha): (String, String) = self
+            .conn
+            .query_row(
+                "SELECT rel_path, sha256 FROM eml_objects WHERE id = ?1 AND availability = 'complete'",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(db_err)?
+            .ok_or(CoreError::NotFound)?;
+        let bytes = fs::read(abs(root, &rel)).map_err(io_err)?;
+        if hex(&Sha256::digest(&bytes)) != sha {
+            return Err(CoreError::Storage(
+                "arquivo .eml diferente do registrado".into(),
+            ));
+        }
+        Ok(bytes)
+    }
+
     pub fn eml_stats(&self) -> Result<EmlStats, CoreError> {
         self.conn
             .query_row(

@@ -5,6 +5,7 @@
 //! Conversas ainda vêm do gerador sintético ([`synthetic::seed`]).
 
 pub mod eml;
+pub mod mail;
 mod migrations;
 pub mod profile;
 mod queries;
