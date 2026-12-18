@@ -1,0 +1,449 @@
+//! Cliente IMAP (async-imap sobre rustls).
+//!
+//! Regras desta camada:
+//! - pastas são abertas com EXAMINE (somente leitura): a sincronização nunca
+//!   altera flags nem pode provocar EXPUNGE;
+//! - corpo baixado com `BODY.PEEK[]`, que não marca `\Seen`;
+//! - não existem STORE, EXPUNGE, MOVE nem DELETE aqui. Remoção remota só
+//!   virá com a política de retenção (Fase 4).
+
+use std::pin::pin;
+use std::time::Duration;
+
+use async_imap::types::{Flag, NameAttribute};
+use async_imap::{Client, Session};
+use futures_util::TryStreamExt;
+use mailflow_core::account::{Security, ServerConfig};
+use tokio::net::TcpStream;
+use tokio_rustls::client::TlsStream;
+
+use crate::{MAX_MESSAGE_BYTES, MailError, tls};
+
+/// Tempo máximo de um comando comum (FETCH de lote incluso).
+pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
+
+type Stream = TlsStream<TcpStream>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MailboxRole {
+    Inbox,
+    Sent,
+    Drafts,
+    Archive,
+    Junk,
+    Trash,
+    All,
+    Flagged,
+}
+
+impl MailboxRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MailboxRole::Inbox => "inbox",
+            MailboxRole::Sent => "sent",
+            MailboxRole::Drafts => "drafts",
+            MailboxRole::Archive => "archive",
+            MailboxRole::Junk => "junk",
+            MailboxRole::Trash => "trash",
+            MailboxRole::All => "all",
+            MailboxRole::Flagged => "flagged",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<MailboxRole> {
+        Some(match s {
+            "inbox" => MailboxRole::Inbox,
+            "sent" => MailboxRole::Sent,
+            "drafts" => MailboxRole::Drafts,
+            "archive" => MailboxRole::Archive,
+            "junk" => MailboxRole::Junk,
+            "trash" => MailboxRole::Trash,
+            "all" => MailboxRole::All,
+            "flagged" => MailboxRole::Flagged,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteMailbox {
+    /// Nome bruto do servidor (UTF-7 modificado), usado nos comandos.
+    pub name: String,
+    pub delimiter: Option<String>,
+    pub role: Option<MailboxRole>,
+    pub selectable: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MailboxState {
+    pub uid_validity: u32,
+    pub uid_next: Option<u32>,
+    pub exists: u32,
+}
+
+/// Flags de sistema como máscara de bits (palavras-chave ficam para depois).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Flags(pub u8);
+
+impl Flags {
+    pub const SEEN: u8 = 1;
+    pub const ANSWERED: u8 = 2;
+    pub const FLAGGED: u8 = 4;
+    pub const DELETED: u8 = 8;
+    pub const DRAFT: u8 = 16;
+
+    pub fn has(self, bit: u8) -> bool {
+        self.0 & bit != 0
+    }
+
+    fn from_iter<'a>(it: impl Iterator<Item = Flag<'a>>) -> Flags {
+        let mut v = 0;
+        for f in it {
+            v |= match f {
+                Flag::Seen => Flags::SEEN,
+                Flag::Answered => Flags::ANSWERED,
+                Flag::Flagged => Flags::FLAGGED,
+                Flag::Deleted => Flags::DELETED,
+                Flag::Draft => Flags::DRAFT,
+                _ => 0,
+            };
+        }
+        Flags(v)
+    }
+
+    /// Lista para APPEND, ex.: `(\Seen)`.
+    pub fn imap_list(self) -> String {
+        let mut parts = Vec::new();
+        for (bit, name) in [
+            (Flags::SEEN, "\\Seen"),
+            (Flags::ANSWERED, "\\Answered"),
+            (Flags::FLAGGED, "\\Flagged"),
+            (Flags::DRAFT, "\\Draft"),
+        ] {
+            if self.has(bit) {
+                parts.push(name);
+            }
+        }
+        format!("({})", parts.join(" "))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteMeta {
+    pub uid: u32,
+    pub size: Option<u32>,
+    pub flags: Flags,
+}
+
+#[derive(Debug, Clone)]
+pub struct RemoteMessage {
+    pub uid: u32,
+    pub flags: Flags,
+    /// Segundos Unix (INTERNALDATE), se o servidor informou.
+    pub internal_date: Option<i64>,
+    pub raw: Vec<u8>,
+}
+
+fn map_err(e: async_imap::error::Error) -> MailError {
+    use async_imap::error::Error as E;
+    match e {
+        E::Io(io) => MailError::io(io),
+        E::ConnectionLost => MailError::ConnectionLost,
+        E::No(_) | E::Bad(_) => MailError::Protocol("imap: comando recusado"),
+        E::Validate(_) => MailError::InvalidConfig("nome de pasta"),
+        _ => MailError::Protocol("imap"),
+    }
+}
+
+async fn timed<T, F>(f: F) -> Result<T, MailError>
+where
+    F: Future<Output = Result<T, async_imap::error::Error>>,
+{
+    tokio::time::timeout(COMMAND_TIMEOUT, f)
+        .await
+        .map_err(|_| MailError::Timeout)?
+        .map_err(map_err)
+}
+
+/// Lê a saudação inicial e confere que não é BYE.
+async fn greeting<T>(client: &mut Client<T>) -> Result<(), MailError>
+where
+    T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
+{
+    let g = tokio::time::timeout(tls::CONNECT_TIMEOUT, client.read_response())
+        .await
+        .map_err(|_| MailError::Timeout)?
+        .map_err(MailError::io)?
+        .ok_or(MailError::ConnectionLost)?;
+    match g.parsed() {
+        async_imap::imap_proto::Response::Data {
+            status: async_imap::imap_proto::Status::Ok | async_imap::imap_proto::Status::PreAuth,
+            ..
+        } => Ok(()),
+        _ => Err(MailError::Protocol("imap: saudação")),
+    }
+}
+
+/// Compacta UIDs em um conjunto IMAP (`1:5,7,9:12`). A entrada não precisa estar ordenada.
+pub fn uid_set(uids: &[u32]) -> String {
+    let mut v = uids.to_vec();
+    v.sort_unstable();
+    v.dedup();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < v.len() {
+        let start = v[i];
+        let mut end = start;
+        while i + 1 < v.len() && v[i + 1] == end + 1 {
+            i += 1;
+            end = v[i];
+        }
+        if !out.is_empty() {
+            out.push(',');
+        }
+        if start == end {
+            out.push_str(&start.to_string());
+        } else {
+            out.push_str(&format!("{start}:{end}"));
+        }
+        i += 1;
+    }
+    out
+}
+
+pub struct ImapSession {
+    inner: Session<Stream>,
+}
+
+impl ImapSession {
+    /// Conecta, protege com TLS (implícito ou STARTTLS obrigatório) e autentica.
+    pub async fn connect(cfg: &ServerConfig, password: &str) -> Result<ImapSession, MailError> {
+        let client = match cfg.security {
+            Security::Tls => {
+                let stream = tls::connect(&cfg.host, cfg.port, &cfg.trust).await?;
+                let mut c = Client::new(stream);
+                greeting(&mut c).await?;
+                c
+            }
+            Security::StartTls => {
+                let tcp = tls::tcp(&cfg.host, cfg.port).await?;
+                let mut plain = Client::new(tcp);
+                greeting(&mut plain).await?;
+                // Sem STARTTLS o servidor responde NO/BAD: nunca seguir sem TLS.
+                timed(plain.run_command_and_check_ok("STARTTLS", None))
+                    .await
+                    .map_err(|e| match e {
+                        MailError::Protocol(_) => MailError::StartTlsUnavailable,
+                        other => other,
+                    })?;
+                let stream = tls::upgrade(plain.into_inner(), &cfg.host, &cfg.trust).await?;
+                Client::new(stream)
+            }
+        };
+        let login = tokio::time::timeout(COMMAND_TIMEOUT, client.login(&cfg.username, password))
+            .await
+            .map_err(|_| MailError::Timeout)?;
+        match login {
+            Ok(inner) => Ok(ImapSession { inner }),
+            Err((async_imap::error::Error::No(_), _)) => Err(MailError::Auth),
+            Err((e, _)) => Err(map_err(e)),
+        }
+    }
+
+    pub async fn list_mailboxes(&mut self) -> Result<Vec<RemoteMailbox>, MailError> {
+        let names: Vec<_> = timed(async {
+            let s = self.inner.list(Some(""), Some("*")).await?;
+            pin!(s).try_collect::<Vec<_>>().await
+        })
+        .await?;
+        let mut out: Vec<RemoteMailbox> = names
+            .iter()
+            .map(|n| {
+                let mut role = None;
+                let mut selectable = true;
+                for a in n.attributes() {
+                    match a {
+                        NameAttribute::NoSelect => selectable = false,
+                        NameAttribute::Sent => role = Some(MailboxRole::Sent),
+                        NameAttribute::Drafts => role = Some(MailboxRole::Drafts),
+                        NameAttribute::Archive => role = Some(MailboxRole::Archive),
+                        NameAttribute::Junk => role = Some(MailboxRole::Junk),
+                        NameAttribute::Trash => role = Some(MailboxRole::Trash),
+                        NameAttribute::All => role = Some(MailboxRole::All),
+                        NameAttribute::Flagged => role = Some(MailboxRole::Flagged),
+                        NameAttribute::Extension(x) if x.eq_ignore_ascii_case("\\NonExistent") => {
+                            selectable = false
+                        }
+                        _ => {}
+                    }
+                }
+                if n.name().eq_ignore_ascii_case("INBOX") {
+                    role = Some(MailboxRole::Inbox);
+                }
+                RemoteMailbox {
+                    name: n.name().to_string(),
+                    delimiter: n.delimiter().map(str::to_string),
+                    role,
+                    selectable,
+                }
+            })
+            .collect();
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(out)
+    }
+
+    /// Abre a pasta só para leitura.
+    pub async fn examine(&mut self, mailbox: &str) -> Result<MailboxState, MailError> {
+        let mb = timed(self.inner.examine(mailbox))
+            .await
+            .map_err(|e| match e {
+                MailError::Protocol(_) => MailError::MailboxNotFound,
+                other => other,
+            })?;
+        let uid_validity = mb
+            .uid_validity
+            .ok_or(MailError::Protocol("imap: sem UIDVALIDITY"))?;
+        Ok(MailboxState {
+            uid_validity,
+            uid_next: mb.uid_next,
+            exists: mb.exists,
+        })
+    }
+
+    /// Todos os UIDs com valor >= `from` na pasta aberta, em ordem crescente.
+    pub async fn uids_from(&mut self, from: u32) -> Result<Vec<u32>, MailError> {
+        let from = from.max(1);
+        let set = timed(self.inner.uid_search(format!("UID {from}:*"))).await?;
+        // `n:*` devolve o maior UID mesmo quando ele é menor que n.
+        let mut v: Vec<u32> = set.into_iter().filter(|u| *u >= from).collect();
+        v.sort_unstable();
+        Ok(v)
+    }
+
+    /// Tamanho e flags dos UIDs pedidos (sem corpo).
+    pub async fn fetch_meta(&mut self, uids: &[u32]) -> Result<Vec<RemoteMeta>, MailError> {
+        if uids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let set = uid_set(uids);
+        let fetches: Vec<_> = timed(async {
+            let s = self
+                .inner
+                .uid_fetch(&set, "(UID FLAGS RFC822.SIZE)")
+                .await?;
+            pin!(s).try_collect::<Vec<_>>().await
+        })
+        .await?;
+        let mut out: Vec<RemoteMeta> = fetches
+            .iter()
+            .filter_map(|f| {
+                Some(RemoteMeta {
+                    uid: f.uid?,
+                    size: f.size,
+                    flags: Flags::from_iter(f.flags()),
+                })
+            })
+            .collect();
+        out.sort_by_key(|m| m.uid);
+        Ok(out)
+    }
+
+    /// Baixa as mensagens completas sem marcar como lidas. UIDs que sumiram
+    /// do servidor entre a listagem e o FETCH simplesmente não voltam.
+    pub async fn fetch_messages(&mut self, uids: &[u32]) -> Result<Vec<RemoteMessage>, MailError> {
+        if uids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let set = uid_set(uids);
+        let fetches: Vec<_> = timed(async {
+            let s = self
+                .inner
+                .uid_fetch(&set, "(UID FLAGS INTERNALDATE BODY.PEEK[])")
+                .await?;
+            pin!(s).try_collect::<Vec<_>>().await
+        })
+        .await?;
+        let mut out = Vec::with_capacity(fetches.len());
+        for f in &fetches {
+            let (Some(uid), Some(body)) = (f.uid, f.body()) else {
+                continue;
+            };
+            if body.len() > MAX_MESSAGE_BYTES {
+                return Err(MailError::TooLarge);
+            }
+            out.push(RemoteMessage {
+                uid,
+                flags: Flags::from_iter(f.flags()),
+                internal_date: f.internal_date().map(|d| d.timestamp()),
+                raw: body.to_vec(),
+            });
+        }
+        out.sort_by_key(|m| m.uid);
+        Ok(out)
+    }
+
+    /// Guarda uma mensagem na pasta (cópia de enviados). Não abre a pasta.
+    pub async fn append(
+        &mut self,
+        mailbox: &str,
+        flags: Flags,
+        raw: &[u8],
+    ) -> Result<(), MailError> {
+        let list = flags.imap_list();
+        timed(self.inner.append(mailbox, Some(&list), None, raw))
+            .await
+            .map_err(|e| match e {
+                MailError::Protocol(_) => MailError::MailboxNotFound,
+                other => other,
+            })
+    }
+
+    pub async fn logout(mut self) {
+        let _ = tokio::time::timeout(Duration::from_secs(5), self.inner.logout()).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compacts_uid_sets() {
+        assert_eq!(uid_set(&[]), "");
+        assert_eq!(uid_set(&[7]), "7");
+        assert_eq!(uid_set(&[3, 1, 2, 5, 9, 10, 11, 5]), "1:3,5,9:11");
+    }
+
+    #[test]
+    fn flags_roundtrip() {
+        let f = Flags::from_iter(
+            [
+                Flag::Seen,
+                Flag::Flagged,
+                Flag::Recent,
+                Flag::Custom("x".into()),
+            ]
+            .into_iter(),
+        );
+        assert!(f.has(Flags::SEEN) && f.has(Flags::FLAGGED) && !f.has(Flags::DELETED));
+        assert_eq!(f.imap_list(), "(\\Seen \\Flagged)");
+        assert_eq!(Flags::default().imap_list(), "()");
+    }
+
+    #[test]
+    fn roles_roundtrip() {
+        for r in [
+            MailboxRole::Inbox,
+            MailboxRole::Sent,
+            MailboxRole::Drafts,
+            MailboxRole::Archive,
+            MailboxRole::Junk,
+            MailboxRole::Trash,
+            MailboxRole::All,
+            MailboxRole::Flagged,
+        ] {
+            assert_eq!(MailboxRole::parse(r.as_str()), Some(r));
+        }
+    }
+}

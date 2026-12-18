@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod account;
+
 /// Maior página aceita em listagens (conversas, mensagens).
 pub const MAX_PAGE: u32 = 100;
 /// Maior página aceita na busca.
