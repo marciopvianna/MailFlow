@@ -21,6 +21,7 @@
     right: 'M9 6l6 6-6 6',
     down: 'M6 9l6 6 6-6',
     x: 'M6 6l12 12M18 6L6 18',
+    sync: 'M20 11a8 8 0 00-14.9-4M4 3v4h4M4 13a8 8 0 0014.9 4M20 21v-4h-4',
   } as const;
 
   export type IconName = keyof typeof PATHS;

@@ -27,6 +27,7 @@
     MAIL_EVENTS,
     MAIL_CHANGE_EVENTS,
     mailAccounts,
+    mailSync,
     type SelfTestInfo,
     type Account,
     type RecoveryReport,
@@ -90,6 +91,19 @@
     } catch {
       /* indicador auxiliar */
     }
+  }
+  /** Botão do indicador: sincroniza todas as contas ativas agora. Erros de
+   * cada conta ficam registrados nela e aparecem no indicador. */
+  async function syncNow() {
+    if (mail.syncing) return;
+    mail.syncing = true;
+    try {
+      const list = (await mailAccounts()).filter((a) => a.enabled && !a.syncing);
+      await Promise.allSettled(list.map((a) => mailSync(a.id)));
+    } catch {
+      /* lista indisponível: o indicador volta ao estado real abaixo */
+    }
+    await loadMail();
   }
   let frameLoaded = false;
 
@@ -309,6 +323,7 @@
         ontoggle={() => patchSettings({ rail_collapsed: !settings.rail_collapsed })}
         oncreate={createFolder}
         onrename={renameFolder}
+        onsync={syncNow}
       />
 
       {#if view === 'conv'}

@@ -86,6 +86,10 @@ svg { flex: none; }
 .app[data-rail="on"] .sync small { display: none; }
 .app[data-rail="on"] .sync .bar { margin-left: 0; }
 @media (prefers-reduced-motion: reduce) { .sync .bar b { transition: none; } }
+.sync .refresh { margin-left: auto; width: 28px; height: 28px; color: rgba(255, 255, 255, .8); }
+.sync .refresh:hover:not(:disabled) { background: rgba(255, 255, 255, .12); color: #fff; }
+.sync .refresh:disabled { opacity: .45; cursor: default; }
+.app[data-rail="on"] .sync .refresh { margin-left: 0; }
 .app[data-rail="on"] .slab .lbl,
 .app[data-rail="on"] .grp,
 .app[data-rail="on"] .folders,

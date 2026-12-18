@@ -16,6 +16,7 @@
     ontoggle,
     oncreate,
     onrename,
+    onsync,
   }: {
     folders: Folder[];
     view: View;
@@ -34,6 +35,8 @@
     ontoggle: () => void;
     oncreate: (name: string, parentId: number | null) => Promise<string | null>;
     onrename: (id: number, name: string) => Promise<string | null>;
+    /** Verifica agora se chegaram e-mails novos em todas as contas. */
+    onsync: () => void;
   } = $props();
 
   const syncText = $derived(
@@ -226,6 +229,15 @@
     title={syncDetail ? `${syncText} ${syncDetail}` : syncTitle}
   >
     <i></i><span>{syncText}</span>
+    {#if mail.count > 0}
+      <button
+        class="ib refresh"
+        title={mail.syncing ? 'Sincronizando…' : `Verificar novos e-mails. ${syncTitle}`}
+        aria-label="Verificar novos e-mails"
+        disabled={mail.syncing}
+        onclick={onsync}
+      ><Icon name="sync" size={16} /></button>
+    {/if}
     {#if syncDetail}
       <small>{syncDetail}</small>
       <b class="bar" aria-hidden="true"><b style:width="{syncPct}%"></b></b>
