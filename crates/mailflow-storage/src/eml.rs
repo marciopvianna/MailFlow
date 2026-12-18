@@ -345,6 +345,22 @@ impl Store {
             )
             .optional()
             .map_err(db_err)?;
+        // Só é duplicata se o gêmeo registrado continua íntegro no disco. Se
+        // sumiu ou foi alterado, este arquivo é publicado e passa a ser o original.
+        let existing = existing.filter(|(_, erel)| {
+            hash_file(&abs(root, erel))
+                .map(|(h, _)| h == sha)
+                .unwrap_or(false)
+        });
+        let replaces_broken_twin = existing.is_none()
+            && self
+                .conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM eml_objects WHERE account_key = ?1 AND sha256 = ?2)",
+                    params![account, sha],
+                    |r| r.get::<_, bool>(0),
+                )
+                .map_err(db_err)?;
         if let Some((eid, erel)) = existing {
             fs::remove_file(&tmp).map_err(io_err)?;
             self.conn
@@ -364,12 +380,22 @@ impl Store {
         fault(FaultPoint::Renamed).map_err(io_err)?;
 
         let tx = self.conn.transaction().map_err(db_err)?;
-        tx.execute(
-            "INSERT INTO eml_objects(id, account_key, rel_path, sha256, size, availability, stored_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'complete', ?6)",
-            params![id, account, final_rel, sha, size as i64, now()],
-        )
-        .map_err(db_err)?;
+        if replaces_broken_twin {
+            // Mantém a identidade lógica: referências seguem por ON UPDATE CASCADE.
+            tx.execute(
+                "UPDATE eml_objects SET id = ?3, rel_path = ?4, availability = 'complete'
+                 WHERE account_key = ?1 AND sha256 = ?2",
+                params![account, sha, id, final_rel],
+            )
+            .map_err(db_err)?;
+        } else {
+            tx.execute(
+                "INSERT INTO eml_objects(id, account_key, rel_path, sha256, size, availability, stored_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'complete', ?6)",
+                params![id, account, final_rel, sha, size as i64, now()],
+            )
+            .map_err(db_err)?;
+        }
         tx.execute("DELETE FROM storage_journal WHERE id = ?1", [id])
             .map_err(db_err)?;
         fault(FaultPoint::BeforeCommit).map_err(io_err)?;

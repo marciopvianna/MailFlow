@@ -99,6 +99,33 @@ fn persist_keeps_bytes_and_dedupes() {
 }
 
 #[test]
+fn persist_never_dedupes_against_a_broken_twin() {
+    for corrupt in [false, true] {
+        let root = fresh("twin");
+        let mut s = open(&root);
+        let bytes = synthetic_eml(4096, 11);
+        let a = s
+            .eml_persist(&root, ACCOUNT, &mut Cursor::new(&bytes), &no_faults)
+            .unwrap();
+        if corrupt {
+            fs::write(root.join(&a.rel_path), b"alterado").unwrap();
+        } else {
+            fs::remove_file(root.join(&a.rel_path)).unwrap();
+        }
+        // A mesma mensagem chega de novo: tem de ser guardada, não descartada.
+        let b = s
+            .eml_persist(&root, ACCOUNT, &mut Cursor::new(&bytes), &no_faults)
+            .unwrap();
+        assert!(!b.deduplicated, "corrupt={corrupt}");
+        assert_eq!(s.eml_read(&root, &b.id).unwrap(), bytes);
+        let st = s.eml_stats().unwrap();
+        assert_eq!((st.complete, st.missing), (1, 0));
+        // O arquivo alterado nunca é apagado.
+        assert_eq!(files_with(&root, ".eml").len(), if corrupt { 2 } else { 1 });
+    }
+}
+
+#[test]
 fn rejects_bad_account_and_empty_message() {
     let root = fresh("reject");
     let mut s = open(&root);
