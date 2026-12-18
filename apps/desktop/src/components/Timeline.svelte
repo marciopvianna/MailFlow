@@ -2,6 +2,7 @@
   import { tick, untrack } from 'svelte';
   import Icon from '../lib/Icon.svelte';
   import InviteCard from './InviteCard.svelte';
+  import Composer from './Composer.svelte';
   import { VarList } from '../lib/virtual';
   import { dayLabel, fileSize, sameDay, timeHM } from '../lib/format';
   import { errorMessage, messageFullText, messagesPage, openOriginalWindow, type ConversationSummary, type Invite, type MessageItem } from '../lib/api';
@@ -61,7 +62,12 @@
   let scrollTop = $state(0);
   let viewport = $state(600);
   let stick = true;
-  let draft = $state('');
+  let composer = $state<Composer>();
+  /** Mensagem mais recente com .eml: alvo padrão de "Responder". */
+  const lastMessageId = $derived.by(() => {
+    for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].has_original) return msgs[i].id;
+    return null;
+  });
 
   const range = $derived.by(() => {
     void version;
@@ -213,10 +219,6 @@
     if (scrollTop < 400) loadOlder();
   }
 
-  function onkeydown(e: KeyboardEvent) {
-    // Enter cria nova linha; o envio só existe a partir da Fase 2.
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) e.preventDefault();
-  }
 </script>
 
 <section class="conv" aria-label="Conversa">
@@ -253,6 +255,8 @@
                   </button>
                 {/if}
                 {#if m.has_original}
+                  <button class="more" onclick={() => composer?.start('reply', m.id)}>Responder</button>
+                  <button class="more" onclick={() => composer?.start('forward', m.id)}>Encaminhar</button>
                   <button class="more" title="Abrir o e-mail como foi enviado, em outra janela" onclick={() => openOriginal(m.id)}>
                     Ver original
                   </button>
@@ -274,12 +278,5 @@
     {#if done && msgs.length === 0 && !loading && !error}<div class="tl-empty">Sem mensagens.</div>{/if}
   </div>
 
-  <div class="cmp">
-    <div class="line">
-      <button class="ib" title="Anexar (disponível na Fase 2)" disabled><Icon name="clip" /></button>
-      <textarea rows="1" placeholder="Escreva uma mensagem" aria-label="Mensagem" bind:value={draft} {onkeydown}></textarea>
-      <button class="send" disabled title="O envio pelas conversas chega na Fase 3">Enviar</button>
-    </div>
-    <div class="hint">O envio pelas conversas chega na Fase 3. Envio de teste: Configurações → Contas.</div>
-  </div>
+  <Composer bind:this={composer} conversationId={conversation.id} {lastMessageId} />
 </section>

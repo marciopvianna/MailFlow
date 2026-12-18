@@ -379,6 +379,9 @@ async fn queue_sends_once_and_appends_sent_copy() {
                 to: vec![to.clone()],
                 subject: subject.clone(),
                 text: "olá\n.\nfim".into(),
+                cc: vec![],
+                reply: None,
+                attachments: vec![],
             },
             now(),
         )
@@ -530,6 +533,9 @@ async fn queue_against_fake(fault: Fault) -> (Ctx, String, String, Arc<AtomicU32
                 to: vec!["x@example.org".into()],
                 subject: "falha".into(),
                 text: "x".into(),
+                cc: vec![],
+                reply: None,
+                attachments: vec![],
             },
             now(),
         )
@@ -677,4 +683,99 @@ async fn conversations_from_synced_mail_are_grouped_and_stable() {
         (0, 0, 0, 0, 0, 0)
     );
     assert_eq!(c.eml_count(), 3);
+}
+
+/// Responder pelo compositor: a resposta leva In-Reply-To/References, a
+/// citação e o anexo, chega ao remetente e fica na mesma conversa.
+#[tokio::test]
+#[ignore]
+async fn reply_threads_quotes_and_attaches() {
+    let c = ctx();
+    let user = fresh_user("reply");
+    let t = nanos();
+    let subject = format!("pergunta-{t}");
+    send_raw(&user, &subject).await;
+    let id = c
+        .account(&user, &user, IncomingProtocol::Imap, SentCopy::None)
+        .await;
+    sync_until(&c, &id, 1).await;
+
+    let rel: String = rusqlite::Connection::open(db_path(&c.root))
+        .unwrap()
+        .query_row(
+            "SELECT e.rel_path FROM message_locations l JOIN mailboxes m ON m.id = l.mailbox_id
+             JOIN eml_objects e ON e.id = l.eml_id WHERE m.account_id = ?1",
+            [&id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let original = std::fs::read(c.root.join(rel)).unwrap();
+    let p = mailflow_mail::compose::prepare(&original, mailflow_mail::compose::Mode::Reply, &user)
+        .unwrap();
+    assert_eq!(p.to[0].email, SENDER);
+    c.engine
+        .enqueue(
+            &id,
+            &OutgoingDraft {
+                to: p.to.iter().map(|a| a.email.clone()).collect(),
+                cc: vec![],
+                subject: p.subject.clone(),
+                text: "Minha resposta".into(),
+                reply: Some(mailflow_engine::ReplyContext {
+                    in_reply_to: p.in_reply_to.clone(),
+                    references: p.references.clone(),
+                    quote_text: p.quote_text.clone(),
+                    quote_html: p.quote_html.clone(),
+                }),
+                attachments: vec![mailflow_mail::compose::OriginalAttachment {
+                    name: "nota.txt".into(),
+                    content_type: "text/plain".into(),
+                    data: b"conteudo do anexo".to_vec(),
+                }],
+            },
+            now(),
+        )
+        .unwrap();
+    let r = c.engine.process_queue(&id, now()).await.unwrap();
+    assert_eq!(r.accepted, 1);
+
+    // Na conta de quem respondeu: original + resposta na mesma conversa.
+    let ix = c.engine.index_account(&id, &|_| {}).unwrap();
+    assert_eq!((ix.apply.conversations, ix.apply.messages), (1, 2));
+    let db = rusqlite::Connection::open(db_path(&c.root)).unwrap();
+    let preview: String = db
+        .query_row("SELECT last_preview FROM conversations", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(preview, "Minha resposta", "a citação fica fora da prévia");
+
+    // O remetente recebe a resposta encadeada, com citação e anexo.
+    let sender = c
+        .account(SENDER, SENDER_PASS, IncomingProtocol::Imap, SentCopy::None)
+        .await;
+    let mut found = None;
+    for _ in 0..20 {
+        c.sync(&sender).await;
+        found = db
+            .query_row(
+                "SELECT e.rel_path FROM mail_messages mm JOIN eml_objects e ON e.id = mm.eml_id
+                 WHERE mm.subject = ?1 AND mm.account_id = ?2",
+                rusqlite::params![format!("Re: {subject}"), sender],
+                |r| r.get::<_, String>(0),
+            )
+            .ok();
+        if found.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let got = std::fs::read(c.root.join(found.expect("resposta não chegou"))).unwrap();
+    let s = mailflow_mail::mime::summarize(&got);
+    assert_eq!(
+        s.in_reply_to.as_deref(),
+        Some(format!("{subject}@example.org").as_str())
+    );
+    assert!(s.has_attachments);
+    let text = mailflow_mail::mime::body_text(&got, 64 * 1024);
+    assert!(text.starts_with("Minha resposta"));
+    assert!(text.contains("escreveu:\n> corpo"));
 }

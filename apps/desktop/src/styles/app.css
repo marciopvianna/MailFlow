@@ -238,6 +238,18 @@ svg { flex: none; }
 .cmp textarea { flex: 1; border: 0; background: none; outline: 0; resize: none; min-height: 26px; max-height: 130px; padding: 7px 4px; font-size: 16px; }
 .send { background: var(--mf-ink); color: var(--mf-paper); border: 0; border-radius: 9px; padding: 9px 16px; font-weight: 700; min-height: 40px; }
 .hint { font-size: 12px; color: var(--mf-ink-2); padding: 2px 4px 0; }
+.hint.bad { color: var(--mf-danger); }
+.cmp-head { display: flex; align-items: center; gap: 10px; padding-bottom: 6px; }
+.cmp-head .seg2 button { padding: 3px 12px; min-height: 28px; font-size: 13px; }
+.cmp .more { background: none; border: 0; padding: 0 2px; font: inherit; font-size: 12.5px; color: var(--mf-ink-2); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.cmp-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 4px 10px; align-items: center; padding: 2px 4px 6px; font-size: 13.5px; }
+.cmp-fields label { color: var(--mf-ink-2); }
+.cmp-fields input { font: inherit; border: 0; border-bottom: 1px solid var(--mf-line); background: none; color: var(--mf-ink); padding: 4px 2px; outline: 0; min-width: 0; }
+.cmp-fields input:focus { border-bottom-color: var(--mf-ink); }
+.cmp-atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 4px 6px; }
+.cmp-atts .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--mf-line); border-radius: 8px; padding: 3px 8px; font-size: 13px; background: var(--mf-desk); }
+.cmp-atts .chip small { color: var(--mf-ink-2); }
+.cmp-atts .x { border: 0; background: none; padding: 0; display: inline-flex; color: var(--mf-ink-2); cursor: pointer; }
 
 /* ---------- contexto ---------- */
 .ctx { background: var(--mf-paper); border-left: 1px solid var(--mf-line); padding: 16px; overflow-y: auto; }

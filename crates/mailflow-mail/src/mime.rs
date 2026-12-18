@@ -214,6 +214,11 @@ pub struct Draft {
     pub text: String,
     /// Versão HTML (multipart/alternative com o texto), quando há assinatura HTML.
     pub html: Option<String>,
+    pub cc: Vec<String>,
+    /// Resposta: Message-ID respondido e a cadeia `References`.
+    pub in_reply_to: Option<String>,
+    pub references: Vec<String>,
+    pub attachments: Vec<crate::compose::OriginalAttachment>,
 }
 
 #[derive(Debug, Clone)]
@@ -252,6 +257,24 @@ pub fn build(draft: &Draft, message_uuid: &str, now: i64) -> Result<Built, MailE
         .text_body(draft.text.as_str());
     if let Some(html) = &draft.html {
         builder = builder.html_body(html.as_str());
+    }
+    if !draft.cc.is_empty() {
+        builder = builder.cc(BAddress::new_list(
+            draft
+                .cc
+                .iter()
+                .map(|e| BAddress::new_address(None::<&str>, e.as_str()))
+                .collect(),
+        ));
+    }
+    if let Some(irt) = &draft.in_reply_to {
+        builder = builder.in_reply_to(irt.as_str());
+    }
+    if !draft.references.is_empty() {
+        builder = builder.references(draft.references.clone());
+    }
+    for a in &draft.attachments {
+        builder = builder.attachment(a.content_type.as_str(), a.name.as_str(), a.data.as_slice());
     }
     let raw = builder
         .write_to_vec()
@@ -304,6 +327,10 @@ mod tests {
             subject: "Olá, mundo".into(),
             text: "linha 1\n.\nlinha 3".into(),
             html: None,
+            cc: vec![],
+            in_reply_to: None,
+            references: vec![],
+            attachments: vec![],
         };
         let b = build(&d, "0b1e8f4e-0000-4000-8000-000000000001", 1_700_000_000).unwrap();
         assert_eq!(
@@ -333,13 +360,20 @@ mod tests {
             subject: "x".into(),
             text: "oi\n\n-- \nFulano".into(),
             html: Some("<p>oi</p><div>Fulano</div>".into()),
+            cc: vec!["c@example.org".into()],
+            in_reply_to: Some("p@example.org".into()),
+            references: vec!["r@example.org".into(), "p@example.org".into()],
+            attachments: vec![crate::compose::OriginalAttachment {
+                name: "a.pdf".into(),
+                content_type: "application/pdf".into(),
+                data: b"ABC".to_vec(),
+            }],
         };
         let b = build(&d, "0b1e8f4e-0000-4000-8000-000000000002", 1_700_000_000).unwrap();
         let msg = MessageParser::default().parse(&b.raw).unwrap();
-        assert!(
-            msg.content_type()
-                .is_some_and(|c| c.subtype() == Some("alternative"))
-        );
+        // Com anexo: multipart/mixed contendo o multipart/alternative.
+        let raw_s = String::from_utf8_lossy(&b.raw);
+        assert!(raw_s.contains("multipart/mixed") && raw_s.contains("multipart/alternative"));
         assert_eq!(
             msg.body_text(0).unwrap().replace("\r\n", "\n").trim_end(),
             "oi\n\n-- \nFulano"
@@ -347,6 +381,13 @@ mod tests {
         assert!(msg.body_html(0).unwrap().contains("<div>Fulano</div>"));
         // A conversa usa a parte texto: a assinatura some.
         assert_eq!(conversation_text(&b.raw, 1024).text, "oi");
+        let s = summarize(&b.raw);
+        assert_eq!(s.in_reply_to.as_deref(), Some("p@example.org"));
+        assert_eq!(s.references, vec!["r@example.org", "p@example.org"]);
+        assert_eq!(s.cc[0].email, "c@example.org");
+        assert!(s.has_attachments);
+        let e = extract(&b.raw, 1024);
+        assert_eq!(e.first_attachment, Some(("a.pdf".into(), 3)));
     }
 
     #[test]

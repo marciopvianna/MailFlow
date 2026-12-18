@@ -35,6 +35,10 @@ Status: **implementado na Fase 2** (ADR 0010), medido contra GreenMail 2.1.8. Co
 - Pré-visualização no formulário pelo visualizador isolado (`mfview /signature-preview/<n>`, documento só em memória); imagens remotas aparecem bloqueadas, porque o WebView não tem rede.
 - Testado: unitários (normalização, limite, JSON antigo, posição, limpeza, versão texto, multipart) e GreenMail (o destinatário recebe texto com a assinatura e HTML com a assinatura formatada, sem o conteúdo ativo). Assinatura real do usuário conferida localmente, fora do repositório: 10 imagens, 8 links, 12 tabelas e 67 estilos preservados.
 
+### Responder e encaminhar (Fase 3, ADR 0012)
+- Derivado do `.eml` original no backend: destinatários, assunto `Re:`/`Enc:`, `In-Reply-To`/`References` (até 20, com a raiz), citação em texto (`> `) e em HTML (`<blockquote>`, HTML limpo). Encaminhar não encadeia e pode levar os anexos do original.
+- Cc no envelope SMTP; anexos até 25 MiB no total; `multipart/mixed` quando há anexos.
+
 ## Transporte e autenticação
 - Senha ou senha de app, guardada só no cofre do SO (chave `<uuid da conta>:password`, sem endereço).
 - OAuth 2.0 + PKCE: **adiado** (decisão do usuário). Contas Microsoft não funcionam sem ele.

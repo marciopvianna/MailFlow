@@ -26,7 +26,7 @@ use mailflow_storage::Store;
 use serde::Serialize;
 
 pub use index::{IndexProgress, IndexReport};
-pub use send::{OutgoingDraft, QueueReport};
+pub use send::{MAX_ATTACHMENTS_BYTES, OutgoingDraft, QueueReport, ReplyContext};
 pub use sync::{SyncProgress, SyncReport};
 
 /// De onde vêm as senhas (no app: o cofre do SO). Nunca guardadas aqui.

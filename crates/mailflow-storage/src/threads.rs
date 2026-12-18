@@ -537,6 +537,22 @@ impl Store {
         tx.commit().map_err(db_err)
     }
 
+    /// Conta real (id em `mail_accounts`) e `.eml` de uma mensagem da
+    /// interface, para responder ou encaminhar. `None` se for sintética.
+    pub fn reply_source(&self, message_id: i64) -> Result<Option<(String, String)>, CoreError> {
+        self.conn
+            .query_row(
+                "SELECT a.mail_account_id, m.eml_id FROM messages m
+                 JOIN conversations c ON c.id = m.conversation_id
+                 JOIN accounts a ON a.id = c.account_id
+                 WHERE m.id = ?1 AND a.mail_account_id IS NOT NULL AND m.eml_id IS NOT NULL",
+                [message_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(db_err)
+    }
+
     /// `.eml` de mensagens da interface (para ler o texto completo sob demanda).
     pub fn messages_eml(&self, ids: &[i64]) -> Result<HashMap<i64, String>, CoreError> {
         let mut out = HashMap::new();

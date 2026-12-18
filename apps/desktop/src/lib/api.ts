@@ -139,6 +139,36 @@ export interface OriginalMeta {
 }
 export const messageOriginalMeta = (id: number) => invoke<OriginalMeta>('message_original_meta', { id });
 export const openOriginalWindow = (id: number) => invoke<void>('open_original_window', { id });
+export type ComposeMode = 'reply' | 'reply_all' | 'forward';
+export interface ComposeInit {
+  account_id: string;
+  from: string;
+  to: string[];
+  cc: string[];
+  subject: string;
+  original_attachments: { name: string; size: number }[];
+}
+export interface PickedAttachment {
+  token: string;
+  name: string;
+  size: number;
+}
+export interface ComposeRequest {
+  message_id: number;
+  mode: ComposeMode;
+  to: string[];
+  cc: string[];
+  subject: string;
+  text: string;
+  attachments: string[];
+  include_original_attachments: boolean;
+}
+export const composePrepare = (messageId: number, mode: ComposeMode) =>
+  invoke<ComposeInit>('compose_prepare', { messageId, mode });
+export const composeSend = (req: ComposeRequest) =>
+  invoke<{ queue_id: string; report: QueueReport }>('compose_send', { req });
+export const attachmentsPick = () => invoke<PickedAttachment[]>('attachments_pick');
+export const attachmentDiscard = (token: string) => invoke<void>('attachment_discard', { token });
 export const signaturePreview = (html: string) =>
   invoke<{ src: string; remote_blocked: number }>('signature_preview', { html });
 export const originalViewUrl = (id: number) => invoke<string>('original_view_url', { id });

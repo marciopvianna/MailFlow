@@ -225,13 +225,34 @@ pub fn signature_text(html: &str) -> String {
     out.join("\n")
 }
 
-/// Corpo HTML do envio: o texto digitado (escapado) e a assinatura já limpa.
-pub fn compose_html(body_text: &str, signature_html: &str) -> String {
+/// Assinatura em texto simples dentro da versão HTML (com o `-- ` padrão).
+pub fn text_signature_html(signature: &str) -> String {
+    if signature.trim().is_empty() {
+        return String::new();
+    }
+    format!(
+        "-- <br>\n{}",
+        escape(signature.trim_matches('\n')).replace('\n', "<br>\n")
+    )
+}
+
+/// Corpo HTML do envio: o texto digitado (escapado), a assinatura (já limpa)
+/// e a citação ou o encaminhamento (já limpos), nessa ordem, como no Gmail.
+pub fn compose_html(body_text: &str, signature_html: &str, quote_html: &str) -> String {
     let body = escape(body_text.trim_end()).replace('\n', "<br>\n");
+    let sig = if signature_html.is_empty() {
+        String::new()
+    } else {
+        format!("<br><div class=\"mailflow_signature\">{signature_html}</div>")
+    };
+    let quote = if quote_html.is_empty() {
+        String::new()
+    } else {
+        format!("<br>{quote_html}")
+    };
     format!(
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body>\
-<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px\">{body}</div>\
-<br><div class=\"mailflow_signature\">{signature_html}</div></body></html>"
+<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px\">{body}</div>{sig}{quote}</body></html>"
     )
 }
 
@@ -581,7 +602,16 @@ Content-Transfer-Encoding: base64\r\n\r\nQUJDRA==\r\n--m--\r\n";
 
     #[test]
     fn compose_escapes_body_and_appends_signature() {
-        let h = compose_html("Oi <b>\nlinha 2", "<p>Ass</p>");
+        let h = compose_html(
+            "Oi <b>\nlinha 2",
+            "<p>Ass</p>",
+            "<blockquote>q</blockquote>",
+        );
+        assert!(h.ends_with("<br><blockquote>q</blockquote></body></html>"));
+        assert_eq!(
+            text_signature_html("A <b>\nB"),
+            "-- <br>\nA &lt;b&gt;<br>\nB"
+        );
         assert!(h.contains("Oi &lt;b&gt;<br>\nlinha 2"));
         assert!(h.contains(r#"<div class="mailflow_signature"><p>Ass</p></div>"#));
     }

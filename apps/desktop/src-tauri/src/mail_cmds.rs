@@ -370,6 +370,22 @@ pub fn spawn_index(app: &AppHandle, engine: &Engine, busy: &Busy, id: &str) {
     });
 }
 
+/// Organiza as conversas assim que a conta estiver livre (ex.: logo depois
+/// de um envio, para a mensagem aparecer na conversa). Espera até 2 min.
+pub fn spawn_index_soon(app: &AppHandle, engine: &Engine, busy: &Busy, id: &str) {
+    let (app, engine, busy, id) = (app.clone(), engine.clone(), busy.clone(), id.to_string());
+    tauri::async_runtime::spawn(async move {
+        let key = format!("index:{id}");
+        for _ in 0..240 {
+            if !busy.contains(&key) {
+                spawn_index(&app, &engine, &busy, &id);
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    });
+}
+
 #[tauri::command]
 pub async fn mail_sync(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<SyncReport> {
     run_sync(&app, &engine(&state), &state.mail_busy, &id).await
@@ -377,8 +393,8 @@ pub async fn mail_sync(app: AppHandle, state: State<'_, AppState>, id: String) -
 
 #[derive(Debug, Serialize)]
 pub struct SendResult {
-    queue_id: String,
-    report: QueueReport,
+    pub(crate) queue_id: String,
+    pub(crate) report: QueueReport,
 }
 
 /// Grava a mensagem, põe na fila e tenta enviar na hora.

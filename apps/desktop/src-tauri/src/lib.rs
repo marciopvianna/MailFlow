@@ -1,6 +1,7 @@
 //! Camada Tauri: estado da aplicação, início do perfil e registro dos commands.
 
 mod commands;
+mod compose_cmds;
 mod mail_cmds;
 mod selftest;
 mod viewer;
@@ -70,6 +71,8 @@ pub struct AppState {
     pub selftest: Option<Arc<selftest::SelfTest>>,
     /// Documento da pré-visualização da assinatura (só memória; servido pelo mfview).
     pub signature_preview: Mutex<String>,
+    /// Anexos escolhidos no diálogo, por identificador (caminhos ficam aqui).
+    pub picked: compose_cmds::Picked,
 }
 
 /// Grava o resultado do autoteste em `logs/` e encerra o processo.
@@ -162,9 +165,13 @@ pub fn run() {
         started,
         selftest: selftest::SelfTest::from_env().map(Arc::new),
         signature_preview: Mutex::new(String::new()),
+        picked: compose_cmds::Picked::default(),
     };
 
     let app = tauri::Builder::default()
+        // Diálogo de arquivos só pelo backend (attachments_pick): a capability
+        // não concede comandos do plugin à UI.
+        .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .register_asynchronous_uri_scheme_protocol(viewer::SCHEME, |ctx, req, responder| {
             // Leitura do .eml e sanitização fora da thread da janela.
@@ -240,6 +247,10 @@ pub fn run() {
             commands::open_original_window,
             commands::original_view_url,
             commands::signature_preview,
+            compose_cmds::attachments_pick,
+            compose_cmds::attachment_discard,
+            compose_cmds::compose_prepare,
+            compose_cmds::compose_send,
             commands::folders_list,
             commands::folder_create,
             commands::folder_rename,

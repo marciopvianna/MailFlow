@@ -31,11 +31,31 @@ const SENT_NAMES: [&str; 7] = [
     "mensagens enviadas",
 ];
 
+/// Soma máxima dos anexos de uma mensagem (limite comum dos provedores).
+pub const MAX_ATTACHMENTS_BYTES: usize = 25 * 1024 * 1024;
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct OutgoingDraft {
     pub to: Vec<String>,
+    #[serde(default)]
+    pub cc: Vec<String>,
     pub subject: String,
     pub text: String,
+    /// Resposta/encaminhamento: derivado do `.eml` original pelo backend,
+    /// nunca vindo da UI.
+    #[serde(skip)]
+    pub reply: Option<ReplyContext>,
+    /// Anexos com os bytes (lidos pelo backend; nunca pelo IPC).
+    #[serde(skip)]
+    pub attachments: Vec<mailflow_mail::compose::OriginalAttachment>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ReplyContext {
+    pub in_reply_to: Option<String>,
+    pub references: Vec<String>,
+    pub quote_text: String,
+    pub quote_html: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
@@ -79,28 +99,44 @@ impl Engine {
         let account = self.account(account_id)?;
         let s = &account.settings;
         let id = uuid::Uuid::new_v4().hyphenated().to_string();
-        let to: Vec<String> = draft.to.iter().map(|t| t.trim().to_string()).collect();
+        let clean = |l: &[String]| -> Vec<String> {
+            l.iter()
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+                .collect()
+        };
+        let to = clean(&draft.to);
+        let cc = clean(&draft.cc);
+        let total: usize = draft.attachments.iter().map(|a| a.data.len()).sum();
+        if total > MAX_ATTACHMENTS_BYTES {
+            return Err(mailflow_mail::MailError::TooLarge.into());
+        }
+        // RCPT TO: Para + Cc.
         let env = Envelope {
             from: s.email.clone(),
-            to: to.clone(),
+            to: to.iter().chain(cc.iter()).cloned().collect(),
         };
-        // Assinatura HTML: envio em texto + HTML, com a versão texto derivada.
-        let (text_sig, html) = if s.signature_html.trim().is_empty() {
-            (s.signature.clone(), None)
+        let reply = draft.reply.clone().unwrap_or_default();
+        // Assinatura HTML ou citação: envio em texto + HTML (versão texto da
+        // assinatura derivada do HTML quando não há uma em texto).
+        let sig_html = s.signature_html.trim();
+        let text_sig = if sig_html.is_empty() || !s.signature.trim().is_empty() {
+            s.signature.clone()
         } else {
-            let text_sig = if s.signature.trim().is_empty() {
-                mailflow_mail::html::signature_text(&s.signature_html)
-            } else {
-                s.signature.clone()
-            };
-            (
-                text_sig,
-                Some(mailflow_mail::html::compose_html(
-                    &draft.text,
-                    &s.signature_html,
-                )),
-            )
+            mailflow_mail::html::signature_text(sig_html)
         };
+        let html = (!sig_html.is_empty() || !reply.quote_html.is_empty()).then(|| {
+            let sig = if sig_html.is_empty() {
+                mailflow_mail::html::text_signature_html(&text_sig)
+            } else {
+                sig_html.to_string()
+            };
+            mailflow_mail::html::compose_html(&draft.text, &sig, &reply.quote_html)
+        });
+        let mut text = mime::with_signature(&draft.text, &text_sig);
+        if !reply.quote_text.is_empty() {
+            text = format!("{}\n\n{}", text.trim_end(), reply.quote_text);
+        }
         let built = mime::build(
             &Draft {
                 from: Addr {
@@ -109,8 +145,12 @@ impl Engine {
                 },
                 to,
                 subject: draft.subject.clone(),
-                text: mime::with_signature(&draft.text, &text_sig),
+                text,
                 html,
+                cc,
+                in_reply_to: reply.in_reply_to.clone(),
+                references: reply.references.clone(),
+                attachments: draft.attachments.clone(),
             },
             &id,
             now,
@@ -134,7 +174,7 @@ impl Engine {
                 from_addr: Some(s.email.clone()),
                 from_name: summary.from.and_then(|a| a.name),
                 sent_date: summary.date,
-                has_attachments: false,
+                has_attachments: !draft.attachments.is_empty(),
             },
         )?;
         db.outgoing_insert(
