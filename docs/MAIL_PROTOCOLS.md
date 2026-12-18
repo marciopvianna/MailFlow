@@ -1,6 +1,6 @@
 # Protocolos de e-mail
 
-Status: **implementado na Fase 2** (ADR 0010), medido contra GreenMail 2.1.8. Conta real (Gmail): pendente. Regras normativas: spec §5 e §9.
+Status: **implementado na Fase 2** (ADR 0010), medido contra GreenMail 2.1.8. Conta real Gmail: testada no gate. Regras normativas: spec §5 e §9.
 
 ## O que existe
 | Peça | Onde | Estado |
@@ -14,7 +14,7 @@ Status: **implementado na Fase 2** (ADR 0010), medido contra GreenMail 2.1.8. Co
 
 ## IMAP
 - Identidade: (conta, mailbox, UIDVALIDITY, UID). Mudança de UIDVALIDITY marca as localizações antigas como `gone` e baixa de novo; a deduplicação por SHA-256 evita cópia nova no disco.
-- Só leitura: `EXAMINE` e `BODY.PEEK[]` (não marca como lida). Pastas virtuais (`\All`, `\Flagged`) não são baixadas, para não duplicar o Gmail.
+- Só leitura: `EXAMINE` e `BODY.PEEK[]` (não marca como lida). Pastas virtuais (`\All`, `\Flagged`) não são baixadas, para não baixar tudo de novo. **Consequência no Gmail:** mensagem arquivada sem marcador fica sem cópia local (correção pendente, via `X-GM-MSGID`).
 - Lotes de 50 mensagens ou 16 MiB estimados.
 - Ainda não usados: IDLE, CONDSTORE/QRESYNC, MOVE, UIDPLUS, X-GM-MSGID. A sincronização roda a cada 15 min (ou ao clicar em Sincronizar).
 - Remoção remota: não existe no código (Fase 4, com a política de retenção).
@@ -35,6 +35,6 @@ Status: **implementado na Fase 2** (ADR 0010), medido contra GreenMail 2.1.8. Co
 ## Provedores
 | Provedor | Configuração | Estado |
 |---|---|---|
-| Gmail | imap.gmail.com 993, pop.gmail.com 995, smtp.gmail.com 465, senha de app | predefinição pronta; **teste real pendente** |
+| Gmail | imap.gmail.com 993, pop.gmail.com 995, smtp.gmail.com 465, senha de app | **testado** (IMAP + SMTP 465; 14.559 mensagens, sem duplicar). POP3 não testado. "Todos os e-mails" ainda não baixado |
 | GMX | imap.gmx.com 993, mail.gmx.com 587 STARTTLS, cópia via APPEND | predefinição pronta; não testado |
 | Outlook.com / Microsoft 365 | exige OAuth | não suportado |

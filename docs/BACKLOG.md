@@ -42,7 +42,8 @@ Fora da Fase 1, de propósito: Contatos (Fase 3, precisa de contas reais); migra
 | 2.5 | Sincronização incremental idempotente (IMAP e POP3) | P0 | G | feito; testado no GreenMail |
 | 2.6 | Fila de envio com backoff, recuperação e decisão do usuário | P0 | M | feito; testado |
 | 2.7 | Contas na UI (cadastro, teste, fixação, sincronizar, envio de teste, desconectar) | P0 | M | feito; testado na UI contra GreenMail |
-| 2.8 | Teste em conta Gmail de teste | P0 | P | **pendente (gate)** |
+| 2.8 | Teste em conta Gmail real | P0 | P | feito: 14.559 mensagens, 0 duplicadas, 2ª sincronização sem novas, envio aceito |
+| 2.11 | Gmail: baixar "Todos os e-mails" sem baixar de novo (`X-GM-MSGID`) | P0 | M | **pendente**: arquivadas sem marcador ainda sem cópia local |
 | 2.9 | OAuth 2.0 | P2 | G | adiado por decisão do usuário |
 | 2.10 | CONDSTORE/QRESYNC, IDLE, sincronização de flags | P2 | M | depois |
 

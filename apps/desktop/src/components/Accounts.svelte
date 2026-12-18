@@ -284,6 +284,10 @@
     void listen<SyncProgress>(MAIL_EVENTS.syncProgress, (e) => {
       progress[e.payload.account_id] = e.payload;
     }).then((u) => unlisten.push(u));
+    // Vale também para a sincronização automática, que não passa por syncNow.
+    void listen<{ account_id: string }>(MAIL_EVENTS.syncDone, (e) => {
+      delete progress[e.payload.account_id];
+    }).then((u) => unlisten.push(u));
     for (const ev of MAIL_CHANGE_EVENTS) {
       void listen(ev, () => void load()).then((u) => unlisten.push(u));
     }

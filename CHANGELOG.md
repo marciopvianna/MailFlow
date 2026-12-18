@@ -4,7 +4,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
-### Fase 2: Mail Core (aguardando gate)
+### Fase 2: Mail Core (gate aprovado em 2026-12-18)
 
 - Contas reais IMAP ou POP3 + SMTP com senha ou senha de app, em Configurações → Contas, com predefinições Gmail e GMX, teste de conexão e fixação de certificado (ADR 0010).
 - Crates `mailflow-mail` (TLS, IMAP, POP3 próprio, SMTP, MIME) e `mailflow-engine` (sincronização incremental e fila de envio).
@@ -13,6 +13,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - Migration 0003 (schema v3). Deduplicação de `.eml` só contra um gêmeo íntegro no disco (corrige perda possível com gêmeo corrompido).
 - Dados do WebView2 dentro do perfil (`cache/webview`).
 - Testes de integração contra GreenMail em Docker, também no CI Linux.
+- Validado em conta Gmail real: 14.559 mensagens sem duplicar, segunda sincronização sem novas, envio aceito.
+- Corrigido: botão preso em "Sincronizando…" depois da sincronização automática.
 
 ### Fase 1: fundação (gate aprovado em 2026-12-18)
 

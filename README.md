@@ -4,7 +4,7 @@
 
 Cliente de e-mail desktop leve, com cara de conversa. Cada troca de e-mails vira uma linha do tempo, como num app de mensagens, sem caixas de entrada, enviados e lixeira na barra lateral. Os e-mails ficam no seu computador, com backup que você controla.
 
-> **Estado: Fase 2 (Mail Core).** Já conecta contas IMAP ou POP3 + SMTP (senha ou senha de app), baixa as mensagens para `.eml` locais e envia, sem apagar nada no servidor. As conversas na tela ainda são **dados sintéticos**: exibir as mensagens reais é a Fase 3. Testado contra um servidor local (GreenMail); teste em conta Gmail pendente. Veja o [roteiro](docs/ROADMAP.md).
+> **Estado: Fase 2 (Mail Core).** Já conecta contas IMAP ou POP3 + SMTP (senha ou senha de app), baixa as mensagens para `.eml` locais e envia, sem apagar nada no servidor. As conversas na tela ainda são **dados sintéticos**: exibir as mensagens reais é a Fase 3. Testado contra um servidor local (GreenMail) e numa conta Gmail real. No Gmail, mensagens arquivadas sem marcador ainda não são baixadas. Veja o [roteiro](docs/ROADMAP.md).
 
 ## O que já existe
 

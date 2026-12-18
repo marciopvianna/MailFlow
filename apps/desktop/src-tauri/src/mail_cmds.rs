@@ -275,7 +275,7 @@ async fn run_sync(
     busy: &Busy,
     id: &str,
 ) -> Result<SyncReport, CmdError> {
-    let Some(_guard) = busy.try_take(id) else {
+    let Some(guard) = busy.try_take(id) else {
         return Err(CmdError::new(
             "busy",
             "Esta conta já está sincronizando.".into(),
@@ -294,6 +294,9 @@ async fn run_sync(
             );
         })
         .await;
+    // Libera a conta antes do evento: quem recarrega a lista ao ouvir
+    // `mail_sync_done` não pode mais vê-la como sincronizando.
+    drop(guard);
     let _ = app.emit(
         "mail_sync_done",
         SyncDone {
