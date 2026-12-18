@@ -10,7 +10,9 @@ flowchart TD
     APP --> CORE["mailflow-core: entidades, DTOs, contratos, erros"]
     APP --> STOR["mailflow-storage: SQLite+FTS5, migrations, perfil, EML durável"]
     APP --> VAULT["mailflow-vault: cofre do SO"]
-    APP -.Fase 2.-> MAIL["mailflow-mail: IMAP/POP3/SMTP/MIME"]
+    APP --> ENG["mailflow-engine: sincronização e fila de envio"]
+    ENG --> MAIL["mailflow-mail: TLS/IMAP/POP3/SMTP/MIME"]
+    ENG --> STOR
     APP -.Fase 3.-> THREAD["mailflow-threading"]
     APP -.Fase 4.-> BACK["mailflow-backup"]
     APP -.Fase 5.-> SYNC["mailflow-sync"]
@@ -40,7 +42,18 @@ Linhas tracejadas: crates ainda não criados (criados apenas na fase em que ganh
 | visualizador | `src-tauri/src/viewer.rs` | protocolo `mfview`, CSP de resposta (ADR 0009) |
 | autoteste | `src-tauri/src/selftest.rs` | espião TCP + canário de IPC (só com `MAILFLOW_SELFTEST`) |
 
-Commands novos: `app_info`, `storage_status`, `storage_set_location {path}`, `storage_reset_location`, `vault_status`, e os do autoteste (`selftest_info`, `selftest_canary`, `selftest_finish`; inertes sem `MAILFLOW_SELFTEST`).
+## Fase 2 — o que entrou (ADR 0010)
+| Peça | Onde | Papel |
+|---|---|---|
+| modelo de conta | `mailflow-core/src/account.rs` | configuração validada e normalizada |
+| `mailflow-mail` | crates/mailflow-mail | adaptadores de protocolo, sem banco |
+| `mailflow-engine` | crates/mailflow-engine | sincronização idempotente, fila de envio, trait `Secrets` |
+| repositório | `mailflow-storage/src/mail.rs` | contas, pastas, localizações, fila (schema v3) |
+| commands | `src-tauri/src/mail_cmds.rs` | ponte UI ↔ engine ↔ cofre; laço de fundo a cada 60 s |
+
+Commands: `mail_accounts`, `mail_certificate_probe`, `mail_account_check`, `mail_account_add`, `mail_account_update`, `mail_account_remove`, `mail_mailboxes`, `mail_sync`, `mail_send`, `mail_outgoing`, `mail_outgoing_decide`. Eventos (só contagens e códigos): `mail_sync_progress`, `mail_sync_done`, `mail_queue_done`, `mail_outgoing_recovered`, `mail_accounts_changed`. A senha só atravessa o IPC no cadastro e na troca, em direção ao cofre.
+
+Commands novos da Fase 1: `app_info`, `storage_status`, `storage_set_location {path}`, `storage_reset_location`, `vault_status`, e os do autoteste (`selftest_info`, `selftest_canary`, `selftest_finish`; inertes sem `MAILFLOW_SELFTEST`).
 
 Eventos: `storage_recovered` (contagens da recuperação, sem nomes de arquivo) e `storage_warning` (`recovery_failed`). A recuperação roda numa thread própria, fora da thread da janela.
 

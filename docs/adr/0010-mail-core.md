@@ -1,0 +1,45 @@
+# ADR 0010 — Mail Core: bibliotecas, regras de segurança e testes
+
+- **Status:** aceita (Fase 2, 2026-12-18). Medido contra GreenMail 2.1.8 (Docker) no Windows. Gmail real: **pendente** (gate). Linux: só CI.
+
+## Contexto
+A Fase 2 precisa receber (IMAP e POP3) e enviar (SMTP) sem perder nem duplicar mensagens, guardar senhas só no cofre e nunca apagar nada no servidor (spec §5 e §9). OAuth ficou para depois (decisão do usuário): só senha ou senha de app.
+
+## Alternativas consideradas
+| Peça | Opções | Escolha |
+|---|---|---|
+| IMAP | async-imap 0.12; imap (síncrono, sem manutenção ativa); implementação própria | **async-imap** (tokio), só com comandos de leitura |
+| SMTP | lettre; mail-send 0.7 | **mail-send**: expõe as etapas (EHLO, MAIL, RCPT, DATA) e permite separar falha antes e depois do DATA; com lettre o resultado ambíguo não é distinguível |
+| POP3 | crates existentes (pouco mantidos, sem STLS ou sem limites) | **implementação própria** (`pop3.rs`), com limites de linha e de mensagem e testes de protocolo |
+| MIME | mail-parser 1.0 + mail-builder 2.0 | mesma família do mail-send, sem dependências de C |
+| TLS | rustls 0.23 + tokio-rustls + rustls-platform-verifier; native-tls | **rustls** com provedor `ring` (sem compilador C extra no Windows) |
+
+## Decisão
+- Crate `mailflow-mail` (adaptadores de protocolo, sem banco) e crate `mailflow-engine` (sincronização e fila, usa storage e um trait `Secrets`). O app Tauri só liga os dois ao cofre e à UI.
+- **Somente leitura no servidor:** IMAP usa `EXAMINE` e `BODY.PEEK[]`; não há `STORE`, `EXPUNGE`, `MOVE` nem `DELETE` no código. POP3 não tem `DELE`. A única escrita remota é `APPEND` da cópia enviada, quando a conta pede.
+- **Identidade:** IMAP (mailbox, UIDVALIDITY, UID); POP3 por UIDL, marcado como não confiável se vier repetido ou inválido (nesse caso a conta nunca terá remoção remota). `.eml` deduplicado por SHA-256, e só contra um gêmeo íntegro no disco.
+- **Ordem de gravação:** `.eml` durável primeiro (ADR 0007), localização depois. Uma queda entre os dois só gera um novo download que a deduplicação absorve (testado).
+- **Sumiço no servidor** vira `remote_state='gone'`; mudança de UIDVALIDITY marca as localizações antigas como `gone` e baixa de novo (deduplicado). Nada local é apagado.
+- **Resultado do SMTP:** falha antes do `354` → pode repetir (backoff 60 s × 2ⁿ, até 5 tentativas); 4xx/5xx explícito após o ponto final → falhou; qualquer outra falha depois do `354` → **incerto**, sem reenvio automático até o usuário decidir. Item em `sending` ao iniciar o app vira `uncertain`.
+- **Certificado:** confiança do sistema ou fixação explícita por SHA-256 do certificado, confirmada pelo usuário. Não existe modo "aceitar inválido". Sem queda para texto puro: STARTTLS não anunciado → erro `starttls_unavailable`.
+- **Privacidade no protocolo:** EHLO com `[127.0.0.1]` em vez do nome da máquina; timeout de 60 s (o padrão do mail-send é 1 h); eventos IPC só com contagens e códigos.
+- **Remover conta** só desconecta (`removed_at`) e apaga o segredo do cofre; `.eml` e índice ficam.
+- **Dados do WebView2** passam para `cache/webview` dentro do perfil: duas instâncias com argumentos diferentes do navegador (dev e release) não podem dividir a mesma pasta (erro 0x8007139F observado no autoteste).
+
+## Consequências e riscos
+- `rustls::crypto::ring::default_provider` está **obsoleto desde rustls 0.23.48** (sem troca de chaves pós-quântica). Usado com `#[allow(deprecated)]`. Trocar para `aws-lc-rs` exige CMake/NASM no build do Windows; reavaliar antes da Fase 7.
+- Sem CONDSTORE/QRESYNC: flags de mensagens já baixadas não são atualizadas, e cada sincronização lista todos os UIDs da pasta (custo cresce com o tamanho da pasta).
+- Mensagem acima de 256 MiB falha o lote da pasta (erro `too_large`) e bloqueia o avanço dela até haver tratamento por mensagem.
+- Itens incertos só aparecem em Configurações → Contas até a Fase 3.
+- OAuth adiado: Outlook.com e contas Microsoft 365 não funcionam; Gmail só com senha de app (exige verificação em 2 etapas).
+
+## Achados do GreenMail 2.1.8 (afetam testes, não o produto)
+- `RFC822.SIZE` conta só o corpo; o tamanho anunciado é tratado como estimativa em todo o código.
+- Não anuncia STARTTLS em nenhum protocolo (usado para testar a recusa).
+- Remove o CRLF final antes do ponto ao guardar; recriar uma pasta no mesmo segundo repete a UIDVALIDITY (por isso o teste simula a troca no banco).
+- O `DELETE` do async-imap perde a conexão contra ele (o comando bruto funciona). O produto não usa `DELETE`.
+
+## Evidência
+- `cargo test -p mailflow-mail --test greenmail -- --ignored --test-threads=1`: 5/5.
+- `cargo test -p mailflow-engine --test greenmail -- --ignored --test-threads=1`: 8/8 (≈147 s). Cobre: duas sincronizações sem duplicar, queda entre `.eml` e localização, troca de UIDVALIDITY, POP3, envio único com cópia, servidor que cai depois do DATA (incerto, sem reenvio) e antes do DATA (repetição com backoff), senha errada.
+- Teste manual da UI release contra o GreenMail (2026-12-18): cadastro com certificado fixado, 12 mensagens em 2 pastas, segunda sincronização sem novas, envio aceito com exatamente 1 cópia na caixa do destinatário, desconectar sem deixar credencial no cofre e mantendo os 13 `.eml`.

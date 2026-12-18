@@ -28,6 +28,16 @@
 - **Arquivos `.eml`**: nome sempre UUID; nunca sobrescritos; nada vindo do conteúdo entra em caminho.
 - `cargo audit` e `pnpm audit` (2026-12-18): nenhuma vulnerabilidade; 3 avisos "sem manutenção" na pilha zbus (só Linux), registrados no ADR 0008.
 
+## Fase 2 — controles aplicados e testados (ADR 0010)
+- **Nada é apagado no servidor**: o código não tem `STORE`, `EXPUNGE`, `MOVE`, `DELETE` (IMAP) nem `DELE` (POP3); leitura com `BODY.PEEK[]`.
+- **TLS obrigatório**: confiança do sistema ou certificado fixado por SHA-256 com confirmação do usuário; sem modo "aceitar inválido"; STARTTLS ausente é erro, nunca texto puro. Testado (pin errado e certificado autoassinado recusados).
+- **Credenciais**: senha só no cofre, chave sem endereço de e-mail; removida ao desconectar (verificado no Gerenciador de Credenciais). Erros guardados e enviados à UI são códigos estáveis, nunca texto do servidor.
+- **SMTP ambíguo nunca é reenviado sozinho** (testado com servidor que cai depois do DATA).
+- **EHLO** sem o nome da máquina.
+- Dados do WebView2 dentro do perfil (`cache/webview`); autoteste de isolamento repetido depois da mudança: 0 requisições, 0 pré-conexões, 0 IPC.
+
+Riscos conhecidos da Fase 2: provedor `ring` do rustls obsoleto (sem pós-quântico); sem OAuth; senha em memória sem zeroização.
+
 Riscos conhecidos: WebKitGTK sem teste de isolamento; segredos sem zeroização em memória; o sanitizador HTML (camada extra) só chega na Fase 3.
 
 ## Checklist permanente

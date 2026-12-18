@@ -30,9 +30,21 @@ Cursor opaco = base64 de `(last_at, id)` (keyset). Nunca `OFFSET`.
 | `eml_objects` | id (UUID = nome do arquivo), account_key (UUID), rel_path (único), sha256, size, availability (`complete`/`missing`), stored_at | único em (account_key, sha256): deduplicação |
 | `storage_journal` | id, account_key, tmp_path, final_path, state (`writing`/`synced`), sha256, size, created_at | linha existe só durante uma escrita; ver docs/STORAGE.md |
 
-`eml_objects` ainda não se liga a `messages` (sintética). A ligação vem na Fase 2, com contas reais.
+`eml_objects` ainda não se liga a `messages` (sintética). A ligação vem na Fase 3 (conversas reais).
+
+## Esquema v3 (Fase 2, migration `0003_mail_core.sql`)
+| Tabela | Colunas principais | Observações |
+|---|---|---|
+| `mail_accounts` | id, settings_json, enabled, created_at, removed_at, last_sync_at, last_error, pop3_uidl_reliable | senha nunca aqui (cofre); remover só preenche `removed_at`; `last_error` é código estável |
+| `mailboxes` | id, account_id, name, delimiter, role, selectable, sync_enabled, uid_validity, uid_next, present, last_sync_at | único em (account_id, name); pasta que some fica `present=0` |
+| `message_locations` | (mailbox_id, uid_validity, uid) PK, eml_id, flags, internal_date, first_seen_at, remote_state | `WITHOUT ROWID`; `gone` só registra, nada local é apagado |
+| `pop3_messages` | (account_id, uidl) PK, eml_id, first_seen_at, remote_state | `WITHOUT ROWID` |
+| `mail_messages` | eml_id PK, account_id, message_id, in_reply_to, subject, from_addr, from_name, sent_date, has_attachments | resumo reprocessável a partir do `.eml` (base da Fase 3) |
+| `outgoing_queue` | id, account_id, eml_id, envelope_json, state, attempts, next_attempt_at, last_error, last_code, sent_copy | estados `queued/sending/accepted/failed/uncertain/cancelled` |
+
+Chaves estrangeiras para `eml_objects` usam `ON UPDATE CASCADE`: quando um gêmeo corrompido é substituído, o id do objeto muda e as referências acompanham.
 
 ## Esquema alvo (Fases 2–5, proposta)
-accounts, identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts, **calendar_events** (uid, sequence, method, organizer, dtstart, dtend, tzid, rrule_text, location, status, my_partstat, attendees_json, message_id, conversation_id; único em (account_id, uid)).
+identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts, **calendar_events** (uid, sequence, method, organizer, dtstart, dtend, tzid, rrule_text, location, status, my_partstat, attendees_json, message_id, conversation_id; único em (account_id, uid)).
 
 Recuperação do índice a partir dos `.eml` e restauração via SQLite Backup API: Fase 1/4.

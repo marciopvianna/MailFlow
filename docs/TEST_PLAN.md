@@ -11,7 +11,9 @@
 | 1 | Cofre | ida e volta no cofre real do SO (`mailflow-vault/tests/native.rs`, `--ignored`) |
 | 1 | Isolamento | `scripts/selftest-isolation.ps1`: fixture hostil no WebView2 real, 3 modos (produção, só camadas, controle positivo) |
 | 1 | Acessibilidade | contraste dos tokens nos 2 temas (`contrast.test.ts`, texto 4,5:1, componentes 3:1); foco/teclado manual |
-| 2 | Integração | servidor IMAP/POP3/SMTP de teste local (ex.: GreenMail/Dovecot em container **só no ambiente de teste**), UIDVALIDITY mudando, SMTP ambíguo |
+| 2 | Protocolo (unitário) | POP3 e SMTP contra servidores falsos em memória: dot-stuffing, limites, UIDL, queda antes/depois do DATA, timeout, RCPT recusado |
+| 2 | Integração | GreenMail 2.1.8 em Docker (`tests/greenmail/compose.yaml`, **só teste**): `mailflow-mail` 5 testes, `mailflow-engine` 8 testes (sem duplicar, queda entre `.eml` e localização, UIDVALIDITY, POP3, fila, SMTP ambíguo, senha errada) |
+| 2 | Conta real | Gmail de teste autorizado pelo usuário, só leitura + envio para o próprio endereço; feito pela UI, senha digitada pelo usuário |
 | 3 | Threading/ics | fixtures MIME e .ics (fusos, recorrência, CANCEL, SEQUENCE, malformados) |
 | 4 | Backup | interrompido, manifesto ausente, corrupção, chave errada, quota |
 | 5 | Sync | 2–3 dispositivos, fora de ordem, duplicados, relógios diferentes |
@@ -21,4 +23,4 @@
 `tests/fixtures/`: somente sintéticas ou anonimizadas. Nunca e-mails pessoais.
 
 ## CI (`.github/workflows/ci.yml`, Fase 1)
-Runners Windows e Linux separados: svelte-check, vitest, build do frontend, fmt, clippy `-D warnings`, `cargo test`; job de `pnpm audit --prod` e `cargo audit`. Linux não valida Windows nem Android. Ficam fora do CI (exigem desktop ou cofre real): autoteste de isolamento, benchmark e teste do cofre nativo.
+Runners Windows e Linux separados: svelte-check, vitest, build do frontend, fmt, clippy `-D warnings`, `cargo test`; job de `pnpm audit --prod` e `cargo audit`. Linux não valida Windows nem Android. No Linux, um passo sobe o GreenMail e roda os testes de integração da Fase 2. Ficam fora do CI (exigem desktop, cofre real ou conta real): autoteste de isolamento, benchmark, teste do cofre nativo e conta Gmail.

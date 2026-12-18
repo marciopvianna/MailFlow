@@ -4,6 +4,16 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+### Fase 2: Mail Core (aguardando gate)
+
+- Contas reais IMAP ou POP3 + SMTP com senha ou senha de app, em Configurações → Contas, com predefinições Gmail e GMX, teste de conexão e fixação de certificado (ADR 0010).
+- Crates `mailflow-mail` (TLS, IMAP, POP3 próprio, SMTP, MIME) e `mailflow-engine` (sincronização incremental e fila de envio).
+- Nada é apagado no servidor; mensagens que somem ficam marcadas, nunca removidas localmente.
+- Envio com estados aceito, falhou e incerto; incerto nunca é reenviado sem decisão do usuário.
+- Migration 0003 (schema v3). Deduplicação de `.eml` só contra um gêmeo íntegro no disco (corrige perda possível com gêmeo corrompido).
+- Dados do WebView2 dentro do perfil (`cache/webview`).
+- Testes de integração contra GreenMail em Docker, também no CI Linux.
+
 ### Fase 1: fundação (gate aprovado em 2026-12-18)
 
 - Perfil de dados: pasta padrão, modo portátil (arquivo `portable`), pasta escolhida em Configurações (nova ou vazia, vale no próximo início) e `MAILFLOW_DATA_DIR`; recusa de unidade de rede, mídia removível e pastas sincronizadas; bloqueio de instância (ADR 0006).

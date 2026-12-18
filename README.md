@@ -4,7 +4,7 @@
 
 Cliente de e-mail desktop leve, com cara de conversa. Cada troca de e-mails vira uma linha do tempo, como num app de mensagens, sem caixas de entrada, enviados e lixeira na barra lateral. Os e-mails ficam no seu computador, com backup que você controla.
 
-> **Estado: Fase 1 (fundação).** O app ainda abre com **dados sintéticos** gerados localmente. Ainda não conecta contas reais, não envia e não recebe e-mails. A fundação para isso já está pronta e testada: armazenamento `.eml` durável, cofre do sistema e visualizador isolado. Veja o [roteiro](docs/ROADMAP.md).
+> **Estado: Fase 2 (Mail Core).** Já conecta contas IMAP ou POP3 + SMTP (senha ou senha de app), baixa as mensagens para `.eml` locais e envia, sem apagar nada no servidor. As conversas na tela ainda são **dados sintéticos**: exibir as mensagens reais é a Fase 3. Testado contra um servidor local (GreenMail); teste em conta Gmail pendente. Veja o [roteiro](docs/ROADMAP.md).
 
 ## O que já existe
 
@@ -15,6 +15,7 @@ Cliente de e-mail desktop leve, com cara de conversa. Cada troca de e-mails vira
 - Tela Configurações com aparência, armazenamento (pasta, espaço, integridade dos arquivos) e teste do cofre do sistema.
 - Armazenamento de `.eml` à prova de queda: cada mensagem é gravada inteira ou não é gravada, e a verificação no início corrige o que um travamento deixar para trás ([ADR 0007](docs/adr/0007-armazenamento-eml-duravel.md)).
 - Senhas e tokens só no cofre do sistema (Gerenciador de Credenciais no Windows, Secret Service no Linux) ([ADR 0008](docs/adr/0008-cofre-de-credenciais.md)).
+- Contas de e-mail em Configurações → Contas: teste de conexão, certificado fixado quando o servidor usa um autoassinado, sincronização, envio de teste e desconexão que mantém as mensagens ([ADR 0010](docs/adr/0010-mail-core.md)).
 - Conteúdo de e-mail exibido isolado, sem scripts e sem rede; a janela do app não acessa a internet ([ADR 0009](docs/adr/0009-visualizador-isolado.md)).
 
 ## Pilha
@@ -34,6 +35,12 @@ pnpm build        # executável release em target/release/
 
 cargo test -p mailflow-vault -- --ignored                                     # cofre real do SO
 powershell -ExecutionPolicy Bypass -File scripts\selftest-isolation.ps1     # isolamento no WebView2 (após pnpm build)
+
+# integração de e-mail contra o GreenMail (servidor de teste local, só para testes)
+docker compose -f tests/greenmail/compose.yaml up -d
+cargo test -p mailflow-mail --test greenmail -- --ignored --test-threads=1
+cargo test -p mailflow-engine --test greenmail -- --ignored --test-threads=1
+docker compose -f tests/greenmail/compose.yaml down
 ```
 
 Os dados ficam fora do repositório: no Windows em `%LOCALAPPDATA%\MailFlow-dev`, no Linux em `~/.local/share/mailflow-dev` (o banco em `database/mailflow.sqlite3`). Outras opções:
@@ -51,7 +58,7 @@ Metas: até 100 MB sem contas e até 150 MB em uso normal, somando todos os proc
 ## Documentação
 
 - [Produto](docs/PRODUCT.md), [Arquitetura](docs/ARCHITECTURE.md), [Interface](docs/UI_UX.md), [Design system](docs/DESIGN_SYSTEM.md)
-- [Banco de dados](docs/DATABASE.md), [Armazenamento](docs/STORAGE.md), [Segurança](docs/SECURITY.md), [Plano de testes](docs/TEST_PLAN.md)
+- [Protocolos de e-mail](docs/MAIL_PROTOCOLS.md), [Banco de dados](docs/DATABASE.md), [Armazenamento](docs/STORAGE.md), [Segurança](docs/SECURITY.md), [Plano de testes](docs/TEST_PLAN.md)
 - [Especificação mestre](docs/SPEC_MESTRE.md) e [decisões (ADRs)](docs/adr/)
 
 ## Contribuir

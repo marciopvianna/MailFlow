@@ -3,7 +3,7 @@
 # Não roda no CI (exigem sessão de desktop/cofre real; executados à mão no
 # Windows e registrados em docs/PERFORMANCE.md e docs/SECURITY.md):
 #   scripts/selftest-isolation.ps1, scripts/bench-windows.ps1,
-#   cargo test -p mailflow-vault -- --ignored
+#   cargo test -p mailflow-vault -- --ignored, teste em conta real de e-mail
 name: CI
 
 on:
@@ -57,6 +57,20 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+
+      # Integração da Fase 2 contra GreenMail (servidor de teste, só no CI/teste).
+      # Só no Linux: o runner Windows não roda contêineres Linux.
+      - name: GreenMail (integração IMAP/POP3/SMTP)
+        if: runner.os == 'Linux'
+        run: |
+          docker compose -f tests/greenmail/compose.yaml up -d
+          for i in $(seq 1 60); do
+            (exec 3<>/dev/tcp/127.0.0.1/3993) 2>/dev/null && break
+            sleep 2
+          done
+          cargo test -p mailflow-mail --test greenmail --locked -- --ignored --test-threads=1
+          cargo test -p mailflow-engine --test greenmail --locked -- --ignored --test-threads=1
+          docker compose -f tests/greenmail/compose.yaml down
 
   audit:
     runs-on: ubuntu-24.04

@@ -113,6 +113,21 @@ Leitura: a fundação não mudou a memória de forma mensurável. As diferenças
 
 Ressalva: durante parte desta medição rodei `cargo test` (cerca de 1 min de CPU) em paralelo. Os números de memória são da árvore de processos do app e não incluem o compilador. Os tempos de início podem ter sido afetados; o maior deles (437 ms) ainda está muito abaixo da meta de 2 s.
 
+
+## Fase 2: nova medição (2026-12-18, 11:06–11:14)
+
+Mesmo método e roteiro, só `empty` e `small` (os cenários com dados sintéticos não exercitam e-mail real). Mudanças no executável: crates `mailflow-mail` e `mailflow-engine` (rustls, async-imap, mail-send, mail-parser), runtime tokio com laço de fundo a cada 60 s, tela de Contas e dados do WebView2 em `cache/webview`. Nenhuma conta cadastrada. Arquivo bruto: [windows-20261218-110620-summary.csv](../benchmarks/results/windows-20261218-110620-summary.csv).
+
+| Cenário | Início (mediana; mín.–máx.) | Ocioso (mediana; faixa) | Pico máximo | Fase 1 (ocioso) | Meta | Situação |
+|---|---|---|---|---|---|---|
+| `empty` | 433 ms; 426–439 | **75,3 MB**; 73,4–76,3 | 77,8 MB | 72,3 MB | ≤ 100 MB | atendida |
+| `small` | 397 ms; 376–412 | **121,7 MB**; 118,5–124,2 | 165,7 MB (transitório) | 120,2 MB | ≤ 120 MB | **estourada**: 2 de 3 execuções acima (121,7 e 124,2) |
+
+CPU ociosa ≤ 0,07 %. Picos por fase em `small`: conversa de 500 mensagens 110,4 MB, busca 137,5 MB. O pico de 165,7 MB foi da primeira execução (as outras duas: 137,5 e 139,8 MB), no mesmo ponto de remontagem da lista descrito na Fase 0.
+
+Leitura: +1,5 a +3 MB na mediana, dentro da variação entre execuções, mas o cenário `small` passou da meta de 120 MB na mediana. Não oculto: a meta de 1 conta / 1.000 e-mails está **estourada por 1,7 MB** nesta medição. A redução sem mexer na interface continua sendo `--disable-gpu` (cerca de −18 MB, medido na Fase 0; custo de CPU e fluidez não medido). Decisão do usuário pendente.
+
+**Medição pontual com conta real de teste** (GreenMail, release, depois de cadastrar, sincronizar 12 mensagens, enviar e desconectar pela UI; sem o roteiro do benchmark): 7 processos, **107 MB** de working set privado somado, mesmo método do script. Uso com conta Gmail real: não medido.
 ## Consultas SQLite
 
 [`mailflow-sqlbench`](../crates/mailflow-storage/src/bin/mailflow-sqlbench.rs), em release, 50 execuções por consulta depois de um aquecimento. Saídas completas: [50k](../benchmarks/results/sqlbench-50k-20261218.txt) e [100k](../benchmarks/results/sqlbench-100k-20261218.txt).
@@ -158,7 +173,7 @@ As duas medições têm limites que impedem tirar conclusões mais amplas:
 - Bandeja do sistema.
 - Instalador.
 - Renderização de HTML de e-mail.
-- Sync.
+- Sync com conta real grande (só GreenMail, 12 mensagens).
 - Anexos.
 
 Cada item entra na fase em que o recurso correspondente existir.

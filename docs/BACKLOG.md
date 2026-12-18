@@ -32,5 +32,19 @@ Prioridade: P0 = bloqueia o gate da fase; P1 = esperado na fase; P2 = desejável
 
 Fora da Fase 1, de propósito: Contatos (Fase 3, precisa de contas reais); migração da pasta de dados com cópia/verificação; sanitizador HTML (Fase 3).
 
-## Fases 2–7
+## Fase 2 — Mail Core
+| # | Item | Prio | Tam | Estado |
+|---|---|---|---|---|
+| 2.1 | Modelo de conta validado (`mailflow-core`) | P0 | P | feito |
+| 2.2 | TLS com certificado do sistema ou fixado; STARTTLS sem queda | P0 | M | feito; testado |
+| 2.3 | IMAP somente leitura, POP3 próprio, SMTP com resultado incerto, MIME | P0 | G | feito; SMTP 587 STARTTLS sem teste no caminho feliz |
+| 2.4 | Schema v3 e repositório | P0 | M | feito |
+| 2.5 | Sincronização incremental idempotente (IMAP e POP3) | P0 | G | feito; testado no GreenMail |
+| 2.6 | Fila de envio com backoff, recuperação e decisão do usuário | P0 | M | feito; testado |
+| 2.7 | Contas na UI (cadastro, teste, fixação, sincronizar, envio de teste, desconectar) | P0 | M | feito; testado na UI contra GreenMail |
+| 2.8 | Teste em conta Gmail de teste | P0 | P | **pendente (gate)** |
+| 2.9 | OAuth 2.0 | P2 | G | adiado por decisão do usuário |
+| 2.10 | CONDSTORE/QRESYNC, IDLE, sincronização de flags | P2 | M | depois |
+
+## Fases 3–7
 Ver ROADMAP.md; detalhar ao fim do gate anterior.

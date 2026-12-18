@@ -1,27 +1,40 @@
 # Protocolos de e-mail
 
-Status: **proposta** — implementação na Fase 2. Regras normativas: spec §5 e §9.
+Status: **implementado na Fase 2** (ADR 0010), medido contra GreenMail 2.1.8. Conta real (Gmail): pendente. Regras normativas: spec §5 e §9.
+
+## O que existe
+| Peça | Onde | Estado |
+|---|---|---|
+| TLS (sistema ou certificado fixado), STARTTLS sem queda para texto puro | `crates/mailflow-mail/src/tls.rs` | testado (GreenMail; recusa de STARTTLS ausente testada) |
+| IMAP: LIST, EXAMINE, UID SEARCH, UID FETCH `BODY.PEEK[]`, APPEND | `imap.rs` | testado |
+| POP3 próprio: CAPA, USER/PASS, STAT, UIDL, LIST, RETR, STLS | `pop3.rs` | testado (GreenMail só com TLS implícito; STLS só em teste unitário) |
+| SMTP: envio com classificação aceito/falhou/incerto | `smtp.rs` | testado (GreenMail 465; servidor falso para quedas). **587 + STARTTLS no caminho feliz: não testado** |
+| MIME: resumo de cabeçalhos e montagem de texto simples | `mime.rs` | testado |
+| Sincronização incremental e fila de envio | `crates/mailflow-engine` | testado |
 
 ## IMAP
-- Identidade de mensagem no servidor: (conta, mailbox, UIDVALIDITY, UID). Mudança de UIDVALIDITY → ressincronizar a mailbox, sem apagar EML locais.
-- Capacidades usadas quando anunciadas e testadas: IDLE, CONDSTORE/QRESYNC, MOVE, UIDPLUS, SPECIAL-USE. Fallback: polling com backoff, COPY+STORE \Deleted + UID EXPUNGE (só com UIDPLUS; sem UIDPLUS, remoção automática bloqueada).
-- Uma conexão IDLE por conta + uma de trabalho; limites globais configuráveis.
-- Gmail: labels = múltiplas localizações da mesma mensagem (X-GM-MSGID quando disponível).
+- Identidade: (conta, mailbox, UIDVALIDITY, UID). Mudança de UIDVALIDITY marca as localizações antigas como `gone` e baixa de novo; a deduplicação por SHA-256 evita cópia nova no disco.
+- Só leitura: `EXAMINE` e `BODY.PEEK[]` (não marca como lida). Pastas virtuais (`\All`, `\Flagged`) não são baixadas, para não duplicar o Gmail.
+- Lotes de 50 mensagens ou 16 MiB estimados.
+- Ainda não usados: IDLE, CONDSTORE/QRESYNC, MOVE, UIDPLUS, X-GM-MSGID. A sincronização roda a cada 15 min (ou ao clicar em Sincronizar).
+- Remoção remota: não existe no código (Fase 4, com a política de retenção).
 
 ## POP3
-- UIDL obrigatório para download incremental e remoção. Sem UIDL confiável: só download, sem exclusão automática.
-- Políticas: manter no servidor (padrão), remover após N dias, só local (consentimento explícito).
-- Dispositivo principal de recebimento por conta (Fase 5).
+- UIDL obrigatório; repetido ou inválido → conta marcada `pop3_uidl_reliable=0` e mensagens repetidas são sempre baixadas de novo (a deduplicação absorve). Sem `DELE`.
 
 ## SMTP
-- Envio pela fila persistente; estados enviando/aceito pelo servidor/falhou/incerto.
-- Falha após DATA sem resposta = **incerto**: nada de reenvio automático.
-- Cópia em Enviados via APPEND só se o provedor não salvar sozinho (detectar por conta).
-- Respostas a convites (ADR 0004): `multipart/alternative` com `text/calendar; method=REPLY`.
+- Fila persistente (`outgoing_queue`): `queued → sending → accepted | failed | uncertain`; `cancelled` por decisão do usuário.
+- Falha antes do `354`: nova tentativa com backoff 60 s × 2ⁿ, até 5. 4xx/5xx após o ponto final: falhou. Qualquer outra falha após o `354`: **incerto**, sem reenvio automático. Reenviar ou descartar é decisão explícita (com confirmação extra).
+- "Aceita pelo servidor" nunca é exibido como "entregue".
+- Cópia em Enviados: `ServerSaves` (Gmail), `Append` (IMAP, com `\Seen`) ou `None`.
 
 ## Transporte e autenticação
-- TLS com validação normal; sem fallback para texto puro; sem aceitar certificado inválido por padrão.
-- OAuth 2.0 + PKCE no navegador externo (Gmail/Microsoft: verificar escopos e requisitos de verificação antes de anunciar suporte).
+- Senha ou senha de app, guardada só no cofre do SO (chave `<uuid da conta>:password`, sem endereço).
+- OAuth 2.0 + PKCE: **adiado** (decisão do usuário). Contas Microsoft não funcionam sem ele.
 
-## Bibliotecas candidatas (avaliar na Fase 2)
-async-imap (ou alternativa mantida), lettre, mail-parser, mail-builder, rustls, oauth2, keyring. POP3: avaliar crates; se nenhum for adequado, implementação própria com testes de protocolo.
+## Provedores
+| Provedor | Configuração | Estado |
+|---|---|---|
+| Gmail | imap.gmail.com 993, pop.gmail.com 995, smtp.gmail.com 465, senha de app | predefinição pronta; **teste real pendente** |
+| GMX | imap.gmx.com 993, mail.gmx.com 587 STARTTLS, cópia via APPEND | predefinição pronta; não testado |
+| Outlook.com / Microsoft 365 | exige OAuth | não suportado |
