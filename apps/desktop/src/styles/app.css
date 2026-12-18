@@ -13,6 +13,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .55; }
 :focus-visible { outline: 2px solid var(--mf-accent-ink); outline-offset: 2px; }
+/* Na faixa cobalto o traço escuro do limão some: usar o limão (7,86:1). */
+.slab :focus-visible { outline-color: var(--mf-accent); }
 svg { flex: none; }
 
 /* ---------- casca ---------- */
@@ -296,10 +298,9 @@ svg { flex: none; }
 .set-path { margin-top: 14px; }
 .set-path label { display: block; font-size: 14px; font-weight: 700; margin-bottom: 6px; }
 .set-path input {
-  flex: 1; min-width: 260px; border: 1px solid var(--mf-line); border-radius: 8px; padding: 7px 10px;
+  flex: 1; min-width: 260px; border: 1px solid var(--mf-control-line); border-radius: 8px; padding: 7px 10px;
   background: var(--mf-paper); color: var(--mf-ink); font: inherit; font-size: 14px; min-height: 36px;
 }
-.set-path input:focus-visible { outline: 2px solid var(--mf-sent); outline-offset: 1px; }
 .settings .kv dd { margin: 0; }
 .settings .path { font-size: 13px; word-break: break-all; }
 .settings .muted { color: var(--mf-ink-2); }

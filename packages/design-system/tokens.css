@@ -16,6 +16,7 @@
   --mf-desk: light-dark(#F1F0F4, #15131F);
   --mf-received: light-dark(#FFFFFF, #262236);
   --mf-line: light-dark(#DFDDE6, #302B42);
+  --mf-control-line: light-dark(#85829A, #77729A); /* borda de campos: ≥ 3:1 (WCAG 1.4.11) */
   --mf-hover: light-dark(#EFEDF5, #252135);
   --mf-selected: color-mix(in srgb, var(--mf-sent) 14%, var(--mf-paper));
   --mf-danger: light-dark(#B3261E, #FF8A80);
