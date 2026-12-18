@@ -61,6 +61,7 @@ export interface MessageItem {
   body: string;
   /** O corpo é só o texto conversacional; o completo vem de messageFullText. */
   trimmed: boolean;
+  has_original: boolean;
   attachment: { name: string; size: number } | null;
   invite: Invite | null;
 }
@@ -122,6 +123,23 @@ export const conversationGet = (id: number) => invoke<ConversationSummary>('conv
 export const messagesPage = (conversationId: number, cursor: string | null, limit: number) =>
   invoke<Page<MessageItem>>('messages_page', { conversationId, cursor, limit });
 export const messageFullText = (id: number) => invoke<string>('message_full_text', { id });
+export interface MailAddr {
+  name: string | null;
+  email: string;
+}
+export interface OriginalMeta {
+  subject: string | null;
+  from: MailAddr | null;
+  to: MailAddr[];
+  cc: MailAddr[];
+  date: number | null;
+  attachments: { name: string; size: number }[];
+  remote_blocked: number;
+  html: boolean;
+}
+export const messageOriginalMeta = (id: number) => invoke<OriginalMeta>('message_original_meta', { id });
+export const openOriginalWindow = (id: number) => invoke<void>('open_original_window', { id });
+export const originalViewUrl = (id: number) => invoke<string>('original_view_url', { id });
 export const foldersList = () => invoke<Folder[]>('folders_list');
 export const folderCreate = (name: string, parentId: number | null) =>
   invoke<Folder>('folder_create', { name, parentId });

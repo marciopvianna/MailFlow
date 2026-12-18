@@ -237,6 +237,7 @@ impl Store {
                         sent_at: r.get(5)?,
                         body: r.get(6)?,
                         trimmed: false,
+                        has_original: false,
                         attachment: att_name.map(|name| Attachment {
                             name,
                             size: att_size.unwrap_or(0) as u64,

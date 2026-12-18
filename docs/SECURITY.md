@@ -38,7 +38,12 @@
 
 Riscos conhecidos da Fase 2: provedor `ring` do rustls obsoleto (sem pós-quântico); sem OAuth; senha em memória sem zeroização.
 
-Riscos conhecidos: WebKitGTK sem teste de isolamento; segredos sem zeroização em memória; o sanitizador HTML (camada extra) só chega na Fase 3.
+Fase 3 ("Ver original", ADR 0009 adendo):
+- HTML sanitizado com ammonia antes do `mfview`: sem scripts, handlers, frames, objetos, formulários, SVG nem links navegáveis; imagens só `cid:` (convertidas em `data:`, PNG/JPEG/GIF/WebP/BMP, até 2 MiB cada e 12 MiB no total) ou `data:image/`; imagens e `url()` remotos retirados e contados.
+- Janela própria (`original-<id>`) com as mesmas camadas da principal (mesma pasta e mesmos argumentos do WebView, portanto sem rede no release); só os cabeçalhos passam pelo IPC.
+- Diagnóstico sobre 14.580 mensagens reais: 0 pânicos; 0 `<script`, handler `on*`, frame/objeto, formulário ou SVG no documento final.
+
+Riscos conhecidos: WebKitGTK sem teste de isolamento; segredos sem zeroização em memória; links de e-mail não abrem no visualizador; imagens externas ainda sem opção de carregar.
 
 ## Checklist permanente
 - [ ] Nenhum segredo/body/assunto/destinatário em logs ou eventos.

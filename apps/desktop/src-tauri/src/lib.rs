@@ -34,6 +34,27 @@ fn webview_network_blocked(selftest: Option<&selftest::SelfTest>) -> bool {
     }
 }
 
+/// Pasta de dados e argumentos do WebView2, iguais para todas as janelas:
+/// janelas que dividem a pasta com argumentos diferentes falham ao abrir
+/// (0x8007139F). Dados dentro do perfil: o modo portátil não grava em
+/// %LOCALAPPDATA% e perfis diferentes não disputam a mesma pasta.
+pub fn webview_env(app: &tauri::AppHandle) -> (std::path::PathBuf, String) {
+    let st = app.state::<AppState>();
+    let mut args = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .and_then(|w| w.additional_browser_args.clone())
+        .unwrap_or_default();
+    if webview_network_blocked(st.selftest.as_deref()) {
+        args = format!("{args} {NO_NETWORK_ARGS}");
+    }
+    let dir = st.profile.location.root.join("cache").join("webview");
+    (dir, args.trim().to_string())
+}
+
 pub struct AppState {
     pub store: Arc<Mutex<Store>>,
     pub profile: Profile,
@@ -142,9 +163,13 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         .manage(state)
-        .register_uri_scheme_protocol(viewer::SCHEME, |ctx, req| {
-            let st = ctx.app_handle().state::<AppState>();
-            viewer::handle(st.selftest.as_deref(), &req)
+        .register_asynchronous_uri_scheme_protocol(viewer::SCHEME, |ctx, req, responder| {
+            // Leitura do .eml e sanitização fora da thread da janela.
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let st = app.state::<AppState>();
+                responder.respond(viewer::handle(&st, &req));
+            });
         })
         .setup(move |app| {
             // A janela é criada aqui (create: false na configuração) para
@@ -157,23 +182,10 @@ pub fn run() {
                 .find(|w| w.label == "main")
                 .cloned()
                 .ok_or("janela principal ausente na configuração")?;
-            let mut args = config.additional_browser_args.clone().unwrap_or_default();
-            if webview_network_blocked(app.state::<AppState>().selftest.as_deref()) {
-                args = format!("{args} {NO_NETWORK_ARGS}");
-            }
-            // Dados do WebView2 dentro do perfil: o modo portátil não grava em
-            // %LOCALAPPDATA% e perfis diferentes (testes, portátil) não
-            // disputam a mesma pasta com argumentos de navegador diferentes.
-            let webview_dir = app
-                .state::<AppState>()
-                .profile
-                .location
-                .root
-                .join("cache")
-                .join("webview");
+            let (dir, args) = webview_env(app.handle());
             tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
-                .data_directory(webview_dir)
-                .additional_browser_args(args.trim())
+                .data_directory(dir)
+                .additional_browser_args(&args)
                 .build()?;
 
             if app.state::<AppState>().selftest.is_some() {
@@ -221,6 +233,9 @@ pub fn run() {
             commands::conversation_get,
             commands::messages_page,
             commands::message_full_text,
+            commands::message_original_meta,
+            commands::open_original_window,
+            commands::original_view_url,
             commands::folders_list,
             commands::folder_create,
             commands::folder_rename,

@@ -5,11 +5,13 @@
 //! com `sandbox=""` (sem scripts, formulários, pop-ups nem navegação; origem
 //! opaca) e com uma CSP de resposta que bloqueia qualquer recurso externo.
 //!
-//! Fase 1: só existem as fixtures do autoteste. A Fase 3 servirá aqui o HTML
-//! sanitizado das mensagens, pelo mesmo caminho e com os mesmos cabeçalhos.
+//! Serve as fixtures do autoteste (`/selftest/isolation`) e, na Fase 3, o
+//! original de cada mensagem (`/message/<id>`): o `.eml` é lido do disco,
+//! conferido pelo SHA-256 e o HTML sanitizado (`mailflow_mail::html`).
 
 use tauri::http::{Request, Response, StatusCode, header};
 
+use crate::AppState;
 use crate::selftest::SelfTest;
 
 pub const SCHEME: &str = "mfview";
@@ -29,23 +31,53 @@ fn not_found() -> Response<Vec<u8>> {
         .expect("resposta estática")
 }
 
-pub fn handle(selftest: Option<&SelfTest>, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
-    let path = req.uri().path();
-    let Some(st) = selftest else {
-        return not_found();
-    };
-    if path != "/selftest/isolation" {
-        return not_found();
-    }
-    let body = st.fixture().into_bytes();
+fn html_response(body: Vec<u8>, csp: bool) -> Response<Vec<u8>> {
     let mut b = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
         .header(header::CACHE_CONTROL, "no-store")
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer");
-    if st.mode.sandboxed() {
+    if csp {
         b = b.header("Content-Security-Policy", VIEW_CSP);
     }
     b.body(body).expect("resposta do visualizador")
+}
+
+/// Chamado fora da thread da janela (protocolo assíncrono): lê e sanitiza.
+pub fn handle(st: &AppState, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let path = req.uri().path();
+    if let Some(id) = path.strip_prefix("/message/") {
+        return message(st, id);
+    }
+    selftest(st.selftest.as_deref(), path)
+}
+
+fn selftest(selftest: Option<&SelfTest>, path: &str) -> Response<Vec<u8>> {
+    let Some(st) = selftest else {
+        return not_found();
+    };
+    if path != "/selftest/isolation" {
+        return not_found();
+    }
+    html_response(st.fixture().into_bytes(), st.mode.sandboxed())
+}
+
+fn message(st: &AppState, id: &str) -> Response<Vec<u8>> {
+    let Ok(id) = id.parse::<i64>() else {
+        return not_found();
+    };
+    // Só o caminho é buscado com a trava do banco; a leitura vem depois.
+    let eml = st.store.lock().ok().and_then(|s| {
+        let eml = s.messages_eml(&[id]).ok()?.remove(&id)?;
+        s.eml_ref(&eml).ok()
+    });
+    let Some(eml) = eml else {
+        return not_found();
+    };
+    let doc = match eml.read(&st.profile.location.root) {
+        Ok(raw) => mailflow_mail::html::original(&raw).document,
+        Err(_) => mailflow_mail::html::unreadable_document(),
+    };
+    html_response(doc.into_bytes(), true)
 }

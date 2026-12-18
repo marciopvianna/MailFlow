@@ -29,3 +29,38 @@ HTML de e-mail não é confiável: sem scripts, sem navegação, sem recursos re
 
 ## Evidência
 `scripts/selftest-isolation.ps1` (fixture `apps/desktop/src-tauri/selftest/isolation.html`, espião TCP local e command-canário). Resultado acima. Não roda no CI (exige sessão de desktop).
+
+## Adendo (Fase 3, 2026-12-18): "Ver original" e sanitizador
+
+**Contexto.** O usuário pediu, em cada mensagem da conversa, a visualização do e-mail formal (HTML) numa janela própria, como no Gmail. A linha do tempo continua mostrando só o texto conversacional (ADR 0011).
+
+**Alternativas.**
+1. Mostrar o HTML dentro da linha do tempo: cada bolha com um iframe custa memória e quebra a leitura em conversa.
+2. Diálogo dentro da janela principal: simples, mas não permite comparar com a conversa lado a lado nem mover para outro monitor.
+3. **Janela própria por mensagem (`original-<id>`), com o iframe isolado de sempre** (escolhida). A janela é a mesma página (`index.html?original=<id>`), com a mesma pasta e os mesmos argumentos do WebView2 da principal (`webview_env`). Isso evita o erro 0x8007139F e mantém o WebView sem rede no release.
+
+**Decisão.**
+- `mfview` serve `/message/<id>` pelo **protocolo assíncrono**. A trava do banco só busca o caminho do `.eml`; a leitura, a conferência do SHA-256 e a sanitização ficam fora da thread da janela. A resposta tem a mesma CSP, `nosniff`, `no-referrer` e `no-store`.
+- O sanitizador `mailflow_mail::html` (ammonia 4):
+  - mantém tags básicas mais `style`, `font` e `center`, e atributos de apresentação;
+  - retira `href`, porque links não navegam no iframe isolado;
+  - converte `cid:` em `data:` a partir das partes MIME: só bitmaps (SVG fora), até 2 MiB por imagem e 12 MiB no total;
+  - remove `src`/`srcset` remotos e neutraliza `url()`, `image-set()` e `@import`, também dentro de `<style>`, contando o que bloqueou;
+  - corta o corpo em 4 MiB de HTML ou 2 MiB de texto.
+  Texto simples vai escapado num `<pre>`.
+- Pelo IPC só passam os cabeçalhos e a lista de anexos (`message_original_meta`), e apenas para a janela que pediu. O corpo nunca passa pelo IPC.
+- A capability `default` passa a valer para `main` e `original-*` (só `core:default`).
+
+**Consequências.**
+- Cada janela aberta é mais um WebView no mesmo processo de navegador (medir).
+- Links não são clicáveis no original.
+- Imagens externas aparecem como bloqueadas, com contagem. Carregá-las sob confirmação continua pendente (backlog 3.4): deverão vir pelo backend, via `mfview`, nunca pelo WebView.
+
+**Evidência.**
+- Testes unitários do sanitizador (9).
+- `scripts/selftest-isolation.ps1` após a mudança para o protocolo assíncrono: `isolation` com 0 requisições, 0 pré-conexões e 0 IPC; `isolation-control` com 19 requisições e 1 IPC (o detector funciona).
+- Diagnóstico local sobre as 14.580 mensagens da conta real (só contagens):
+  - 14.090 com HTML; 0 pânicos;
+  - mediana de 0,7 ms, p95 de 17 ms, p99 de 37 ms e máximo de 98 ms por mensagem;
+  - 263.136 imagens remotas bloqueadas em 10.995 mensagens;
+  - no documento final, 0 `<script`, handlers `on*`, frames/objetos, formulários, SVG e atributos com URL remota. As 35 ocorrências de "http"/"url(" restantes são texto visível, escapado.

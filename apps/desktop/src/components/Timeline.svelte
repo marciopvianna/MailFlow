@@ -4,7 +4,7 @@
   import InviteCard from './InviteCard.svelte';
   import { VarList } from '../lib/virtual';
   import { dayLabel, fileSize, sameDay, timeHM } from '../lib/format';
-  import { errorMessage, messageFullText, messagesPage, type ConversationSummary, type Invite, type MessageItem } from '../lib/api';
+  import { errorMessage, messageFullText, messagesPage, openOriginalWindow, type ConversationSummary, type Invite, type MessageItem } from '../lib/api';
 
   let {
     conversation,
@@ -34,6 +34,14 @@
   let generation = 0;
   /** Texto completo (com histórico e assinatura) das mensagens expandidas. */
   let full = $state<Record<number, string>>({});
+
+  async function openOriginal(id: number) {
+    try {
+      await openOriginalWindow(id);
+    } catch {
+      error = 'Não foi possível abrir o e-mail original.';
+    }
+  }
 
   async function toggleFull(m: MessageItem) {
     if (full[m.id] !== undefined) {
@@ -237,10 +245,19 @@
               </div>
             {/if}
             {#if m.body}<div class="bb">{full[m.id] ?? m.body}</div>{/if}
-            {#if m.trimmed}
-              <button class="more" aria-expanded={full[m.id] !== undefined} onclick={() => toggleFull(m)}>
-                {full[m.id] !== undefined ? 'Mostrar só a mensagem' : 'Mostrar texto completo'}
-              </button>
+            {#if m.trimmed || m.has_original}
+              <div class="macts">
+                {#if m.trimmed}
+                  <button class="more" aria-expanded={full[m.id] !== undefined} onclick={() => toggleFull(m)}>
+                    {full[m.id] !== undefined ? 'Mostrar só a mensagem' : 'Mostrar texto completo'}
+                  </button>
+                {/if}
+                {#if m.has_original}
+                  <button class="more" title="Abrir o e-mail como foi enviado, em outra janela" onclick={() => openOriginal(m.id)}>
+                    Ver original
+                  </button>
+                {/if}
+              </div>
             {/if}
             {#if m.attachment && !m.invite}
               <div class="att">

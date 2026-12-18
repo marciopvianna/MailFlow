@@ -116,6 +116,59 @@ pub async fn conversation_get(state: State<'_, AppState>, id: i64) -> Res<Conver
     with_store(&state, |s| s.conversation_get(id))
 }
 
+/// Cabeçalhos e anexos do original (a janela "Ver original" mostra no topo;
+/// o corpo vai só pelo visualizador isolado, nunca pelo IPC).
+#[tauri::command]
+pub async fn message_original_meta(
+    state: State<'_, AppState>,
+    id: i64,
+) -> Res<mailflow_mail::html::OriginalMeta> {
+    let r = with_store(&state, |s| {
+        let eml = s
+            .messages_eml(&[id])?
+            .remove(&id)
+            .ok_or(CoreError::NotFound)?;
+        s.eml_ref(&eml)
+    })?;
+    let root = state.profile.location.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let raw = r.read(&root).map_err(CmdError::from)?;
+        Ok(mailflow_mail::html::original(&raw).meta)
+    })
+    .await
+    .map_err(|_| CmdError::new("internal", "Leitura interrompida.".into()))?
+}
+
+/// Abre (ou traz à frente) a janela do original de uma mensagem. Mesma pasta
+/// e mesmos argumentos do WebView da janela principal.
+#[tauri::command]
+pub async fn open_original_window(app: tauri::AppHandle, id: i64) -> Res<()> {
+    use tauri::Manager;
+    let label = format!("original-{id}");
+    if let Some(w) = app.get_webview_window(&label) {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let (dir, args) = crate::webview_env(&app);
+    let url = tauri::WebviewUrl::App(format!("index.html?original={id}").into());
+    tauri::WebviewWindowBuilder::new(&app, label, url)
+        .title("E-mail original — MailFlow")
+        .inner_size(900.0, 800.0)
+        .min_inner_size(480.0, 360.0)
+        .data_directory(dir)
+        .additional_browser_args(&args)
+        .build()
+        .map_err(|_| CmdError::new("window", "Não foi possível abrir a janela.".into()))?;
+    Ok(())
+}
+
+/// URL do original no visualizador isolado (a janela monta o iframe).
+#[tauri::command]
+pub fn original_view_url(id: i64) -> String {
+    viewer_url(&format!("/message/{id}"))
+}
+
 /// Texto completo de uma mensagem real exibido na conversa. O HTML formal
 /// fica para o visualizador isolado; aqui só texto.
 const MAX_BODY_TEXT: usize = 256 * 1024;
@@ -139,6 +192,11 @@ pub async fn messages_page(
         Ok((page, refs))
     })?;
     let root = state.profile.location.root.clone();
+    let with_eml: std::collections::HashSet<i64> = refs
+        .iter()
+        .filter(|(_, r)| r.is_some())
+        .map(|(id, _)| *id)
+        .collect();
     let bodies: std::collections::HashMap<i64, (String, bool)> =
         tauri::async_runtime::spawn_blocking(move || {
             refs.into_iter()
@@ -162,6 +220,7 @@ pub async fn messages_page(
         .await
         .map_err(|_| CmdError::new("internal", "Leitura interrompida.".into()))?;
     for m in &mut page.items {
+        m.has_original = with_eml.contains(&m.id);
         if let Some((b, trimmed)) = bodies.get(&m.id) {
             m.body = b.clone();
             m.trimmed = *trimmed;

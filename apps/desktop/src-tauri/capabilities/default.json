@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissões mínimas da janela principal: apenas o núcleo do Tauri. Nenhum plugin de shell, fs ou http.",
-  "windows": ["main"],
+  "description": "Permissões mínimas da janela principal e das janelas de e-mail original: apenas o núcleo do Tauri. Nenhum plugin de shell, fs ou http.",
+  "windows": ["main", "original-*"],
   "permissions": ["core:default"]
 }

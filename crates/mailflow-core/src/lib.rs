@@ -187,6 +187,9 @@ pub struct MessageItem {
     /// assinatura); o texto completo pode ser pedido à parte.
     #[serde(default)]
     pub trimmed: bool,
+    /// Há `.eml` guardado: a conversa oferece "Ver original".
+    #[serde(default)]
+    pub has_original: bool,
     pub attachment: Option<Attachment>,
     pub invite: Option<Invite>,
 }

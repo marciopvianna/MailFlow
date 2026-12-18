@@ -54,8 +54,8 @@ Fora da Fase 1, de propósito: Contatos (Fase 3, precisa de contas reais); migra
 | 3.1b | Progresso da sincronização visível em qualquer tela (indicador da barra lateral). Sugestão do usuário | P1 | P | feito |
 | 3.2 | Motor de conversas sobre os `.eml` reais (Message-ID, In-Reply-To, References) | P0 | G | feito (ADR 0011); conta real: 9.422 conversas em ~110 s |
 | 3.3 | Lista e linha do tempo com dados reais; pastas/marcadores do servidor como filtros e pastas | P0 | G | — |
-| 3.4 | Sanitizador HTML + exibição no visualizador isolado; imagens externas só com confirmação | P0 | G | — |
-| 3.5 | **Ver e-mail original**: ação em cada mensagem da conversa que abre o HTML formal numa janela própria (como no Gmail), com o mesmo isolamento do visualizador (sandbox, sem rede, sem IPC). Pedido do usuário em 2026-12-18 | P1 | M | — |
+| 3.4 | Sanitizador HTML + exibição no visualizador isolado; imagens externas só com confirmação | P0 | G | Sanitizador e exibição: feito (ammonia, ADR 0009 adendo). Confirmação de imagens externas: pendente |
+| 3.5 | **Ver e-mail original**: ação em cada mensagem da conversa que abre o HTML formal numa janela própria (como no Gmail), com o mesmo isolamento do visualizador (sandbox, sem rede, sem IPC). Pedido do usuário em 2026-12-18 | P1 | M | Feito (ADR 0009 adendo) |
 | 3.6 | **Assinatura por conta** em Configurações → Contas, aplicada a todo e-mail enviado (texto e HTML formal). Pedido do usuário em 2026-12-18 | P1 | M | — |
 | 3.7 | Compositor: responder, responder a todos, encaminhar, anexos, rascunhos | P0 | G | — |
 | 3.8 | Busca FTS sobre mensagens reais | P0 | M | — |
