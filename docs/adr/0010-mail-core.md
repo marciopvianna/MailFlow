@@ -67,3 +67,18 @@ A Fase 2 precisa receber (IMAP e POP3) e enviar (SMTP) sem perder nem duplicar m
 **Consequência.** Flags alteradas em outro aparelho continuam sem ser atualizadas (já era assim).
 
 **Evidência.** `only_a_provably_identical_mailbox_is_skipped` (10 casos); GreenMail `sync_opens_only_changed_mailboxes` (nova, removida, troca com a mesma contagem, localização perdida); servidor falso no formato do Gmail: sem novidade, 4 comandos e nenhuma pasta aberta.
+
+### Continuação (2026-12-19): por que cada comando do Gmail levava 10 s
+**Medido.** Na conta real, o login leva menos de 1 s e todo comando seguinte leva cerca de 10,2 s, seja LIST, CAPABILITY, EXAMINE ou SEARCH; o LOGOUT batia no nosso limite de 5 s. Enviar o comando inteiro ou em pedaços não muda nada (177 e 179 ms antes do login).
+
+**Causa provável, não confirmada.** O Google publica um limite de [2.500 MB por dia de download por IMAP](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits). A primeira carga baixou 4.028 MB em 90 minutos, e o ritmo caiu de 1.295 para 83 mensagens a cada 10 minutos depois de uns 4 GB. Confirma-se se a demora sumir sozinha sem novos downloads grandes.
+
+**Decisão.** Como o custo é por comando, pedir menos:
+- `LIST ... RETURN (SPECIAL-USE STATUS (...))` traz pastas, papéis e estado de uma vez. Sem as extensões, ou se nenhuma pasta especial vier marcada, vale o caminho anterior.
+- As extensões do servidor são lembradas enquanto o app está aberto.
+- O LOGOUT espera no máximo 1 s.
+- No Gmail, o resumo de "Todos os e-mails" difere da pasta aberta, e ela era reaberta sempre. Agora o resumo visto numa sincronização completa fica em memória: se vier idêntico e o que está guardado também for igual, a pasta é pulada. A conferência completa volta a cada abertura do app e a cada 6 h.
+
+**Evidência.** `gmail_idle_sync_asks_once_and_opens_nothing`: sem novidade, 1 comando mais o LOGOUT (eram 4). `sync.log` ganhou `a_toa`, com a diferença numérica entre o resumo e a pasta aberta.
+
+**Pendente.** A primeira carga de uma caixa grande ainda pode passar do limite diário.

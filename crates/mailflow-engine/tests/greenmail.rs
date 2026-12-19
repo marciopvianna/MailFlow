@@ -645,9 +645,12 @@ async fn fake_gmail() -> (u16, String, Arc<Mutex<Vec<String>>>) {
                 } else if cmd.starts_with("LIST") {
                     for (name, attr) in boxes {
                         out += &format!("* LIST (\\HasNoChildren{attr}) \"/\" \"{name}\"\r\n");
-                        if cmd.contains("RETURN (STATUS") {
+                        // Como no Gmail: o resumo de "Todos os e-mails" não
+                        // bate com a pasta aberta.
+                        let total = if attr.is_empty() { 1 } else { 2 };
+                        if cmd.contains("STATUS (") {
                             out += &format!(
-                                "* STATUS \"{name}\" (MESSAGES 1 UIDNEXT 6 UIDVALIDITY 9)\r\n"
+                                "* STATUS \"{name}\" (MESSAGES {total} UIDNEXT 6 UIDVALIDITY 9)\r\n"
                             );
                         }
                     }
@@ -677,7 +680,9 @@ async fn fake_gmail() -> (u16, String, Arc<Mutex<Vec<String>>>) {
     (port, sha, log)
 }
 
-/// Gmail: sem novidade, a sincronização são 4 comandos e nenhuma pasta aberta.
+/// Gmail: sem novidade, a sincronização é 1 comando (mais a despedida) e
+/// nenhuma pasta aberta. Ao reabrir o app, confere uma vez a pasta cujo
+/// resumo não bate.
 #[tokio::test]
 #[ignore]
 async fn gmail_idle_sync_asks_once_and_opens_nothing() {
@@ -707,8 +712,23 @@ async fn gmail_idle_sync_asks_once_and_opens_nothing() {
         (0, 3, 0)
     );
     let cmds = log.lock().unwrap().clone();
-    assert_eq!(cmds.len(), 4, "{cmds:?}");
-    assert!(cmds[2].contains("RETURN (STATUS"), "{cmds:?}");
+    assert_eq!(cmds.len(), 2, "{cmds:?}");
+    assert!(
+        cmds[0].contains("RETURN (SPECIAL-USE STATUS") && cmds[1] == "LOGOUT",
+        "{cmds:?}"
+    );
+
+    let store = Store::open(&db_path(&c.root)).unwrap();
+    let reopened = Engine::new(
+        Arc::new(Mutex::new(store)),
+        c.root.clone(),
+        c.secrets.clone(),
+    );
+    let r = reopened.sync_account(&a.id, &|_| {}).await.unwrap();
+    assert_eq!((r.mailboxes_synced, r.mailboxes_unchanged), (1, 2), "{r:?}");
+    assert_eq!(r.needless_open, vec![Some((1, 0))]);
+    let r = reopened.sync_account(&a.id, &|_| {}).await.unwrap();
+    assert_eq!((r.mailboxes_synced, r.mailboxes_unchanged), (0, 3), "{r:?}");
 }
 
 async fn queue_against_fake(fault: Fault) -> (Ctx, String, String, Arc<AtomicU32>) {

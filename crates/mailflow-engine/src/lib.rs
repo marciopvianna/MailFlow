@@ -65,6 +65,8 @@ pub struct Engine {
     store: Arc<Mutex<Store>>,
     root: PathBuf,
     secrets: Arc<dyn Secrets>,
+    /// Só em memória: o que os servidores já disseram nesta execução.
+    seen: Arc<Mutex<sync::Seen>>,
 }
 
 /// Resultado do botão "testar conexão": cada lado separado.
@@ -88,6 +90,7 @@ impl Engine {
             store,
             root,
             secrets,
+            seen: Arc::default(),
         }
     }
 

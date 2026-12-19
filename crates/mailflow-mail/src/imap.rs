@@ -23,6 +23,9 @@ use crate::{MAX_MESSAGE_BYTES, MailError, tls};
 /// Tempo máximo de um comando comum (FETCH de lote incluso).
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// Quanto esperar pela resposta do LOGOUT antes de só fechar a conexão.
+const LOGOUT_WAIT: Duration = Duration::from_secs(1);
+
 type Stream = TlsStream<TcpStream>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -90,6 +93,8 @@ pub struct Features {
     pub gmail: bool,
     /// RFC 5819: estado de todas as pastas num comando.
     pub list_status: bool,
+    /// RFC 6154: papéis das pastas (Enviados, Spam…) no LIST estendido.
+    pub special_use: bool,
 }
 
 const STATUS_ITEMS: &str = "MESSAGES UIDNEXT UIDVALIDITY";
@@ -230,6 +235,43 @@ pub fn uid_set(uids: &[u32]) -> String {
     out
 }
 
+fn remote_mailbox(
+    name: &str,
+    delimiter: Option<&str>,
+    attributes: &[NameAttribute<'_>],
+) -> RemoteMailbox {
+    let mut role = None;
+    let mut selectable = true;
+    for a in attributes {
+        match a {
+            NameAttribute::NoSelect => selectable = false,
+            NameAttribute::Sent => role = Some(MailboxRole::Sent),
+            NameAttribute::Drafts => role = Some(MailboxRole::Drafts),
+            NameAttribute::Archive => role = Some(MailboxRole::Archive),
+            NameAttribute::Junk => role = Some(MailboxRole::Junk),
+            NameAttribute::Trash => role = Some(MailboxRole::Trash),
+            NameAttribute::All => role = Some(MailboxRole::All),
+            NameAttribute::Flagged => role = Some(MailboxRole::Flagged),
+            NameAttribute::Extension(x) if x.eq_ignore_ascii_case("\\NonExistent") => {
+                selectable = false
+            }
+            _ => {}
+        }
+    }
+    if name.eq_ignore_ascii_case("INBOX") {
+        role = Some(MailboxRole::Inbox);
+    }
+    RemoteMailbox {
+        name: name.to_string(),
+        delimiter: delimiter.map(str::to_string),
+        role,
+        selectable,
+    }
+}
+
+/// Pastas e o estado de cada uma, por nome.
+pub type ListedState = (Vec<RemoteMailbox>, HashMap<String, MailboxState>);
+
 pub struct ImapSession {
     inner: Session<Stream>,
 }
@@ -277,35 +319,7 @@ impl ImapSession {
         .await?;
         let mut out: Vec<RemoteMailbox> = names
             .iter()
-            .map(|n| {
-                let mut role = None;
-                let mut selectable = true;
-                for a in n.attributes() {
-                    match a {
-                        NameAttribute::NoSelect => selectable = false,
-                        NameAttribute::Sent => role = Some(MailboxRole::Sent),
-                        NameAttribute::Drafts => role = Some(MailboxRole::Drafts),
-                        NameAttribute::Archive => role = Some(MailboxRole::Archive),
-                        NameAttribute::Junk => role = Some(MailboxRole::Junk),
-                        NameAttribute::Trash => role = Some(MailboxRole::Trash),
-                        NameAttribute::All => role = Some(MailboxRole::All),
-                        NameAttribute::Flagged => role = Some(MailboxRole::Flagged),
-                        NameAttribute::Extension(x) if x.eq_ignore_ascii_case("\\NonExistent") => {
-                            selectable = false
-                        }
-                        _ => {}
-                    }
-                }
-                if n.name().eq_ignore_ascii_case("INBOX") {
-                    role = Some(MailboxRole::Inbox);
-                }
-                RemoteMailbox {
-                    name: n.name().to_string(),
-                    delimiter: n.delimiter().map(str::to_string),
-                    role,
-                    selectable,
-                }
-            })
+            .map(|n| remote_mailbox(n.name(), n.delimiter(), n.attributes()))
             .collect();
         out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
@@ -349,6 +363,7 @@ impl ImapSession {
         Ok(Features {
             gmail: caps.has_str("X-GM-EXT-1"),
             list_status: caps.has_str("LIST-STATUS"),
+            special_use: caps.has_str("SPECIAL-USE"),
         })
     }
 
@@ -362,7 +377,7 @@ impl ImapSession {
         features: Features,
     ) -> Result<HashMap<String, MailboxState>, MailError> {
         if features.list_status
-            && let Some(all) = timed(self.list_status()).await?
+            && let Some((_, all)) = timed(self.list_status("")).await?
         {
             return Ok(all);
         }
@@ -389,23 +404,57 @@ impl ImapSession {
         Ok(out)
     }
 
+    /// Lista e estado das pastas num comando só (RFC 5258, 5819 e 6154).
+    /// `None` se o servidor não tiver as extensões, recusar, ou não marcar
+    /// nenhuma pasta especial: aí vale o LIST comum, para nunca perder papéis.
+    pub async fn list_with_states(
+        &mut self,
+        features: Features,
+    ) -> Result<Option<ListedState>, MailError> {
+        if !(features.list_status && features.special_use) {
+            return Ok(None);
+        }
+        let Some((mut boxes, states)) = timed(self.list_status("SPECIAL-USE ")).await? else {
+            return Ok(None);
+        };
+        if !boxes
+            .iter()
+            .any(|b| b.role.is_some_and(|r| r != MailboxRole::Inbox))
+        {
+            return Ok(None);
+        }
+        boxes.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(Some((boxes, states)))
+    }
+
     /// `None` se o servidor recusar o comando.
     async fn list_status(
         &mut self,
-    ) -> Result<Option<HashMap<String, MailboxState>>, async_imap::error::Error> {
+        also: &str,
+    ) -> Result<Option<ListedState>, async_imap::error::Error> {
         use async_imap::imap_proto::{MailboxDatum, Response, Status, StatusAttribute};
         let id = self
             .inner
-            .run_command(format!("LIST \"\" \"*\" RETURN (STATUS ({STATUS_ITEMS}))"))
+            .run_command(format!(
+                "LIST \"\" \"*\" RETURN ({also}STATUS ({STATUS_ITEMS}))"
+            ))
             .await?;
-        let mut out = HashMap::new();
+        let mut boxes = Vec::new();
+        let mut states = HashMap::new();
         loop {
             let Some(r) = self.inner.read_response().await? else {
                 return Err(async_imap::error::Error::ConnectionLost);
             };
             match r.parsed() {
                 Response::Done { tag, status, .. } if *tag == id => {
-                    return Ok((*status == Status::Ok).then_some(out));
+                    return Ok((*status == Status::Ok).then_some((boxes, states)));
+                }
+                Response::MailboxData(MailboxDatum::List(m)) => {
+                    boxes.push(remote_mailbox(
+                        &m.name,
+                        m.delimiter.as_deref(),
+                        &m.name_attributes,
+                    ));
                 }
                 Response::MailboxData(MailboxDatum::Status { mailbox, status }) => {
                     let (mut validity, mut next, mut exists) = (None, None, None);
@@ -418,7 +467,7 @@ impl ImapSession {
                         }
                     }
                     if let (Some(uid_validity), Some(_), Some(exists)) = (validity, next, exists) {
-                        out.insert(
+                        states.insert(
                             mailbox.to_string(),
                             MailboxState {
                                 uid_validity,
@@ -544,8 +593,9 @@ impl ImapSession {
             })
     }
 
+    /// Despedida por educação: nada depende da resposta, então não se espera.
     pub async fn logout(mut self) {
-        let _ = tokio::time::timeout(Duration::from_secs(5), self.inner.logout()).await;
+        let _ = tokio::time::timeout(LOGOUT_WAIT, self.inner.logout()).await;
     }
 }
 

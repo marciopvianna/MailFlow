@@ -1,7 +1,8 @@
 //! Sincronização de entrada (IMAP e POP3). Só leitura no servidor.
 
-use std::collections::HashSet;
-use std::time::Instant;
+use std::collections::{HashMap, HashSet};
+use std::sync::MutexGuard;
+use std::time::{Duration, Instant};
 
 use mailflow_core::account::IncomingProtocol;
 use mailflow_mail::imap::{Features, ImapSession, MailboxState, RemoteMailbox, RemoteMeta};
@@ -45,7 +46,43 @@ pub struct SyncReport {
     /// Pastas que falharam sem derrubar a sincronização (código do erro).
     pub mailbox_errors: Vec<(String, String)>,
     pub pop3_uidl_unreliable: bool,
+    /// Pasta aberta à toa: nada mudou, mas o resumo do servidor diferia do
+    /// que ela mostra aberta. (mensagens, UIDNEXT) resumo menos aberta;
+    /// `None` quando o resumo não veio. Só números, para diagnóstico.
+    pub needless_open: Vec<Option<(i64, i64)>>,
     pub timing: SyncTiming,
+}
+
+/// Memória de uma execução do app, para perguntar menos aos servidores.
+#[derive(Debug, Default)]
+pub(crate) struct Seen {
+    /// Extensões por "servidor:porta".
+    features: HashMap<String, Features>,
+    /// Resumo (STATUS) de cada pasta quando ela foi sincronizada por inteiro.
+    summaries: HashMap<i64, Summary>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Summary {
+    state: MailboxState,
+    /// Localizações presentes guardadas naquele momento.
+    stored: u32,
+    at: Instant,
+}
+
+/// Depois disso, uma pasta cujo resumo difere da pasta aberta é conferida de novo.
+const SUMMARY_TTL: Duration = Duration::from_secs(6 * 3600);
+
+impl Summary {
+    /// O servidor repete o mesmo resumo de quando a pasta estava completa, e o
+    /// que temos guardado também é o mesmo? No Gmail, o resumo de "Todos os
+    /// e-mails" nunca bate com a pasta aberta, e [`unchanged`] a reabriria sempre.
+    fn still_holds(&self, remote: Option<&MailboxState>, stored: u32) -> bool {
+        remote == Some(&self.state)
+            && self.state.uid_next.is_some()
+            && stored == self.stored
+            && self.at.elapsed() < SUMMARY_TTL
+    }
 }
 
 /// Tempo por etapa, em milissegundos, para diagnóstico (só números).
@@ -205,7 +242,17 @@ impl Engine {
                     ImapSession::connect(&account.settings.incoming, &password).await?;
                 drop(password);
                 let connect = ms(start);
-                let mut r = self.sync_imap(account_id, &mut session, progress).await;
+                let mut r = self
+                    .sync_imap(
+                        account_id,
+                        &format!(
+                            "{}:{}",
+                            account.settings.incoming.host, account.settings.incoming.port
+                        ),
+                        &mut session,
+                        progress,
+                    )
+                    .await;
                 session.logout().await;
                 if let Ok(r) = &mut r {
                     r.timing.connect = connect;
@@ -230,29 +277,73 @@ impl Engine {
         session: &mut ImapSession,
     ) -> Result<Vec<MailboxRow>, EngineError> {
         let remote = session.list_mailboxes().await?;
+        self.save_listing(account_id, &remote)
+    }
+
+    fn save_listing(
+        &self,
+        account_id: &str,
+        remote: &[RemoteMailbox],
+    ) -> Result<Vec<MailboxRow>, EngineError> {
         let rows: Vec<MailboxListing> = remote.iter().map(listing).collect();
         let mut db = self.db()?;
         db.mailboxes_sync_listing(account_id, &rows)?;
         Ok(db.mailboxes(account_id)?)
     }
 
+    async fn server_features(
+        &self,
+        server: &str,
+        session: &mut ImapSession,
+    ) -> Result<Features, EngineError> {
+        let known = self.seen()?.features.get(server).copied();
+        if let Some(f) = known {
+            return Ok(f);
+        }
+        let f = session.features().await?;
+        self.seen()?.features.insert(server.to_string(), f);
+        Ok(f)
+    }
+
+    fn seen(&self) -> Result<MutexGuard<'_, Seen>, EngineError> {
+        self.seen.lock().map_err(|_| EngineError::Poisoned)
+    }
+
     async fn sync_imap(
         &self,
         account_id: &str,
+        server: &str,
         session: &mut ImapSession,
         progress: &(dyn Fn(SyncProgress) + Send + Sync),
     ) -> Result<SyncReport, EngineError> {
         let mut report = SyncReport::default();
         let start = Instant::now();
-        let boxes = self.refresh_mailboxes(account_id, session).await?;
-        let features = session.features().await?;
+        let features = self.server_features(server, session).await?;
+        let (boxes, states) = match session.list_with_states(features).await? {
+            Some((remote, states)) => (self.save_listing(account_id, &remote)?, Some(states)),
+            None => (self.refresh_mailboxes(account_id, session).await?, None),
+        };
         let gmail = features.gmail;
         let mut targets: Vec<&MailboxRow> =
             boxes.iter().filter(|m| should_sync(m, gmail)).collect();
         report.mailboxes_skipped = (boxes.len() - targets.len()) as u32;
-        targets = self
-            .changed_only(session, targets, features, &mut report)
-            .await?;
+        let states = match states {
+            Some(s) => s,
+            None => {
+                // Pasta nunca concluída vai ser aberta de qualquer jeito.
+                let names: Vec<&str> = targets
+                    .iter()
+                    .filter(|m| m.uid_next.is_some())
+                    .map(|m| m.name.as_str())
+                    .collect();
+                if names.is_empty() {
+                    HashMap::new()
+                } else {
+                    session.statuses(&names, features).await?
+                }
+            }
+        };
+        targets = self.changed_only(targets, &states, gmail, &mut report)?;
         report.timing.check = ms(start);
         // Caixa de entrada primeiro. "Todos os e-mails" por último: os
         // marcadores já terão gravado os X-GM-MSGID.
@@ -268,6 +359,7 @@ impl Engine {
                     account_id,
                     session,
                     mb,
+                    states.get(&mb.name),
                     gmail,
                     &mut report,
                     i as u32,
@@ -292,34 +384,28 @@ impl Engine {
     }
 
     /// Tira da lista as pastas que o servidor diz não terem mudado.
-    async fn changed_only<'a>(
+    fn changed_only<'a>(
         &self,
-        session: &mut ImapSession,
         targets: Vec<&'a MailboxRow>,
-        features: Features,
+        remote: &HashMap<String, MailboxState>,
+        gmail: bool,
         report: &mut SyncReport,
     ) -> Result<Vec<&'a MailboxRow>, EngineError> {
-        // Pasta nunca concluída vai ser aberta de qualquer jeito.
-        let names: Vec<&str> = targets
-            .iter()
-            .filter(|m| m.uid_next.is_some())
-            .map(|m| m.name.as_str())
-            .collect();
-        if names.is_empty() {
-            return Ok(targets);
-        }
-        let remote = session.statuses(&names, features).await?;
         let db = self.db()?;
+        let seen = self.seen()?;
         let mut out = Vec::new();
         for mb in targets {
             let validity = mb.uid_validity.unwrap_or_default();
-            let same = unchanged(
-                mb,
-                remote.get(&mb.name),
-                db.locations_present(mb.id, validity)?,
-            ) && !(features.gmail
-                && !db.locations_missing_gm(mb.id, validity)?.is_empty());
-            if same {
+            let state = remote.get(&mb.name);
+            let stored = db.locations_present(mb.id, validity)?;
+            let same = unchanged(mb, state, stored)
+                || (mb.uid_next.is_some()
+                    && mb.uid_validity == state.map(|s| s.uid_validity)
+                    && seen
+                        .summaries
+                        .get(&mb.id)
+                        .is_some_and(|s| s.still_holds(state, stored)));
+            if same && !(gmail && !db.locations_missing_gm(mb.id, validity)?.is_empty()) {
                 report.mailboxes_unchanged += 1;
             } else {
                 out.push(mb);
@@ -334,6 +420,7 @@ impl Engine {
         account_id: &str,
         session: &mut ImapSession,
         mb: &MailboxRow,
+        summary: Option<&MailboxState>,
         gmail: bool,
         report: &mut SyncReport,
         index: u32,
@@ -471,6 +558,35 @@ impl Engine {
             report.gone += db.locations_reconcile(mb.id, state.uid_validity, present)?;
         }
         db.mailbox_set_state(mb.id, state.uid_validity, state.uid_next)?;
+        let stored = db.locations_present(mb.id, state.uid_validity)?;
+        drop(db);
+        // Aberta sem motivo: o estado é o mesmo da última vez.
+        if unchanged(mb, Some(&state), stored) && new.is_empty() && present.is_none() {
+            report.needless_open.push(summary.map(|s| {
+                (
+                    i64::from(s.exists) - i64::from(state.exists),
+                    i64::from(s.uid_next.unwrap_or(0)) - i64::from(state.uid_next.unwrap_or(0)),
+                )
+            }));
+        }
+        // O resumo é de antes da abertura: se algo entrou no meio, o próximo
+        // resumo vem diferente e a pasta é aberta de novo.
+        let mut seen = self.seen()?;
+        match summary {
+            Some(s) if stored == state.exists => {
+                seen.summaries.insert(
+                    mb.id,
+                    Summary {
+                        state: *s,
+                        stored,
+                        at: Instant::now(),
+                    },
+                );
+            }
+            _ => {
+                seen.summaries.remove(&mb.id);
+            }
+        }
         Ok(())
     }
 
@@ -617,6 +733,25 @@ mod tests {
         );
         assert!(!unchanged(&mb(Some(7), None), Some(&remote(7, None, 0)), 0));
         assert!(!unchanged(&mb(None, None), Some(&remote(7, Some(1), 0)), 0));
+
+        // Resumo que não bate com a pasta aberta, mas é sempre o mesmo.
+        let seen = Summary {
+            state: remote(7, Some(10), 6),
+            stored: 5,
+            at: Instant::now(),
+        };
+        assert!(seen.still_holds(Some(&remote(7, Some(10), 6)), 5));
+        assert!(!seen.still_holds(Some(&remote(7, Some(11), 7)), 5), "nova");
+        assert!(
+            !seen.still_holds(Some(&remote(7, Some(10), 5)), 5),
+            "removida"
+        );
+        assert!(
+            !seen.still_holds(Some(&remote(7, Some(10), 6)), 4),
+            "falta baixar"
+        );
+        assert!(!seen.still_holds(Some(&remote(8, Some(10), 6)), 5));
+        assert!(!seen.still_holds(None, 5), "sem resposta");
     }
 
     #[test]

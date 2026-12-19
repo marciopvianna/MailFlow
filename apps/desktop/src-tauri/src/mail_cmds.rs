@@ -286,7 +286,7 @@ fn log_sync(app: &AppHandle, r: &SyncReport) {
     let full = std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX_LOG);
     let t = &r.timing;
     let line = format!(
-        "{} abertas={} sem_mudanca={} novas={} ligadas={} sumiram={} erros={} ms: total={} conexao={} estado={} abrir={} abrir_max={} buscar={} baixar={}\n",
+        "{} abertas={} sem_mudanca={} novas={} ligadas={} sumiram={} erros={} a_toa={} ms: total={} conexao={} estado={} abrir={} abrir_max={} buscar={} baixar={}\n",
         now(),
         r.mailboxes_synced,
         r.mailboxes_unchanged,
@@ -294,6 +294,16 @@ fn log_sync(app: &AppHandle, r: &SyncReport) {
         r.linked,
         r.gone,
         r.mailbox_errors.len(),
+        if r.needless_open.is_empty() {
+            "0".to_string()
+        } else {
+            // Diferença (mensagens/UIDNEXT) entre o resumo e a pasta aberta.
+            r.needless_open
+                .iter()
+                .map(|d| d.map_or("sem_resumo".into(), |(m, n)| format!("{m}/{n}")))
+                .collect::<Vec<_>>()
+                .join(",")
+        },
         t.total,
         t.connect,
         t.check,
