@@ -166,6 +166,9 @@ svg { flex: none; }
 .hit b { flex: 1; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hit time, .hit .who { font-size: 12.5px; color: var(--mf-ink-2); }
 .hit p { margin: 2px 0 0; font-size: 13.5px; color: var(--mf-ink-2); }
+.hit mark { background: none; color: var(--mf-ink); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.hits .note { margin: 0; padding: 8px 14px; font-size: 13px; color: var(--mf-ink-2); border-bottom: 1px solid var(--mf-line); }
+.hits .empty code { display: inline-block; margin: 2px 4px 2px 0; }
 .more-btn { margin: 10px 14px; border: 1px solid var(--mf-line); background: none; border-radius: 8px; padding: 6px 12px; }
 
 /* ---------- conversa ---------- */
@@ -194,7 +197,14 @@ svg { flex: none; }
 .me .bb { background: var(--mf-sent); color: #fff; border-color: transparent; border-radius: 12px 12px 3px 12px; }
 .m .more { background: none; border: 0; padding: 0 2px; font: inherit; font-size: 12.5px; color: var(--mf-ink-2); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .m .more:hover { color: var(--mf-ink); }
-.macts { display: flex; gap: 14px; }
+.bw { display: flex; align-items: flex-start; gap: 4px; max-width: 100%; }
+.me .bw { flex-direction: row-reverse; }
+.bw .bb { min-width: 0; }
+.mopt svg { stroke-width: 3; }
+.ib.mopt { flex: none; width: 30px; height: 30px; margin-top: 4px; color: var(--mf-ink-2); }
+.ib.mopt[aria-expanded="true"] { background: var(--mf-hover); color: var(--mf-ink); }
+.menu.msgmenu { position: fixed; right: auto; width: 220px; z-index: 20; }
+.menu.msgmenu button:hover, .menu.msgmenu button:focus-visible { background: var(--mf-hover); }
 
 /* Janela "Ver original" */
 .orig { display: flex; flex-direction: column; height: 100vh; background: var(--mf-paper); color: var(--mf-ink); }

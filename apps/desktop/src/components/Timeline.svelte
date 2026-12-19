@@ -3,6 +3,7 @@
   import Icon from '../lib/Icon.svelte';
   import InviteCard from './InviteCard.svelte';
   import Composer from './Composer.svelte';
+  import MessageMenu, { type MenuItem } from './MessageMenu.svelte';
   import { VarList } from '../lib/virtual';
   import { dayLabel, fileSize, sameDay, timeHM } from '../lib/format';
   import { errorMessage, messageFullText, messagesPage, openOriginalWindow, type ConversationSummary, type Invite, type MessageItem } from '../lib/api';
@@ -54,6 +55,37 @@
     } catch (e) {
       error = errorMessage(e);
     }
+  }
+
+  /** Menu "⋯" aberto: de qual mensagem e preso a qual botão. */
+  let menu = $state.raw<{ m: MessageItem; anchor: HTMLElement } | null>(null);
+
+  function toggleMenu(m: MessageItem, e: MouseEvent) {
+    menu = menu?.m.id === m.id ? null : { m, anchor: e.currentTarget as HTMLElement };
+  }
+
+  function menuItems(m: MessageItem): MenuItem[] {
+    const items: MenuItem[] = [];
+    if (m.has_original) {
+      items.push(
+        { label: 'Responder', run: () => composer?.start('reply', m.id) },
+        { label: 'Encaminhar', run: () => composer?.start('forward', m.id) },
+      );
+    }
+    if (m.trimmed) {
+      items.push({
+        label: full[m.id] !== undefined ? 'Mostrar só a mensagem' : 'Mostrar texto completo',
+        run: () => toggleFull(m),
+      });
+    }
+    if (m.has_original) {
+      items.push({
+        label: 'Ver original',
+        title: 'Abrir o e-mail como foi enviado, em outra janela',
+        run: () => openOriginal(m.id),
+      });
+    }
+    return items;
   }
 
   const list = new VarList(84);
@@ -214,12 +246,28 @@
 
   function onscroll() {
     if (!el) return;
+    menu = null;
     scrollTop = el.scrollTop;
     stick = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
     if (scrollTop < 400) loadOlder();
   }
 
 </script>
+
+{#snippet options(m: MessageItem)}
+  {#if m.trimmed || m.has_original}
+    <button
+      class="ib mopt"
+      title="Opções da mensagem"
+      aria-label="Opções da mensagem"
+      aria-haspopup="menu"
+      aria-expanded={menu?.m.id === m.id}
+      onclick={(e) => toggleMenu(m, e)}
+    >
+      <Icon name="more" size={18} />
+    </button>
+  {/if}
+{/snippet}
 
 <section class="conv" aria-label="Conversa">
   <header class="th">
@@ -246,29 +294,20 @@
                 {#if !m.is_sent}<b>{m.sender}</b>{/if}<time>{timeHM(m.sent_at)}</time>
               </div>
             {/if}
-            {#if m.body}<div class="bb">{full[m.id] ?? m.body}</div>{/if}
-            {#if m.trimmed || m.has_original}
-              <div class="macts">
-                {#if m.trimmed}
-                  <button class="more" aria-expanded={full[m.id] !== undefined} onclick={() => toggleFull(m)}>
-                    {full[m.id] !== undefined ? 'Mostrar só a mensagem' : 'Mostrar texto completo'}
-                  </button>
-                {/if}
-                {#if m.has_original}
-                  <button class="more" onclick={() => composer?.start('reply', m.id)}>Responder</button>
-                  <button class="more" onclick={() => composer?.start('forward', m.id)}>Encaminhar</button>
-                  <button class="more" title="Abrir o e-mail como foi enviado, em outra janela" onclick={() => openOriginal(m.id)}>
-                    Ver original
-                  </button>
-                {/if}
-              </div>
+            {#if m.body}
+              <div class="bw"><div class="bb">{full[m.id] ?? m.body}</div>{@render options(m)}</div>
             {/if}
             {#if m.attachment && !m.invite}
-              <div class="att">
-                <span class="doc"><Icon name="file" size={26} /></span>
-                <div><b>{m.attachment.name}</b><small>{fileSize(m.attachment.size)}</small></div>
-                <button class="ib" title="Abrir anexo (disponível na Fase 2)" disabled><Icon name="down" /></button>
+              <div class="bw">
+                <div class="att">
+                  <span class="doc"><Icon name="file" size={26} /></span>
+                  <div><b>{m.attachment.name}</b><small>{fileSize(m.attachment.size)}</small></div>
+                  <button class="ib" title="Abrir anexo (disponível na Fase 2)" disabled><Icon name="down" /></button>
+                </div>
+                {#if !m.body}{@render options(m)}{/if}
               </div>
+            {:else if !m.body}
+              <div class="bw">{@render options(m)}</div>
             {/if}
           </div>
           {#if m.invite}<InviteCard invite={m.invite} onchange={oninvite} />{/if}
@@ -277,6 +316,12 @@
     </div>
     {#if done && msgs.length === 0 && !loading && !error}<div class="tl-empty">Sem mensagens.</div>{/if}
   </div>
+
+  {#if menu}
+    {#key menu}
+      <MessageMenu anchor={menu.anchor} items={menuItems(menu.m)} onclose={() => (menu = null)} />
+    {/key}
+  {/if}
 
   <Composer bind:this={composer} conversationId={conversation.id} {lastMessageId} />
 </section>
