@@ -52,3 +52,18 @@ A Fase 2 precisa receber (IMAP e POP3) e enviar (SMTP) sem perder nem duplicar m
 - Alternativas: baixar tudo de novo e deduplicar (≈ 3,8 GB a mais na conta de teste); ligar por Message-ID (não é identidade: mensagens diferentes podem repetir o cabeçalho).
 - Outros servidores com `\All` continuam pulando a pasta.
 - Evidência: testes unitários (`split_linkable`, `gmail_ids_link_only_to_intact_eml_of_the_same_account`, `should_sync`); GreenMail sem regressão (5/5, 8/8). O GreenMail não implementa X-GM-EXT-1. **Conta Gmail real (2026-12-18, só contagens):** 29.493 localizações antigas preenchidas com o X-GM-MSGID; "Todos os e-mails" com 14.579 mensagens, das quais 14.558 ligadas sem baixar e 21 baixadas (arquivadas sem marcador); 0 arquivos com conteúdo repetido, 0 X-GM-MSGID apontando para mais de um arquivo, 0 faltando. Fora de "Todos os e-mails" ficaram só 2 da Lixeira (o Gmail não as inclui ali) e o `.eml` local do envio de teste.
+
+## Adendo (2026-12-18): sincronizar só o que mudou
+**Contexto.** Cada sincronização abria todas as pastas e listava todos os UIDs. Na conta Gmail real, uma sincronização sem quase nenhuma novidade levou 356 s entre a primeira e a última das 18 pastas, cerca de 21 s por pasta, inclusive nas vazias. A rede não explica (179 ms por comando antes do login) nem o banco local (menos de 5 ms por consulta). A causa do lado do servidor não foi determinada.
+
+**Decisão.**
+- Antes de abrir pastas, pedir MESSAGES, UIDNEXT e UIDVALIDITY de todas: um LIST-STATUS (RFC 5819) ou, sem ele, um STATUS por pasta.
+- Pular a pasta só quando UIDVALIDITY e UIDNEXT são iguais aos da última sincronização completa dela **e** a quantidade de mensagens no servidor é igual à de localizações presentes guardadas. Qualquer dado ausente ou diferente abre a pasta.
+- Pasta aberta: listar só os UIDs a partir do último UIDNEXT. Se guardadas + novas não fecham com o total, comparar a lista inteira como antes, o que percebe remoções e registros que faltaram.
+- Caixa de entrada primeiro, "Todos os e-mails" por último.
+
+**Alternativa descartada.** CONDSTORE/QRESYNC: também traria mudanças de flags, mas exige guardar MODSEQ e tratar VANISHED; fica para a Fase 4, com a sincronização de flags.
+
+**Consequência.** Flags alteradas em outro aparelho continuam sem ser atualizadas (já era assim).
+
+**Evidência.** `only_a_provably_identical_mailbox_is_skipped` (10 casos); GreenMail `sync_opens_only_changed_mailboxes` (nova, removida, troca com a mesma contagem, localização perdida); servidor falso no formato do Gmail: sem novidade, 4 comandos e nenhuma pasta aberta.

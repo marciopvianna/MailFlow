@@ -435,6 +435,18 @@ impl Store {
 
     // ---------- localização IMAP ----------
 
+    /// Quantas mensagens guardadas desta pasta continuam no servidor.
+    pub fn locations_present(&self, mailbox_id: i64, uid_validity: u32) -> Result<u32, CoreError> {
+        self.conn
+            .prepare_cached(
+                "SELECT count(*) FROM message_locations
+                 WHERE mailbox_id = ?1 AND uid_validity = ?2 AND remote_state = 'present'",
+            )
+            .map_err(db_err)?
+            .query_row(params![mailbox_id, uid_validity], |r| r.get(0))
+            .map_err(db_err)
+    }
+
     /// UIDs já guardados sob esta UIDVALIDITY (presentes ou não).
     pub fn known_uids(
         &self,

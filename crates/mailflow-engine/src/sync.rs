@@ -1,9 +1,10 @@
 //! Sincronização de entrada (IMAP e POP3). Só leitura no servidor.
 
 use std::collections::HashSet;
+use std::time::Instant;
 
 use mailflow_core::account::IncomingProtocol;
-use mailflow_mail::imap::{ImapSession, RemoteMailbox, RemoteMeta};
+use mailflow_mail::imap::{Features, ImapSession, MailboxState, RemoteMailbox, RemoteMeta};
 use mailflow_mail::mime;
 use mailflow_mail::pop3::Pop3Session;
 use mailflow_storage::eml::no_faults;
@@ -28,6 +29,8 @@ const VIRTUAL_ROLES: [&str; 2] = ["all", "flagged"];
 pub struct SyncReport {
     pub mailboxes_synced: u32,
     pub mailboxes_skipped: u32,
+    /// Sem mudança desde a última vez: nem foram abertas.
+    pub mailboxes_unchanged: u32,
     /// `.eml` novos gravados.
     pub downloaded: u32,
     /// Baixadas, mas o conteúdo já estava guardado (outra pasta, reset de UIDVALIDITY).
@@ -42,6 +45,28 @@ pub struct SyncReport {
     /// Pastas que falharam sem derrubar a sincronização (código do erro).
     pub mailbox_errors: Vec<(String, String)>,
     pub pop3_uidl_unreliable: bool,
+    pub timing: SyncTiming,
+}
+
+/// Tempo por etapa, em milissegundos, para diagnóstico (só números).
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+pub struct SyncTiming {
+    /// Conexão, TLS e login.
+    pub connect: u64,
+    /// LIST, capacidades e estado das pastas.
+    pub check: u64,
+    /// Soma das aberturas de pasta (EXAMINE) e a mais demorada.
+    pub open: u64,
+    pub open_max: u64,
+    /// Soma das buscas de UIDs.
+    pub search: u64,
+    /// Metadados e mensagens baixadas.
+    pub fetch: u64,
+    pub total: u64,
+}
+
+fn ms(t: Instant) -> u64 {
+    t.elapsed().as_millis() as u64
 }
 
 /// Progresso para a UI: só contagens, nunca conteúdo.
@@ -73,6 +98,19 @@ fn listing(m: &RemoteMailbox) -> MailboxListing {
         role: m.role.map(|r| r.as_str().to_string()),
         selectable: m.selectable,
     }
+}
+
+/// Nada entrou nem saiu da pasta desde a última sincronização completa dela?
+/// UIDNEXT igual = nenhuma mensagem nova (RFC 3501 §2.3.1.1); sem novas, a
+/// mesma quantidade = nenhuma removida. Na dúvida (dado ausente, contagem
+/// diferente, sincronização anterior interrompida), abre a pasta.
+fn unchanged(mb: &MailboxRow, remote: Option<&MailboxState>, stored_present: u32) -> bool {
+    remote.is_some_and(|r| {
+        mb.uid_validity == Some(r.uid_validity)
+            && mb.uid_next.is_some()
+            && mb.uid_next == r.uid_next
+            && stored_present == r.exists
+    })
 }
 
 fn should_sync(m: &MailboxRow, gmail: bool) -> bool {
@@ -162,11 +200,17 @@ impl Engine {
         let password = self.secrets.password(account_id)?;
         match account.settings.incoming_protocol {
             IncomingProtocol::Imap => {
+                let start = Instant::now();
                 let mut session =
                     ImapSession::connect(&account.settings.incoming, &password).await?;
                 drop(password);
-                let r = self.sync_imap(account_id, &mut session, progress).await;
+                let connect = ms(start);
+                let mut r = self.sync_imap(account_id, &mut session, progress).await;
                 session.logout().await;
+                if let Ok(r) = &mut r {
+                    r.timing.connect = connect;
+                    r.timing.total = ms(start);
+                }
                 r
             }
             IncomingProtocol::Pop3 => {
@@ -199,13 +243,24 @@ impl Engine {
         progress: &(dyn Fn(SyncProgress) + Send + Sync),
     ) -> Result<SyncReport, EngineError> {
         let mut report = SyncReport::default();
+        let start = Instant::now();
         let boxes = self.refresh_mailboxes(account_id, session).await?;
-        let gmail = session.is_gmail().await?;
+        let features = session.features().await?;
+        let gmail = features.gmail;
         let mut targets: Vec<&MailboxRow> =
             boxes.iter().filter(|m| should_sync(m, gmail)).collect();
-        // "Todos os e-mails" por último: os marcadores já terão gravado os X-GM-MSGID.
-        targets.sort_by_key(|m| m.role.as_deref() == Some("all"));
         report.mailboxes_skipped = (boxes.len() - targets.len()) as u32;
+        targets = self
+            .changed_only(session, targets, features, &mut report)
+            .await?;
+        report.timing.check = ms(start);
+        // Caixa de entrada primeiro. "Todos os e-mails" por último: os
+        // marcadores já terão gravado os X-GM-MSGID.
+        targets.sort_by_key(|m| match m.role.as_deref() {
+            Some("inbox") => 0,
+            Some("all") => 2,
+            _ => 1,
+        });
         let count = targets.len() as u32;
         for (i, mb) in targets.into_iter().enumerate() {
             match self
@@ -236,6 +291,43 @@ impl Engine {
         Ok(report)
     }
 
+    /// Tira da lista as pastas que o servidor diz não terem mudado.
+    async fn changed_only<'a>(
+        &self,
+        session: &mut ImapSession,
+        targets: Vec<&'a MailboxRow>,
+        features: Features,
+        report: &mut SyncReport,
+    ) -> Result<Vec<&'a MailboxRow>, EngineError> {
+        // Pasta nunca concluída vai ser aberta de qualquer jeito.
+        let names: Vec<&str> = targets
+            .iter()
+            .filter(|m| m.uid_next.is_some())
+            .map(|m| m.name.as_str())
+            .collect();
+        if names.is_empty() {
+            return Ok(targets);
+        }
+        let remote = session.statuses(&names, features).await?;
+        let db = self.db()?;
+        let mut out = Vec::new();
+        for mb in targets {
+            let validity = mb.uid_validity.unwrap_or_default();
+            let same = unchanged(
+                mb,
+                remote.get(&mb.name),
+                db.locations_present(mb.id, validity)?,
+            ) && !(features.gmail
+                && !db.locations_missing_gm(mb.id, validity)?.is_empty());
+            if same {
+                report.mailboxes_unchanged += 1;
+            } else {
+                out.push(mb);
+            }
+        }
+        Ok(out)
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn sync_mailbox(
         &self,
@@ -248,16 +340,53 @@ impl Engine {
         count: u32,
         progress: &(dyn Fn(SyncProgress) + Send + Sync),
     ) -> Result<(), EngineError> {
+        let t = Instant::now();
         let state = session.examine(&mb.name).await?;
+        let opened = ms(t);
+        report.timing.open += opened;
+        report.timing.open_max = report.timing.open_max.max(opened);
         if mb.uid_validity.is_some_and(|v| v != state.uid_validity) {
             // Os UIDs antigos não valem mais. Tudo será baixado de novo e
             // deduplicado pelo conteúdo; as localizações antigas viram 'gone'.
             report.uidvalidity_resets += 1;
         }
         let known = self.db()?.known_uids(mb.id, state.uid_validity)?;
-        let remote = session.uids_from(1).await?;
-        let present: HashSet<u32> = remote.iter().copied().collect();
-        let new: Vec<u32> = remote.into_iter().filter(|u| !known.contains(u)).collect();
+        let t = Instant::now();
+        // Caminho curto: só os UIDs a partir do último UIDNEXT. Vale se a conta
+        // fechar com o total da pasta; senão (algo saiu, ou ficou faltando
+        // antes), compara a lista inteira.
+        let mut new: Option<Vec<u32>> = None;
+        if let Some(next) = mb
+            .uid_next
+            .filter(|_| mb.uid_validity == Some(state.uid_validity))
+        {
+            let tail: Vec<u32> = if state.uid_next == Some(next) {
+                Vec::new()
+            } else {
+                session
+                    .uids_from(next)
+                    .await?
+                    .into_iter()
+                    .filter(|u| !known.contains(u))
+                    .collect()
+            };
+            let stored = self.db()?.locations_present(mb.id, state.uid_validity)?;
+            if u64::from(stored) + tail.len() as u64 == u64::from(state.exists) {
+                new = Some(tail);
+            }
+        }
+        // `None` no caminho curto: nada sumiu, não há o que conciliar.
+        let mut present: Option<HashSet<u32>> = None;
+        let new = match new {
+            Some(v) => v,
+            None => {
+                let remote = session.uids_from(1).await?;
+                present = Some(remote.iter().copied().collect());
+                remote.into_iter().filter(|u| !known.contains(u)).collect()
+            }
+        };
+        report.timing.search += ms(t);
+        let t = Instant::now();
 
         if gmail {
             // Localizações gravadas antes do X-GM-MSGID existir no banco.
@@ -265,7 +394,7 @@ impl Engine {
                 .db()?
                 .locations_missing_gm(mb.id, state.uid_validity)?
                 .into_iter()
-                .filter(|u| present.contains(u))
+                .filter(|u| present.as_ref().is_none_or(|p| p.contains(u)))
                 .collect();
             if !missing.is_empty() {
                 let ids = session.fetch_gm_ids(&missing).await?;
@@ -336,8 +465,11 @@ impl Engine {
                 pending,
             });
         }
+        report.timing.fetch += ms(t);
         let mut db = self.db()?;
-        report.gone += db.locations_reconcile(mb.id, state.uid_validity, &present)?;
+        if let Some(present) = &present {
+            report.gone += db.locations_reconcile(mb.id, state.uid_validity, present)?;
+        }
         db.mailbox_set_state(mb.id, state.uid_validity, state.uid_next)?;
         Ok(())
     }
@@ -438,6 +570,53 @@ mod tests {
         // "Todos os e-mails" só no Gmail, onde há X-GM-MSGID para não baixar de novo.
         assert!(!should_sync(&row(Some("all"), true), false));
         assert!(should_sync(&row(Some("all"), true), true));
+    }
+
+    #[test]
+    fn only_a_provably_identical_mailbox_is_skipped() {
+        let mb = |validity, next| MailboxRow {
+            id: 1,
+            name: "x".into(),
+            delimiter: None,
+            role: None,
+            selectable: true,
+            sync_enabled: true,
+            uid_validity: validity,
+            uid_next: next,
+            present: true,
+            last_sync_at: None,
+        };
+        let remote = |uid_validity, uid_next, exists| MailboxState {
+            uid_validity,
+            uid_next,
+            exists,
+        };
+        let done = mb(Some(7), Some(10));
+        assert!(unchanged(&done, Some(&remote(7, Some(10), 5)), 5));
+        assert!(!unchanged(&done, Some(&remote(7, Some(11), 6)), 5), "nova");
+        assert!(
+            !unchanged(&done, Some(&remote(7, Some(11), 5)), 5),
+            "entrou e saiu"
+        );
+        assert!(
+            !unchanged(&done, Some(&remote(7, Some(10), 4)), 5),
+            "removida"
+        );
+        assert!(
+            !unchanged(&done, Some(&remote(7, Some(10), 5)), 4),
+            "falta baixar"
+        );
+        assert!(
+            !unchanged(&done, Some(&remote(8, Some(10), 5)), 5),
+            "UIDVALIDITY"
+        );
+        assert!(!unchanged(&done, None, 5), "sem resposta");
+        assert!(
+            !unchanged(&done, Some(&remote(7, None, 5)), 5),
+            "sem UIDNEXT"
+        );
+        assert!(!unchanged(&mb(Some(7), None), Some(&remote(7, None, 0)), 0));
+        assert!(!unchanged(&mb(None, None), Some(&remote(7, Some(1), 0)), 0));
     }
 
     #[test]

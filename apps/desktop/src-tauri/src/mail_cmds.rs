@@ -271,6 +271,47 @@ pub async fn mail_mailboxes(state: State<'_, AppState>, id: String) -> Res<Vec<M
     Ok(store.mailboxes(&id)?)
 }
 
+/// Uma linha por sincronização em `logs/sync.log`: só horário, contagens e
+/// tempos. Nunca conta, pasta ou conteúdo.
+fn log_sync(app: &AppHandle, r: &SyncReport) {
+    use std::io::Write;
+    const MAX_LOG: u64 = 256 * 1024;
+    let path = app
+        .state::<AppState>()
+        .profile
+        .location
+        .root
+        .join("logs")
+        .join("sync.log");
+    let full = std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX_LOG);
+    let t = &r.timing;
+    let line = format!(
+        "{} abertas={} sem_mudanca={} novas={} ligadas={} sumiram={} erros={} ms: total={} conexao={} estado={} abrir={} abrir_max={} buscar={} baixar={}\n",
+        now(),
+        r.mailboxes_synced,
+        r.mailboxes_unchanged,
+        r.new_locations,
+        r.linked,
+        r.gone,
+        r.mailbox_errors.len(),
+        t.total,
+        t.connect,
+        t.check,
+        t.open,
+        t.open_max,
+        t.search,
+        t.fetch
+    );
+    // Diagnóstico: falhar aqui não pode atrapalhar a sincronização.
+    let _ = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(!full)
+        .truncate(full)
+        .open(path)
+        .and_then(|mut f| f.write_all(line.as_bytes()));
+}
+
 async fn run_sync(
     app: &AppHandle,
     engine: &Engine,
@@ -307,7 +348,8 @@ async fn run_sync(
             report: result.as_ref().ok(),
         },
     );
-    if result.is_ok() {
+    if let Ok(r) = &result {
+        log_sync(app, r);
         spawn_index(app, engine, busy, id);
     }
     Ok(result?)

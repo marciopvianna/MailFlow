@@ -12,7 +12,8 @@ use mailflow_mail::pop3::Pop3Session;
 use mailflow_mail::smtp::{self, Envelope, SendOutcome};
 use mailflow_mail::{MailError, tls};
 
-const HOST: &str = "localhost";
+/// IP direto: no Windows, `localhost` tenta IPv6 antes e gasta 2 s por conexão.
+const HOST: &str = "127.0.0.1";
 const USER: &str = "teste@example.org";
 const PASS: &str = "senha-teste";
 

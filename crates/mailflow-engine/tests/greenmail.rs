@@ -18,7 +18,8 @@ use mailflow_storage::Store;
 use mailflow_storage::mail::{OutgoingState, SentCopyState};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-const HOST: &str = "localhost";
+/// IP direto: no Windows, `localhost` tenta IPv6 antes e gasta 2 s por conexão.
+const HOST: &str = "127.0.0.1";
 const SENDER: &str = "teste@example.org";
 const SENDER_PASS: &str = "senha-teste";
 
@@ -265,6 +266,86 @@ async fn imap_sync_twice_never_duplicates() {
     s.logout().await;
 }
 
+/// Só as pastas que mudaram são abertas, e nada se perde: mensagem nova,
+/// removida, trocada e localização que faltou registrar são percebidas.
+#[tokio::test]
+#[ignore]
+async fn sync_opens_only_changed_mailboxes() {
+    let c = ctx();
+    let user = fresh_user("delta");
+    send_raw(&user, &format!("a-{}", nanos())).await;
+    let id = c
+        .account(&user, &user, IncomingProtocol::Imap, SentCopy::None)
+        .await;
+    sync_until(&c, &id, 1).await;
+    let mut raw = raw_imap(&user, &user).await;
+    let msg = |n: u32| {
+        format!(
+            "From: {SENDER}\r\nSubject: p{n}-{}\r\n\r\nx{n}\r\n",
+            nanos()
+        )
+    };
+    for name in ["Um", "Dois"] {
+        raw.create(name).await.unwrap();
+        for n in 0..3 {
+            raw.append(name, None, None, msg(n).as_bytes())
+                .await
+                .unwrap();
+        }
+    }
+    let first = c.sync(&id).await;
+    assert_eq!(first.new_locations, 6, "{first:?}");
+
+    let idle = c.sync(&id).await;
+    assert_eq!((idle.mailboxes_synced, idle.new_locations), (0, 0));
+    assert!(idle.mailboxes_unchanged >= 3, "{idle:?}");
+
+    // Nova em "Um": só ela é aberta.
+    raw.append("Um", None, None, msg(9).as_bytes())
+        .await
+        .unwrap();
+    let r = c.sync(&id).await;
+    assert_eq!(
+        (r.mailboxes_synced, r.downloaded, r.gone),
+        (1, 1, 0),
+        "{r:?}"
+    );
+
+    // Sai uma e entra outra: a contagem não muda, mas as duas são percebidas.
+    raw.select("Dois").await.unwrap();
+    raw.run_command_and_check_ok("STORE 1 +FLAGS (\\Deleted)")
+        .await
+        .unwrap();
+    raw.run_command_and_check_ok("EXPUNGE").await.unwrap();
+    raw.append("Dois", None, None, msg(8).as_bytes())
+        .await
+        .unwrap();
+    let r = c.sync(&id).await;
+    assert_eq!(
+        (r.mailboxes_synced, r.downloaded, r.gone),
+        (1, 1, 1),
+        "{r:?}"
+    );
+    // Só remoção.
+    raw.run_command_and_check_ok("STORE 1 +FLAGS (\\Deleted)")
+        .await
+        .unwrap();
+    raw.run_command_and_check_ok("EXPUNGE").await.unwrap();
+    let r = c.sync(&id).await;
+    assert_eq!(
+        (r.mailboxes_synced, r.downloaded, r.gone),
+        (1, 0, 1),
+        "{r:?}"
+    );
+
+    // Queda antes de registrar uma localização: a contagem não fecha e ela volta.
+    c.sql("DELETE FROM message_locations WHERE mailbox_id = (SELECT id FROM mailboxes WHERE name = 'Um') AND uid = (SELECT min(uid) FROM message_locations WHERE mailbox_id = (SELECT id FROM mailboxes WHERE name = 'Um'));");
+    let r = c.sync(&id).await;
+    assert_eq!((r.mailboxes_synced, r.new_locations), (1, 1), "{r:?}");
+    assert_eq!(c.sync(&id).await.mailboxes_synced, 0);
+    let _ = raw.logout().await;
+}
+
 #[tokio::test]
 #[ignore]
 async fn crash_between_eml_and_location_recovers_without_duplicate() {
@@ -450,8 +531,8 @@ enum Fault {
     DropBeforeData,
 }
 
-/// Servidor SMTPS mínimo. Devolve (porta, sha256 do certificado, contador de conexões).
-async fn fake_smtp(fault: Fault) -> (u16, String, Arc<AtomicU32>) {
+/// TLS de servidor com certificado próprio. Devolve também o sha256 dele.
+fn fake_tls() -> (tokio_rustls::TlsAcceptor, String) {
     let ck = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
     let cert = ck.cert.der().clone();
     let sha = tls::sha256_hex(&cert);
@@ -464,7 +545,12 @@ async fn fake_smtp(fault: Fault) -> (u16, String, Arc<AtomicU32>) {
         .with_no_client_auth()
         .with_single_cert(vec![cert], key)
         .unwrap();
-    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    (tokio_rustls::TlsAcceptor::from(Arc::new(config)), sha)
+}
+
+/// Servidor SMTPS mínimo. Devolve (porta, sha256 do certificado, contador de conexões).
+async fn fake_smtp(fault: Fault) -> (u16, String, Arc<AtomicU32>) {
+    let (acceptor, sha) = fake_tls();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let conns = Arc::new(AtomicU32::new(0));
@@ -519,6 +605,110 @@ async fn fake_smtp(fault: Fault) -> (u16, String, Arc<AtomicU32>) {
         }
     });
     (port, sha, conns)
+}
+
+/// IMAP mínimo no formato do Gmail: LIST-STATUS e X-GM-MSGID, com a mesma
+/// mensagem em três pastas. Guarda os comandos recebidos (sem o LOGIN).
+async fn fake_gmail() -> (u16, String, Arc<Mutex<Vec<String>>>) {
+    const BODY: &str = "From: ana@x.org\r\nSubject: oi\r\n\r\ncorpo\r\n";
+    let (acceptor, sha) = fake_tls();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let seen = log.clone();
+    tokio::spawn(async move {
+        while let Ok((tcp, _)) = listener.accept().await {
+            let Ok(tls) = acceptor.accept(tcp).await else {
+                continue;
+            };
+            let mut s = BufReader::new(tls);
+            let _ = s.get_mut().write_all(b"* OK Gimap ready\r\n").await;
+            let mut line = String::new();
+            loop {
+                line.clear();
+                if s.read_line(&mut line).await.unwrap_or(0) == 0 {
+                    break;
+                }
+                let (tag, cmd) = line.trim_end().split_once(' ').unwrap();
+                if !cmd.starts_with("LOGIN") {
+                    seen.lock().unwrap().push(cmd.to_string());
+                }
+                let boxes = [
+                    ("INBOX", ""),
+                    ("Not&AO0-cias", ""),
+                    ("[Gmail]/Todos os e-mails", " \\All"),
+                ];
+                let mut out = String::new();
+                if cmd.starts_with("CAPABILITY") {
+                    out = "* CAPABILITY IMAP4rev1 X-GM-EXT-1 LIST-EXTENDED LIST-STATUS SPECIAL-USE\r\n"
+                        .into();
+                } else if cmd.starts_with("LIST") {
+                    for (name, attr) in boxes {
+                        out += &format!("* LIST (\\HasNoChildren{attr}) \"/\" \"{name}\"\r\n");
+                        if cmd.contains("RETURN (STATUS") {
+                            out += &format!(
+                                "* STATUS \"{name}\" (MESSAGES 1 UIDNEXT 6 UIDVALIDITY 9)\r\n"
+                            );
+                        }
+                    }
+                } else if cmd.starts_with("EXAMINE") {
+                    out = "* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY 9] ok\r\n* 1 EXISTS\r\n\
+                           * 0 RECENT\r\n* OK [UIDNEXT 6] ok\r\n"
+                        .into();
+                } else if cmd.starts_with("UID SEARCH") {
+                    out = "* SEARCH 5\r\n".into();
+                } else if cmd.contains("BODY.PEEK") {
+                    out = format!(
+                        "* 1 FETCH (UID 5 FLAGS () INTERNALDATE \"18-Dec-2026 10:00:00 +0000\" \
+                         X-GM-MSGID 77 BODY[] {{{}}}\r\n{BODY})\r\n",
+                        BODY.len()
+                    );
+                } else if cmd.starts_with("UID FETCH") {
+                    out = format!(
+                        "* 1 FETCH (UID 5 FLAGS () RFC822.SIZE {} X-GM-MSGID 77)\r\n",
+                        BODY.len()
+                    );
+                }
+                out += &format!("{tag} OK feito\r\n");
+                let _ = s.get_mut().write_all(out.as_bytes()).await;
+            }
+        }
+    });
+    (port, sha, log)
+}
+
+/// Gmail: sem novidade, a sincronização são 4 comandos e nenhuma pasta aberta.
+#[tokio::test]
+#[ignore]
+async fn gmail_idle_sync_asks_once_and_opens_nothing() {
+    let c = ctx();
+    let (port, sha, log) = fake_gmail().await;
+    let mut s = settings(SENDER, IncomingProtocol::Imap, SentCopy::None).await;
+    s.incoming.port = port;
+    s.incoming.trust = TlsTrust::Pinned { sha256: sha };
+    let a = c.engine.create_account(&s, now()).unwrap();
+    c.secrets
+        .0
+        .lock()
+        .unwrap()
+        .insert(a.id.clone(), "qualquer".into());
+
+    let first = c.sync(&a.id).await;
+    assert_eq!(
+        (first.mailboxes_synced, first.downloaded, first.linked),
+        (3, 1, 2),
+        "{first:?}"
+    );
+    log.lock().unwrap().clear();
+
+    let idle = c.sync(&a.id).await;
+    assert_eq!(
+        (idle.mailboxes_synced, idle.mailboxes_unchanged, idle.gone),
+        (0, 3, 0)
+    );
+    let cmds = log.lock().unwrap().clone();
+    assert_eq!(cmds.len(), 4, "{cmds:?}");
+    assert!(cmds[2].contains("RETURN (STATUS"), "{cmds:?}");
 }
 
 async fn queue_against_fake(fault: Fault) -> (Ctx, String, String, Arc<AtomicU32>) {
@@ -828,6 +1018,8 @@ async fn reply_threads_quotes_and_attaches() {
     let p = mailflow_mail::compose::prepare(&original, mailflow_mail::compose::Mode::Reply, &user)
         .unwrap();
     assert_eq!(p.to[0].email, SENDER);
+    // Datas têm resolução de 1 s: a resposta precisa ser mais nova que a pergunta.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
     c.engine
         .enqueue(
             &id,

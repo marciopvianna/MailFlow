@@ -7,6 +7,7 @@
 //! - não existem STORE, EXPUNGE, MOVE nem DELETE aqui. Remoção remota só
 //!   virá com a política de retenção (Fase 4).
 
+use std::collections::HashMap;
 use std::pin::pin;
 use std::time::Duration;
 
@@ -81,6 +82,17 @@ pub struct MailboxState {
     pub uid_next: Option<u32>,
     pub exists: u32,
 }
+
+/// Extensões do servidor que mudam a sincronização.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Features {
+    /// X-GM-EXT-1: X-GM-MSGID e "Todos os e-mails".
+    pub gmail: bool,
+    /// RFC 5819: estado de todas as pastas num comando.
+    pub list_status: bool,
+}
+
+const STATUS_ITEMS: &str = "MESSAGES UIDNEXT UIDVALIDITY";
 
 /// Flags de sistema como máscara de bits (palavras-chave ficam para depois).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -329,8 +341,96 @@ impl ImapSession {
 
     /// O servidor anuncia as extensões do Gmail (X-GM-EXT-1)?
     pub async fn is_gmail(&mut self) -> Result<bool, MailError> {
+        Ok(self.features().await?.gmail)
+    }
+
+    pub async fn features(&mut self) -> Result<Features, MailError> {
         let caps = timed(self.inner.capabilities()).await?;
-        Ok(caps.has_str("X-GM-EXT-1"))
+        Ok(Features {
+            gmail: caps.has_str("X-GM-EXT-1"),
+            list_status: caps.has_str("LIST-STATUS"),
+        })
+    }
+
+    /// Estado das pastas sem abrir nenhuma. Com LIST-STATUS (RFC 5819), um
+    /// comando só para todas; sem ele, um STATUS por pasta. Pasta que o
+    /// servidor não informou por completo fica fora do mapa. Chamar antes de
+    /// abrir uma pasta: STATUS na pasta aberta não é confiável (RFC 3501 §6.3.10).
+    pub async fn statuses(
+        &mut self,
+        names: &[&str],
+        features: Features,
+    ) -> Result<HashMap<String, MailboxState>, MailError> {
+        if features.list_status
+            && let Some(all) = timed(self.list_status()).await?
+        {
+            return Ok(all);
+        }
+        let mut out = HashMap::new();
+        for name in names {
+            match timed(self.inner.status(name, format!("({STATUS_ITEMS})"))).await {
+                Ok(m) => {
+                    if let (Some(uid_validity), Some(uid_next)) = (m.uid_validity, m.uid_next) {
+                        out.insert(
+                            name.to_string(),
+                            MailboxState {
+                                uid_validity,
+                                uid_next: Some(uid_next),
+                                exists: m.exists,
+                            },
+                        );
+                    }
+                }
+                // Recusado para esta pasta: ela será aberta normalmente.
+                Err(MailError::Protocol(_) | MailError::InvalidConfig(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(out)
+    }
+
+    /// `None` se o servidor recusar o comando.
+    async fn list_status(
+        &mut self,
+    ) -> Result<Option<HashMap<String, MailboxState>>, async_imap::error::Error> {
+        use async_imap::imap_proto::{MailboxDatum, Response, Status, StatusAttribute};
+        let id = self
+            .inner
+            .run_command(format!("LIST \"\" \"*\" RETURN (STATUS ({STATUS_ITEMS}))"))
+            .await?;
+        let mut out = HashMap::new();
+        loop {
+            let Some(r) = self.inner.read_response().await? else {
+                return Err(async_imap::error::Error::ConnectionLost);
+            };
+            match r.parsed() {
+                Response::Done { tag, status, .. } if *tag == id => {
+                    return Ok((*status == Status::Ok).then_some(out));
+                }
+                Response::MailboxData(MailboxDatum::Status { mailbox, status }) => {
+                    let (mut validity, mut next, mut exists) = (None, None, None);
+                    for a in status {
+                        match a {
+                            StatusAttribute::UidValidity(v) => validity = Some(*v),
+                            StatusAttribute::UidNext(v) => next = Some(*v),
+                            StatusAttribute::Messages(v) => exists = Some(*v),
+                            _ => {}
+                        }
+                    }
+                    if let (Some(uid_validity), Some(_), Some(exists)) = (validity, next, exists) {
+                        out.insert(
+                            mailbox.to_string(),
+                            MailboxState {
+                                uid_validity,
+                                uid_next: next,
+                                exists,
+                            },
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Tamanho e flags dos UIDs pedidos (sem corpo). Com `gmail`, também o X-GM-MSGID.
