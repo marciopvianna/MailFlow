@@ -50,7 +50,7 @@ Especificação oficial: [docs/SPEC_MESTRE.md](docs/SPEC_MESTRE.md). Em caso de 
 ## Ambiente de desenvolvimento (Windows)
 - Repositório em disco local, fora de pastas sincronizadas por terceiros como Google Drive, OneDrive ou Dropbox (ADR 0003). Dados de dev/benchmark em `%LOCALAPPDATA%\MailFlow-dev`, nunca no repo.
 - Ferramentas: Rust stable MSVC (`%USERPROFILE%\.cargo\bin`), VS Build Tools 2022 (C++), Node 22, pnpm 10 (`%APPDATA%\npm`).
-- Comandos: ver [README.md](README.md). Linux e Android não estão disponíveis nesta máquina: não inventar resultados para eles.
+- Comandos: ver [docs/DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md). Linux e Android não estão disponíveis nesta máquina: não inventar resultados para eles.
 
 ## Design (ADR 0002, docs/DESIGN_SYSTEM.md)
 - Paleta Cobalto e limão via CSS custom properties em `packages/design-system/tokens.css`; claro/escuro/sistema sem duplicar a UI.
