@@ -64,6 +64,10 @@ Chaves estrangeiras para `eml_objects` usam `ON UPDATE CASCADE`: quando um gême
 - `drafts(id PK, account_id, eml_id, mode, to_text, cc_text, bcc_text, subject, body, include_original, attachments_json, updated_at)`: rascunhos locais. `attachments_json` guarda caminho, nome e tamanho, nunca os bytes. Regras no ADR 0015.
 - `contacts(address PK, name, sort_key, search_key, sent_to, received, last_at)`: projeção refeita após cada organização (ADR 0016).
 
+## Esquema v11 (Fase 4, migration `0011_backup.sql`)
+- `backup_targets(id, kind, path, frequency, key_confirmed_at, last_ok_at, last_attempt_at, last_error, last_problems, last_verified_at, removed_at…)`: destino em uso; parar de usar só preenche `removed_at`. Nenhuma chave no banco.
+- `backup_packs(target_id, name, size, raw_size)`, `backup_objects(target_id, sha256, pack)` e `backup_snapshots(target_id, name, created_at, objects)`: o que já está no destino. Não vão na cópia do banco; a restauração os refaz a partir do manifesto.
+
 ## Esquema alvo (Fases 2–5, proposta)
 identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts. Convites: feitos no esquema v9.
 

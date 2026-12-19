@@ -65,8 +65,23 @@ Fora da Fase 1, de propósito: Contatos (Fase 3, precisa de contas reais); migra
 | 3.12 | Salvar anexos recebidos | P0 | P | Feito. Abrir direto do app: fora de propósito, o usuário salva e abre |
 | 3.13 | Configurações redesenhadas. Pedido do usuário em 2026-12-19 | P1 | M | Feito |
 | 3.14 | Botões da janela dentro do app, sem a barra do Windows. Pedido do usuário em 2026-12-19 | P1 | P | Feito e testado no Windows 10; Linux não testado |
+| 3.15 | Contador de conversas não lidas ao lado de "Conversas", como na Agenda. Pedido do usuário em 2026-12-19 | P1 | P | Feito: mesma contagem do filtro "Não lidas", todas as contas; "999+" acima disso |
+| 3.16 | Subpastas, até cinco níveis; a pasta mostra também o que está nas de dentro. Pedido do usuário em 2026-12-19 | P1 | M | Feito |
+| 3.17 | Redesenho dos filtros da lista: uma linha só, e melhor com a barra lateral recolhida. Pedido do usuário em 2026-12-19 | P1 | M | Mockup feito; aguarda escolha do usuário |
+| 3.18 | Excluir pasta personalizada (as conversas continuam) | P2 | P | A fazer |
 
 Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-18), só leitura; conferência por contagens e pela própria interface, sem copiar conteúdo para o repositório.
 
-## Fases 4–7
+## Fase 4 — Proteção (em andamento; gate da Fase 3 aprovado em 2026-12-19)
+| # | Item | Prio | Tam | Estado |
+|---|---|---|---|---|
+| 4.1 | Backup local incremental, compactado e criptografado; chave de recuperação; automático ou manual; conferência (ADR 0017) | P0 | G | Feito |
+| 4.2 | Restauração completa em perfil novo, com volta ao anterior | P0 | G | Feito |
+| 4.3 | Importação de EML, MBOX e Thunderbird | P0 | G | A fazer |
+| 4.4 | Backup no Google Drive (OAuth, envio retomável, conferência) | P0 | G | A fazer; precisa de credencial OAuth do Google |
+| 4.5 | Ações no servidor: marcar lida, arquivar, mover, excluir para a Lixeira | P1 | G | A fazer (vindo de 3.3 e 3.11) |
+| 4.6 | Política de retenção: remover do servidor só com backup verificado e chave confirmada (spec §9) | P0 | G | A fazer, depois de 4.4 e 4.5; testes só no GreenMail |
+| 4.7 | Exportar `.eml` em aberto; restaurar só uma conta ou conversa | P2 | M | A fazer |
+
+## Fases 5–7
 Ver ROADMAP.md; detalhar ao fim do gate anterior.

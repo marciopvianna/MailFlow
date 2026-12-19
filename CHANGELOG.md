@@ -4,7 +4,15 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
-### Fase 3: Conversas (em andamento)
+### Fase 4: Proteção (em andamento)
+
+- Backup local em Configurações → Backup: cópia incremental, compactada e criptografada numa pasta à escolha, todo dia, toda semana ou manual, com cada lote lido de volta e conferido (migration 0011, ADR 0017).
+- Chave de recuperação guardada no cofre do sistema e com o usuário, com confirmação; "Conferir tudo" abre a cópia inteira.
+- Restauração para um dia anterior ou em outro computador, sempre numa pasta nova, com volta ao perfil anterior.
+- Contador de conversas não lidas na barra lateral.
+- Subpastas: "+" em cada pasta, até cinco níveis; abrir uma pasta mostra também o que está nas de dentro.
+
+### Fase 3: Conversas
 
 - Motor de conversas sobre os `.eml` reais: extração, agrupamento por Message-ID/In-Reply-To/References e busca FTS, retomáveis (ADR 0011). Gmail "Todos os e-mails" sem baixar duas vezes (X-GM-MSGID, ADR 0010 adendo).
 - Linha do tempo só com o texto escrito em cada mensagem, sem histórico citado nem assinatura; "Mostrar texto completo" quando algo foi omitido.

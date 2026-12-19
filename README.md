@@ -4,7 +4,7 @@
 
 Cliente de e-mail desktop leve, com cara de conversa. Cada troca de e-mails vira uma linha do tempo, como num app de mensagens, sem caixas de entrada, enviados e lixeira na barra lateral. Os e-mails ficam no seu computador, com backup que você controla.
 
-> **Estado: Fase 3 (Conversas).** Conecta contas IMAP ou POP3 + SMTP (senha ou senha de app), guarda as mensagens em `.eml` locais e mostra as conversas reais: ler, escrever, responder, encaminhar, buscar, convites `.ics`, contatos e pastas do app. Nada é apagado no servidor. Testado contra um servidor local (GreenMail) e, em parte, numa conta Gmail real; os limites estão nos [ADRs](docs/adr/). Veja o [roteiro](docs/ROADMAP.md).
+> **Estado: Fase 4 (Proteção), em andamento.** Conecta contas IMAP ou POP3 + SMTP (senha ou senha de app), guarda as mensagens em `.eml` locais e mostra as conversas reais: ler, escrever, responder, encaminhar, buscar, convites `.ics`, contatos e pastas do app. Faz backup local criptografado e restaura. Nada é apagado no servidor. Testado contra um servidor local (GreenMail) e, em parte, numa conta Gmail real; os limites estão nos [ADRs](docs/adr/). Veja o [roteiro](docs/ROADMAP.md).
 
 ## O que já existe
 

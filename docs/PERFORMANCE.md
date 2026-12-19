@@ -141,6 +141,10 @@ As três leituras saíram iguais, com o app ocioso; não há mediana de várias 
 
 Numa cópia de um banco real com 14.595 mensagens: migration 0010 em 0,01 s; atualização dos contatos 63 ms (mediana); sugestão de endereço 0,3 ms. Sincronização do Gmail sem novidades: 12,1 s e 11,9 s.
 
+## Fase 4: backup (2026-12-19)
+
+Motor em release, sem a interface, com 14.602 mensagens reais (3,9 GB): primeira cópia 138,3 s; segunda 1,6 s; conferência completa 7,4 s; restauração 41,0 s; pico de 31 MB de memória privada. Uma execução de cada. Detalhes no [ADR 0017](adr/0017-backup-local-criptografado.md). Contagem de não lidas no mesmo banco (9.435 conversas): cerca de 13 ms. Aplicativo em release com 2.000 mensagens sintéticas, todos os processos: 87,9 e 94,0 MB de memória privada residente em duas execuções (78,7 MB no fim da Fase 3); a memória durante um backup pela interface não foi medida.
+
 ## Consultas SQLite
 
 [`mailflow-sqlbench`](../crates/mailflow-storage/src/bin/mailflow-sqlbench.rs), em release, 50 execuções por consulta depois de um aquecimento. Saídas completas: [50k](../benchmarks/results/sqlbench-50k-20261218.txt) e [100k](../benchmarks/results/sqlbench-100k-20261218.txt).

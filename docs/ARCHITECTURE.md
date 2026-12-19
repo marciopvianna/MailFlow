@@ -14,7 +14,7 @@ flowchart TD
     ENG --> MAIL["mailflow-mail: TLS/IMAP/POP3/SMTP/MIME"]
     ENG --> STOR
     APP -.Fase 3.-> THREAD["mailflow-threading"]
-    APP -.Fase 4.-> BACK["mailflow-backup"]
+    APP --> BACK["mailflow-backup"]
     APP -.Fase 5.-> SYNC["mailflow-sync"]
 ```
 Linhas tracejadas: crates ainda não criados (criados apenas na fase em que ganham responsabilidade real).
