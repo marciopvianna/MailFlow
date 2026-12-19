@@ -6,6 +6,22 @@ Cliente de e-mail desktop leve, com cara de conversa. Cada troca de e-mails vira
 
 > **Estado: Fase 4 (Proteção), em andamento.** Conecta contas IMAP ou POP3 + SMTP (senha ou senha de app), guarda as mensagens em `.eml` locais e mostra as conversas reais: ler, escrever, responder, encaminhar, buscar, convites `.ics`, contatos e pastas do app. Faz backup local criptografado e restaura. Importa EML, MBOX e pastas do Thunderbird. Nada é apagado no servidor. Testado contra um servidor local (GreenMail) e, em parte, numa conta Gmail real; os limites estão nos [ADRs](docs/adr/). Veja o [roteiro](docs/ROADMAP.md).
 
+## Telas
+
+Interface real do app, com pessoas e mensagens fictícias.
+
+**Conversas:** cada troca de e-mails vira uma linha do tempo.
+
+![Tela Conversas: lista de conversas à esquerda e a troca de e-mails em balões à direita](docs/images/conversas.png)
+
+**Agenda:** os convites `.ics` recebidos por e-mail, com a resposta dentro da conversa.
+
+![Tela Agenda: lista de reuniões por dia e um convite com os botões Aceitar, Talvez e Recusar](docs/images/agenda.png)
+
+**Configurações:** contas, aparência, armazenamento, backup, importação e privacidade.
+
+![Tela Configurações: seção Aparência, com a escolha de tema e do espaço na lista](docs/images/configuracoes.png)
+
 ## O que já existe
 
 - Interface com faixa de navegação recolhível, lista de conversas virtualizada e linha do tempo virtualizada (até 500 mensagens numa conversa, carregadas sob demanda).
