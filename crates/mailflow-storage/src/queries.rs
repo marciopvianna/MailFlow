@@ -1,8 +1,8 @@
 use mailflow_core::{
     Account, Attachment, Attendee, ConversationFilter, ConversationQuery, ConversationSummary,
     CoreError, Cursor, DatasetInfo, Density, Folder, FolderKind, Invite, InviteResponse,
-    MAX_AGENDA_RANGE_SECS, MAX_PAGE, MAX_SEARCH_LEN, MAX_SEARCH_PAGE, MessageItem, Page, SearchHit,
-    Settings, Theme, clamp_limit, validate_folder_name,
+    MAX_AGENDA_RANGE_SECS, MAX_PAGE, MessageItem, Page, Settings, Theme, clamp_limit,
+    validate_folder_name,
 };
 use rusqlite::types::Value;
 use rusqlite::{OptionalExtension, Row, params, params_from_iter};
@@ -54,58 +54,6 @@ fn invite_from_row(r: &Row<'_>, base: usize) -> rusqlite::Result<Option<Invite>>
     }))
 }
 
-/// Monta a consulta FTS5 a partir do texto digitado: cada palavra vira um
-/// termo entre aspas com prefixo (`"palavra"*`), todos obrigatórios.
-/// Operadores do FTS digitados pelo usuário são neutralizados.
-pub(crate) fn fts_query(raw: &str) -> Option<String> {
-    let terms: Vec<String> = raw
-        .split_whitespace()
-        .map(|w| {
-            w.chars()
-                .filter(|c| c.is_alphanumeric())
-                .take(40)
-                .collect::<String>()
-        })
-        .filter(|w| !w.is_empty())
-        .take(8)
-        .map(|w| format!("\"{w}\"*"))
-        .collect();
-    if terms.is_empty() {
-        None
-    } else {
-        Some(terms.join(" "))
-    }
-}
-
-/// Trecho curto do corpo em torno da primeira palavra buscada.
-fn snippet(body: &str, raw_query: &str) -> String {
-    let lower = body.to_lowercase();
-    let first = raw_query
-        .split_whitespace()
-        .map(|w| w.to_lowercase())
-        .find_map(|w| lower.find(&w));
-    let chars: Vec<char> = body.chars().collect();
-    let start_char = match first {
-        // Conta caracteres na versão minúscula; o min protege casos raros em que
-        // a conversão de caixa muda o número de caracteres.
-        Some(byte_idx) => lower[..byte_idx]
-            .chars()
-            .count()
-            .saturating_sub(40)
-            .min(chars.len()),
-        None => 0,
-    };
-    let end = (start_char + 140).min(chars.len());
-    let mut out: String = chars[start_char..end].iter().collect();
-    if start_char > 0 {
-        out = format!("…{out}");
-    }
-    if end < chars.len() {
-        out.push('…');
-    }
-    out
-}
-
 impl Store {
     pub fn accounts_list(&self) -> Result<Vec<Account>, CoreError> {
         let mut stmt = self
@@ -143,15 +91,7 @@ impl Store {
         match q.mailbox_id {
             None => sql.push_str(" AND hidden = 0"),
             Some(mb) => {
-                let role: Option<String> = self
-                    .conn
-                    .query_row("SELECT role FROM mailboxes WHERE id = ?1", [mb], |r| {
-                        r.get(0)
-                    })
-                    .optional()
-                    .map_err(db_err)?
-                    .ok_or(CoreError::NotFound)?;
-                if role.as_deref() == Some("flagged") {
+                if self.mailbox_is_starred(mb)? {
                     // "Com estrela" é virtual no Gmail (não sincronizada): vale a marca \Flagged.
                     sql.push_str(
                         " AND hidden = 0 AND id IN (SELECT m.conversation_id FROM message_locations l
@@ -405,69 +345,19 @@ impl Store {
             .ok_or(CoreError::NotFound)
     }
 
-    /// Busca FTS5 em assunto, remetente e texto; resultados por recência.
-    pub fn search(
-        &self,
-        raw: &str,
-        cursor: Option<&str>,
-        limit: u32,
-    ) -> Result<Page<SearchHit>, CoreError> {
-        if raw.chars().count() > MAX_SEARCH_LEN {
-            return Err(CoreError::InvalidInput("busca muito longa".into()));
-        }
-        let Some(fts) = fts_query(raw) else {
-            return Ok(Page {
-                items: vec![],
-                next_cursor: None,
-            });
-        };
-        let limit = clamp_limit(limit, MAX_SEARCH_PAGE);
-        let c = cursor.map(Cursor::decode).transpose()?;
-        let mut stmt = self
+    /// "Com estrela" é virtual: vale a marca, não a pasta.
+    pub(crate) fn mailbox_is_starred(&self, mailbox_id: i64) -> Result<bool, CoreError> {
+        let role: Option<String> = self
             .conn
-            .prepare_cached(
-                "SELECT m.id, m.conversation_id, c.title, m.sender, m.sent_at, m.body_text
-                   FROM messages_fts f
-                   JOIN messages m ON m.id = f.rowid
-                   JOIN conversations c ON c.id = m.conversation_id
-                  WHERE messages_fts MATCH ?1
-                    AND c.hidden = 0
-                    AND (?2 IS NULL OR m.sent_at < ?2 OR (m.sent_at = ?2 AND m.id < ?3))
-                  ORDER BY m.sent_at DESC, m.id DESC
-                  LIMIT ?4",
+            .query_row(
+                "SELECT role FROM mailboxes WHERE id = ?1",
+                [mailbox_id],
+                |r| r.get(0),
             )
-            .map_err(db_err)?;
-        let mut items: Vec<SearchHit> = stmt
-            .query_map(
-                params![fts, c.map(|c| c.ts), c.map(|c| c.id), limit as i64 + 1],
-                |r| {
-                    let body: String = r.get(5)?;
-                    Ok(SearchHit {
-                        message_id: r.get(0)?,
-                        conversation_id: r.get(1)?,
-                        title: r.get(2)?,
-                        sender: r.get(3)?,
-                        sent_at: r.get(4)?,
-                        snippet: snippet(&body, raw),
-                    })
-                },
-            )
+            .optional()
             .map_err(db_err)?
-            .collect::<Result<_, _>>()
-            .map_err(db_err)?;
-        let next_cursor = if items.len() > limit as usize {
-            items.truncate(limit as usize);
-            items.last().map(|h| {
-                Cursor {
-                    ts: h.sent_at,
-                    id: h.message_id,
-                }
-                .encode()
-            })
-        } else {
-            None
-        };
-        Ok(Page { items, next_cursor })
+            .ok_or(CoreError::NotFound)?;
+        Ok(role.as_deref() == Some("flagged"))
     }
 
     /// Convites com início em [from, to).
@@ -598,30 +488,5 @@ impl Store {
             invites: count("invites")?,
             db_bytes: (pages * page_size) as u64,
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fts_query_neutralizes_operators() {
-        assert_eq!(fts_query("proposta"), Some("\"proposta\"*".into()));
-        assert_eq!(
-            fts_query("  a OR b* \"x\" "),
-            Some("\"a\"* \"OR\"* \"b\"* \"x\"*".into())
-        );
-        assert_eq!(fts_query("-- ** ()"), None);
-        assert_eq!(fts_query("revisão"), Some("\"revisão\"*".into()));
-    }
-
-    #[test]
-    fn snippet_centers_on_match_and_respects_chars() {
-        let body = "ç".repeat(100) + " proposta aprovada " + &"x".repeat(200);
-        let s = snippet(&body, "Proposta");
-        assert!(s.starts_with('…') && s.ends_with('…'));
-        assert!(s.contains("proposta aprovada"));
-        assert_eq!(snippet("curto", "nada"), "curto");
     }
 }

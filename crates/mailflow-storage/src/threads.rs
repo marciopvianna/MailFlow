@@ -105,8 +105,23 @@ pub struct ApplyReport {
 pub struct FtsPending {
     pub message_id: i64,
     pub eml_id: String,
+    /// Assunto da própria mensagem (ou o título da conversa, se vazio).
+    pub title: String,
+    /// Nome e endereço do remetente.
+    pub sender: String,
+    /// Nomes e endereços dos destinatários.
+    pub recipients: String,
+}
+
+/// Linha do índice de busca.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FtsRow {
+    pub message_id: i64,
     pub title: String,
     pub sender: String,
+    pub recipients: String,
+    pub files: String,
+    pub body: String,
 }
 
 fn split_refs(s: &str) -> Vec<String> {
@@ -505,8 +520,12 @@ impl Store {
         let mut stmt = self
             .conn
             .prepare_cached(
-                "SELECT m.id, m.eml_id, c.title, m.sender FROM messages m
+                "SELECT m.id, m.eml_id, coalesce(nullif(trim(mm.subject), ''), c.title),
+                        m.sender || ' ' || coalesce(mm.from_name, '') || ' ' || coalesce(mm.from_addr, ''),
+                        coalesce(mm.recipients_json, '[]')
+                   FROM messages m
                    JOIN conversations c ON c.id = m.conversation_id
+                   LEFT JOIN mail_messages mm ON mm.eml_id = m.eml_id
                   WHERE m.indexed = 0 AND m.eml_id IS NOT NULL
                   LIMIT ?1",
             )
@@ -517,6 +536,15 @@ impl Store {
                 eml_id: r.get(1)?,
                 title: r.get(2)?,
                 sender: r.get(3)?,
+                recipients: {
+                    let json: String = r.get(4)?;
+                    let list: Vec<(Option<String>, String)> =
+                        serde_json::from_str(&json).unwrap_or_default();
+                    list.into_iter()
+                        .map(|(n, a)| format!("{} {a}", n.unwrap_or_default()))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                },
             })
         })
         .map_err(db_err)?
@@ -524,8 +552,8 @@ impl Store {
         .map_err(db_err)
     }
 
-    /// Indexa (título, remetente, texto) na busca e marca como indexadas.
-    pub fn fts_save(&mut self, rows: &[(i64, String, String, String)]) -> Result<(), CoreError> {
+    /// Grava as linhas na busca e marca como indexadas.
+    pub fn fts_save(&mut self, rows: &[FtsRow]) -> Result<(), CoreError> {
         let tx = self.conn.transaction().map_err(db_err)?;
         {
             let mut del = tx
@@ -533,17 +561,25 @@ impl Store {
                 .map_err(db_err)?;
             let mut ins = tx
                 .prepare(
-                    "INSERT INTO messages_fts(rowid, title, sender, body) VALUES (?1, ?2, ?3, ?4)",
+                    "INSERT INTO messages_fts(rowid, title, sender, recipients, files, body)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 )
                 .map_err(db_err)?;
             let mut done = tx
                 .prepare("UPDATE messages SET indexed = 1 WHERE id = ?1")
                 .map_err(db_err)?;
-            for (id, title, sender, body) in rows {
-                del.execute([id]).map_err(db_err)?;
-                ins.execute(params![id, title, sender, body])
-                    .map_err(db_err)?;
-                done.execute([id]).map_err(db_err)?;
+            for r in rows {
+                del.execute([r.message_id]).map_err(db_err)?;
+                ins.execute(params![
+                    r.message_id,
+                    r.title,
+                    r.sender,
+                    r.recipients,
+                    r.files,
+                    r.body
+                ])
+                .map_err(db_err)?;
+                done.execute([r.message_id]).map_err(db_err)?;
             }
         }
         tx.commit().map_err(db_err)
@@ -853,13 +889,12 @@ mod tests {
         assert_eq!(pending.len(), 3);
         let rows: Vec<_> = pending
             .iter()
-            .map(|p| {
-                (
-                    p.message_id,
-                    p.title.clone(),
-                    p.sender.clone(),
-                    "palavraunica".to_string(),
-                )
+            .map(|p| FtsRow {
+                message_id: p.message_id,
+                title: p.title.clone(),
+                sender: p.sender.clone(),
+                body: "palavraunica".into(),
+                ..FtsRow::default()
             })
             .collect();
         s.fts_save(&rows).unwrap();
@@ -951,7 +986,7 @@ mod tests {
 
     #[test]
     fn server_folders_filter_and_hide_spam_only_conversations() {
-        use mailflow_core::ConversationQuery;
+        use mailflow_core::{ConversationQuery, SearchQuery};
         let (mut s, e, dir) = store_with_eml(3);
         s.conn
             .execute(
@@ -1015,7 +1050,12 @@ mod tests {
             .collect();
         let fts: Vec<_> = rows
             .into_iter()
-            .map(|(id, t)| (id, t, "Ana".to_string(), "termocomum".to_string()))
+            .map(|(message_id, title)| FtsRow {
+                message_id,
+                title,
+                body: "termocomum".into(),
+                ..FtsRow::default()
+            })
             .collect();
         s.fts_save(&fts).unwrap();
 
@@ -1045,8 +1085,36 @@ mod tests {
             })
             .is_err()
         );
-        let hits = s.search("termocomum", None, 10).unwrap();
-        assert_eq!(hits.items.len(), 2, "conversa oculta fica fora da busca");
+        let find = |text: &str, mailbox: Option<&str>| {
+            s.search(&SearchQuery {
+                text: text.into(),
+                mailbox_id: mailbox.map(|m| ids[m]),
+                limit: 10,
+                ..SearchQuery::default()
+            })
+            .unwrap()
+        };
+        let found = |text: &str, mailbox: Option<&str>| -> Vec<String> {
+            find(text, mailbox)
+                .items
+                .into_iter()
+                .map(|h| h.title)
+                .collect()
+        };
+        assert_eq!(find("termocomum", None).pending, 0);
+        assert_eq!(
+            found("termocomum", None),
+            ["T k3", "T k1"],
+            "conversa oculta fica fora da busca"
+        );
+        assert_eq!(found("termocomum", Some("[Gmail]/Spam")), ["T k2"]);
+        assert_eq!(found("termocomum", Some("[Gmail]/Com estrela")), ["T k1"]);
+        assert!(found("termocomum", Some("Vazia")).is_empty());
+        assert_eq!(found("antes:1971 assunto:k3", None), ["T k3"]);
+        // Só filtros, sem palavra.
+        assert_eq!(found("antes:1971", None), ["T k3", "T k1"]);
+        assert!(found("depois:1971", None).is_empty());
+        assert!(found("tem:anexo", None).is_empty());
 
         let folders: Vec<(String, u32, u32)> = s
             .server_folder_rows()

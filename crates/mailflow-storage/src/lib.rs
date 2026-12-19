@@ -10,6 +10,7 @@ pub mod mail;
 mod migrations;
 pub mod profile;
 mod queries;
+pub mod search;
 pub mod synthetic;
 pub mod threads;
 

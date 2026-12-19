@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use mailflow_mail::mime;
-use mailflow_storage::threads::{ApplyReport, ConvPlan, ExtractRow, MsgPlan, ThreadInput};
+use mailflow_storage::threads::{ApplyReport, ConvPlan, ExtractRow, FtsRow, MsgPlan, ThreadInput};
 use mailflow_threading::{Item, thread};
 use serde::Serialize;
 
@@ -17,8 +17,6 @@ use crate::{Engine, EngineError};
 const BATCH: u32 = 200;
 /// Texto lido para montar a prévia (só o começo importa).
 const SNIPPET_SOURCE: usize = 8 * 1024;
-/// Texto do corpo levado à busca (o `.eml` inteiro continua guardado).
-const MAX_FTS_TEXT: usize = 64 * 1024;
 /// Datas de cabeçalho anteriores a 1980 são lixo; usa-se a data do servidor.
 const MIN_SANE_DATE: i64 = 315_532_800;
 /// Tolerância para data de cabeçalho no futuro em relação ao recebimento.
@@ -292,15 +290,22 @@ impl Engine {
                 let db = self.db()?;
                 pending.iter().map(|p| db.eml_ref(&p.eml_id)).collect()
             };
-            let rows: Vec<(i64, String, String, String)> = pending
+            let rows: Vec<FtsRow> = pending
                 .into_iter()
                 .zip(refs)
                 .map(|(p, r)| {
-                    let body = r
+                    let (body, files) = r
                         .and_then(|r| r.read(&self.root))
-                        .map(|raw| mime::body_text(&raw, MAX_FTS_TEXT))
+                        .map(|raw| mime::search_text(&raw, mime::MAX_SEARCH_TEXT))
                         .unwrap_or_default();
-                    (p.message_id, p.title, p.sender, body)
+                    FtsRow {
+                        message_id: p.message_id,
+                        title: p.title,
+                        sender: p.sender,
+                        recipients: p.recipients,
+                        files: files.join("\n"),
+                        body,
+                    }
                 })
                 .collect();
             done += rows.len() as u32;

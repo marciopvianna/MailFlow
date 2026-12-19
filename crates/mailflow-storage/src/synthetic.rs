@@ -268,7 +268,7 @@ pub fn seed(store: &mut Store, cfg: &SeedConfig) -> Result<SeedReport, CoreError
             )
             .map_err(db_err)?;
         let mut ins_fts = tx
-            .prepare("INSERT INTO messages_fts(rowid, title, sender, body) VALUES (?1, ?2, ?3, ?4)")
+            .prepare("INSERT INTO messages_fts(rowid, title, sender, recipients, files, body) VALUES (?1, ?2, ?3, '', '', ?4)")
             .map_err(db_err)?;
 
         let mut remaining = cfg.messages;

@@ -66,6 +66,8 @@
   let hits = $state<SearchHit[] | null>(null);
   let hitsCursor = $state<string | null>(null);
   let searching = $state(false);
+  let pending = $state(0);
+  let searchGen = 0;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   const rowH = $derived(ROW[density]);
@@ -74,6 +76,7 @@
   const title = $derived(
     mailbox?.label ?? (folderId === null ? 'Conversas' : (folders.find((f) => f.id === folderId)?.name ?? 'Pasta')),
   );
+  const scoped = $derived(mailbox !== null || folderId !== null);
   const acctById = $derived(new Map(accounts.map((a) => [a.id, a])));
 
   async function loadMore() {
@@ -102,6 +105,8 @@
     loading = false;
     if (scroller) scroller.scrollTop = 0;
     scrollTop = 0;
+    // Índice ainda incompleto na última busca: refaz com o que entrou.
+    if (hits !== null && pending > 0) runSearch();
     return loadMore();
   }
 
@@ -111,7 +116,11 @@
     void folderId;
     void accountId;
     void mailbox;
-    untrack(() => reload());
+    untrack(() => {
+      reload();
+      // A busca vale para a conta e a pasta escolhidas.
+      if (q.trim()) runSearch();
+    });
   });
 
   // Pastas do servidor: recarregadas a cada abertura do menu (contagens mudam com a sincronização).
@@ -154,22 +163,41 @@
 
   async function runSearch(more = false) {
     const text = q.trim();
+    const gen = ++searchGen;
     if (!text) {
-      hits = null;
+      clearSearch();
       return;
     }
     searching = true;
     try {
-      const page = await search(text, more ? hitsCursor : null, 50);
-      if (text !== q.trim()) return;
+      const page = await search({
+        text,
+        cursor: more ? hitsCursor : null,
+        account_id: accountId,
+        folder_id: folderId,
+        mailbox_id: mailbox?.id ?? null,
+        tz_offset_min: -new Date().getTimezoneOffset(),
+        limit: 50,
+      });
+      if (gen !== searchGen) return;
       hits = more && hits ? hits.concat(page.items) : page.items;
       hitsCursor = page.next_cursor;
+      pending = page.pending;
       error = null;
     } catch (e) {
-      error = errorMessage(e);
+      if (gen === searchGen) error = errorMessage(e);
     } finally {
-      searching = false;
+      if (gen === searchGen) searching = false;
     }
+  }
+
+  function clearSearch() {
+    clearTimeout(searchTimer);
+    searchGen++;
+    q = '';
+    hits = null;
+    hitsCursor = null;
+    searching = false;
   }
 
   function oninput() {
@@ -211,9 +239,15 @@
     </div>
     <label class="search">
       <Icon name="search" size={17} />
-      <input placeholder="Buscar em todas as mensagens" aria-label="Buscar" maxlength="200" bind:value={q} {oninput} />
+      <input placeholder={scoped ? `Buscar em ${title}` : 'Buscar em todas as mensagens'}
+        aria-label="Buscar"
+        maxlength="200"
+        bind:value={q}
+        {oninput}
+        onkeydown={(e) => e.key === 'Escape' && clearSearch()}
+      />
       {#if q}
-        <button class="ib" title="Limpar busca" onclick={() => { q = ''; hits = null; }}><Icon name="x" size={15} /></button>
+        <button class="ib" title="Limpar busca" onclick={clearSearch}><Icon name="x" size={15} /></button>
       {/if}
     </label>
     <div class="fchips" aria-label="Pastas">
@@ -222,6 +256,13 @@
         <button class="chip" class:on={folderId === f.id} onclick={() => onfolder(f.id)}>{f.name}</button>
       {/each}
     </div>
+    {#if hits !== null && mailbox}
+      <div class="chips">
+        <button class="chip on" onclick={() => pickMailbox(null)} aria-label="Buscar fora de {mailbox.label}">
+          Em {mailbox.label} <Icon name="x" size={13} />
+        </button>
+      </div>
+    {/if}
     {#if hits === null}
       <div class="chips" role="toolbar" aria-label="Filtros">
         {#each FILTERS as [v, label] (v)}
@@ -268,14 +309,21 @@
 
   {#if hits !== null}
     <div class="hits" aria-live="polite">
+      {#if pending > 0}
+        <p class="note">Preparando a busca: faltam {pending} mensagens. Os resultados ainda podem estar incompletos.</p>
+      {/if}
       {#if hits.length === 0 && !searching}
-        <div class="empty">Nenhuma mensagem encontrada para “{q.trim()}”.</div>
+        <div class="empty">
+          <p>Nenhuma mensagem encontrada para “{q.trim()}”{scoped ? ` em ${title}` : ''}.</p>
+          <p>Para refinar: <code>de:ana</code> <code>para:bia</code> <code>assunto:proposta</code> <code>anexo:nota</code>
+            <code>tem:anexo</code> <code>depois:01/2026</code> <code>antes:31/12/2026</code> <code>"frase exata"</code></p>
+        </div>
       {/if}
       {#each hits as h (h.message_id)}
         <button class="hit" onclick={() => onopen(h.conversation_id, h.message_id)}>
           <span class="top"><b>{h.title}</b><time>{dayLabel(h.sent_at)}, {timeHM(h.sent_at)}</time></span>
           <span class="who">{h.sender}</span>
-          <p>{h.snippet}</p>
+          <p>{#each h.snippet as s}{#if s.hit}<mark>{s.text}</mark>{:else}{s.text}{/if}{/each}</p>
         </button>
       {/each}
       {#if hitsCursor}<button class="more-btn" onclick={() => runSearch(true)}>Mostrar mais resultados</button>{/if}

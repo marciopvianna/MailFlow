@@ -51,6 +51,10 @@ Chaves estrangeiras para `eml_objects` usam `ON UPDATE CASCADE`: quando um gême
 - `conversations.hidden` (0/1): 1 quando todas as mensagens da conversa estão só no Spam ou na Lixeira. Fica fora da lista padrão e da busca; aparece ao filtrar pela pasta do servidor. Índice `conversations_visible(hidden, last_at DESC, id DESC)`.
 - O filtro por pasta do servidor usa `message_locations` (`mailbox_id`, `remote_state = 'present'`) ligada a `messages.eml_id`; "Com estrela" (virtual no Gmail, não sincronizada) usa o bit 4 de `message_locations.flags` em qualquer pasta da conta.
 
+## Esquema v8 (Fase 3, migration `0008_search.sql`)
+- `messages_fts(title, sender, recipients, files, body)`, sem cópia do conteúdo (`content = ''`, `contentless_delete = 1`). `title` = assunto da própria mensagem; `sender` e `recipients` = nomes e endereços; `files` = nomes de até 100 anexos; `body` = até 64 KiB de texto.
+- A migration descarta e recria só o índice, que é derivado dos `.eml`. As mensagens reais voltam a `indexed = 0` e são reindexadas na abertura do app.
+
 ## Esquema alvo (Fases 2–5, proposta)
 identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts, **calendar_events** (uid, sequence, method, organizer, dtstart, dtend, tzid, rrule_text, location, status, my_partstat, attendees_json, message_id, conversation_id; único em (account_id, uid)).
 

@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use mailflow_core::{
     Account, ConversationQuery, ConversationSummary, CoreError, DatasetInfo, Folder, Invite,
-    InviteResponse, MessageItem, Page, SearchHit, ServerFolder, Settings,
+    InviteResponse, MessageItem, Page, SearchPage, SearchQuery, ServerFolder, Settings,
 };
 use mailflow_mail::mime;
 use mailflow_storage::eml::{EmlRef, EmlStats, RecoveryReport};
@@ -390,14 +390,51 @@ pub async fn folder_rename(state: State<'_, AppState>, id: i64, name: String) ->
     with_store(&state, |s| s.folder_rename(id, &name))
 }
 
+/// Tempo máximo lendo `.eml` para montar trechos; o que sobrar fica com a
+/// prévia guardada.
+const SNIPPET_BUDGET: std::time::Duration = std::time::Duration::from_millis(250);
+
 #[tauri::command]
-pub async fn search(
-    state: State<'_, AppState>,
-    query: String,
-    cursor: Option<String>,
-    limit: u32,
-) -> Res<Page<SearchHit>> {
-    with_store(&state, |s| s.search(&query, cursor.as_deref(), limit))
+pub async fn search(state: State<'_, AppState>, query: SearchQuery) -> Res<SearchPage> {
+    let (mut page, refs) = with_store(&state, |s| {
+        let page = s.search(&query)?;
+        let ids: Vec<i64> = page
+            .items
+            .iter()
+            .filter(|h| h.needs_text)
+            .map(|h| h.message_id)
+            .collect();
+        let refs: std::collections::HashMap<i64, EmlRef> = s
+            .messages_eml(&ids)?
+            .into_iter()
+            .filter_map(|(id, eml)| Some((id, s.eml_ref(&eml).ok()?)))
+            .collect();
+        Ok((page, refs))
+    })?;
+    if refs.is_empty() {
+        return Ok(page);
+    }
+    // O termo está além da prévia: lê o .eml fora da trava do banco.
+    let root = state.profile.location.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let parsed = mailflow_storage::search::parse(&query.text, query.tz_offset_min);
+        let start = std::time::Instant::now();
+        for hit in &mut page.items {
+            let Some(r) = refs.get(&hit.message_id) else {
+                continue;
+            };
+            if start.elapsed() > SNIPPET_BUDGET {
+                break;
+            }
+            if let Ok(raw) = r.read(&root) {
+                let (body, files) = mime::search_text(&raw, mime::MAX_SEARCH_TEXT);
+                mailflow_storage::search::refine(hit, &parsed, &body, &files);
+            }
+        }
+        page
+    })
+    .await
+    .map_err(|_| CmdError::new("internal", "Leitura interrompida.".into()))
 }
 
 #[tauri::command]

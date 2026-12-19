@@ -14,6 +14,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - "Carregar imagens" e "Sempre carregar deste remetente" no e-mail original e na pré-visualização da assinatura; as imagens são baixadas pelo app e embutidas, e a janela continua sem rede.
 - Assinatura por conta (Configurações → Contas), em texto simples ou HTML colado, com pré-visualização isolada; com HTML o envio vai em texto + HTML.
 - Pastas e marcadores do servidor como filtros no menu "Mais" da lista (Caixa de entrada, Com estrela, Enviados, Spam, Lixeira, marcadores), com contagem de conversas e não lidas; o painel de contexto mostra onde a conversa está no servidor. Conversas só de Spam/Lixeira ficam fora da lista padrão e da busca (migration 0007, ADR 0011 adendo 2).
+- Busca em assunto, remetente, destinatários, nomes de anexo e texto, com operadores (`de:`, `para:`, `assunto:`, `anexo:`, `tem:anexo`, `antes:`, `depois:`, `"frase exata"`), limitada à conta ou pasta escolhida e com o termo marcado no trecho (migration 0008, ADR 0013).
+- Corrigido: busca por texto com pontuação (endereço de e-mail, palavra com hífen) nunca encontrava nada.
+- Ações da mensagem (Responder, Encaminhar, Mostrar texto completo, Ver original) num botão "⋯" ao lado do balão, com transição curta e uso por teclado.
 - Testes de integração do motor não colidem mais quando começam no mesmo instante (pasta temporária e usuário por UUID).
 
 ### Fase 2: Mail Core (gate aprovado em 2026-12-18)

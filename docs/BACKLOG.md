@@ -58,7 +58,7 @@ Fora da Fase 1, de propósito: Contatos (Fase 3, precisa de contas reais); migra
 | 3.5 | **Ver e-mail original**: ação em cada mensagem da conversa que abre o HTML formal numa janela própria (como no Gmail), com o mesmo isolamento do visualizador (sandbox, sem rede, sem IPC). Pedido do usuário em 2026-12-18 | P1 | M | Feito (ADR 0009 adendo) |
 | 3.6 | **Assinatura por conta** em Configurações → Contas, aplicada a todo e-mail enviado (texto e HTML formal). Pedido do usuário em 2026-12-18 | P1 | M | Feito: texto simples (depois de `-- `) ou HTML colado (envio multipart/alternative, versão texto derivada, pré-visualização isolada) |
 | 3.7 | Compositor: responder, responder a todos, encaminhar, anexos, rascunhos | P0 | G | Responder, responder a todos, encaminhar e anexos: feito (ADR 0012). Rascunhos persistentes, nova mensagem e Cco: pendentes |
-| 3.8 | Busca FTS sobre mensagens reais | P0 | M | — |
+| 3.8 | Busca FTS sobre mensagens reais | P0 | M | Feito: operadores, escopo por conta/pasta, trecho com os termos marcados (ADR 0013) |
 | 3.9 | Convites `.ics` reais, Agenda real e REPLY (ADR 0004) | P1 | G | — |
 | 3.10 | Contatos a partir das mensagens | P2 | M | — |
 

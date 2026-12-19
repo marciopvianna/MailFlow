@@ -49,6 +49,14 @@ impl Drop for Ctx {
     }
 }
 
+fn find(text: &str, limit: u32) -> mailflow_core::SearchQuery {
+    mailflow_core::SearchQuery {
+        text: text.into(),
+        limit,
+        ..Default::default()
+    }
+}
+
 fn nanos() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -777,8 +785,19 @@ async fn spam_only_conversation_is_hidden_until_filtered() {
         "Notícias"
     );
     assert_eq!(titles(Some(label.mailbox.id)), ["Boletim"]);
-    let hits = store.search("palavrafiltro", None, 10).unwrap();
+    let hits = store.search(&find("palavrafiltro", 10)).unwrap();
     assert_eq!(hits.items.len(), 2, "conversa oculta fica fora da busca");
+    // Endereço (com pontuação) do remetente e do destinatário.
+    for q in [
+        "de:ana@x.org palavrafiltro".to_string(),
+        format!("para:{user} palavrafiltro"),
+    ] {
+        assert_eq!(store.search(&find(&q, 10)).unwrap().items.len(), 2, "{q}");
+    }
+    let none = store
+        .search(&find("para:ana@x.org palavrafiltro", 10))
+        .unwrap();
+    assert!(none.items.is_empty() && none.pending == 0);
 }
 
 /// Responder pelo compositor: a resposta leva In-Reply-To/References, a
@@ -837,6 +856,12 @@ async fn reply_threads_quotes_and_attaches() {
 
     // Na conta de quem respondeu: original + resposta na mesma conversa.
     let ix = c.engine.index_account(&id, &|_| {}).unwrap();
+    let store = Store::open(&db_path(&c.root)).unwrap();
+    for q in ["anexo:nota", "nota.txt", "tem:anexo"] {
+        let page = store.search(&find(q, 10)).unwrap();
+        assert!(!page.items.is_empty(), "{q}");
+    }
+    drop(store);
     assert_eq!((ix.apply.conversations, ix.apply.messages), (1, 2));
     let db = rusqlite::Connection::open(db_path(&c.root)).unwrap();
     let preview: String = db

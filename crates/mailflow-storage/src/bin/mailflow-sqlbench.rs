@@ -18,6 +18,14 @@ struct Args {
     runs: usize,
 }
 
+fn find(text: &str, limit: u32) -> mailflow_core::SearchQuery {
+    mailflow_core::SearchQuery {
+        text: text.into(),
+        limit,
+        ..Default::default()
+    }
+}
+
 fn parse() -> Result<Args, String> {
     let mut a = Args {
         messages: 50_000,
@@ -171,17 +179,17 @@ fn main() {
     );
     report(
         "busca: \"proposta\" (50)",
-        time(args.runs, || store.search("proposta", None, 50).unwrap()),
+        time(args.runs, || store.search(&find("proposta", 50)).unwrap()),
     );
     report(
         "busca: \"relatorio semanal\" sem acento",
         time(args.runs, || {
-            store.search("relatorio semanal", None, 50).unwrap()
+            store.search(&find("relatorio semanal", 50)).unwrap()
         }),
     );
     report(
         "busca: prefixo \"homolog\"",
-        time(args.runs, || store.search("homolog", None, 50).unwrap()),
+        time(args.runs, || store.search(&find("homolog", 50)).unwrap()),
     );
     let now = SeedConfig::default().now;
     report(

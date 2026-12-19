@@ -9,6 +9,14 @@ use mailflow_storage::{SeedConfig, Store};
 
 const NOW: i64 = 1_797_600_000;
 
+fn find(text: &str, limit: u32) -> mailflow_core::SearchQuery {
+    mailflow_core::SearchQuery {
+        text: text.into(),
+        limit,
+        ..Default::default()
+    }
+}
+
 fn cfg(messages: u32, seed_value: u64) -> SeedConfig {
     SeedConfig {
         seed: seed_value,
@@ -82,8 +90,8 @@ fn migrations_are_idempotent() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("m.sqlite3");
     let _ = std::fs::remove_file(&path);
-    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 7);
-    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 7);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 8);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 8);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -202,19 +210,19 @@ fn invalid_cursor_is_rejected() {
 #[test]
 fn search_finds_titles_ignoring_case_and_accents() {
     let s = seeded(3_000);
-    let hits = s.search("AURORA projeto", None, 50).unwrap();
+    let hits = s.search(&find("AURORA projeto", 50)).unwrap();
     assert!(!hits.items.is_empty());
     assert!(hits.items.iter().all(|h| h.conversation_id == 1));
     assert!(hits.next_cursor.is_some(), "conversa 1 tem 500 mensagens");
 
-    let with = s.search("revisão", None, 50).unwrap().items.len();
-    let without = s.search("revisao", None, 50).unwrap().items.len();
+    let with = s.search(&find("revisão", 50)).unwrap().items.len();
+    let without = s.search(&find("revisao", 50)).unwrap().items.len();
     assert_eq!(with, without);
     assert!(with > 0);
 
-    assert!(s.search("", None, 10).unwrap().items.is_empty());
-    assert!(s.search("\"); DROP TABLE messages; --", None, 10).is_ok());
-    assert!(s.search(&"a".repeat(201), None, 10).is_err());
+    assert!(s.search(&find("", 10)).unwrap().items.is_empty());
+    assert!(s.search(&find("\"); DROP TABLE messages; --", 10)).is_ok());
+    assert!(s.search(&find(&"a".repeat(201), 10)).is_err());
 }
 
 #[test]

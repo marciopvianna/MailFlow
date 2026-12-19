@@ -117,6 +117,10 @@ pub struct Extracted {
 }
 
 pub const SNIPPET_CHARS: usize = 200;
+/// Texto do corpo levado à busca (o `.eml` inteiro continua guardado).
+pub const MAX_SEARCH_TEXT: usize = 64 * 1024;
+/// Nomes de anexo por mensagem levados à busca.
+const MAX_SEARCH_FILES: usize = 100;
 
 /// Texto do corpo: partes de texto em ordem, HTML convertido em texto.
 fn text_of(msg: &mail_parser::Message<'_>, max: usize) -> String {
@@ -180,6 +184,20 @@ pub fn extract(raw: &[u8], max_text: usize) -> Extracted {
         first_attachment,
         attachments,
     }
+}
+
+/// Texto do corpo e nomes de todos os anexos, para a busca.
+pub fn search_text(raw: &[u8], max: usize) -> (String, Vec<String>) {
+    let Some(msg) = MessageParser::default().parse(raw) else {
+        return Default::default();
+    };
+    let files = msg
+        .attachments()
+        .filter_map(|a| a.attachment_name().map(|n| clip(n.trim(), 255)))
+        .filter(|n| !n.is_empty())
+        .take(MAX_SEARCH_FILES)
+        .collect();
+    (text_of(&msg, max), files)
 }
 
 /// Texto conversacional para a linha do tempo (sem histórico nem assinatura).

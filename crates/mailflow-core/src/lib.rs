@@ -227,6 +227,30 @@ pub struct Folder {
     pub conversation_count: u32,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SearchQuery {
+    pub text: String,
+    #[serde(default)]
+    pub cursor: Option<String>,
+    #[serde(default)]
+    pub account_id: Option<i64>,
+    #[serde(default)]
+    pub folder_id: Option<i64>,
+    #[serde(default)]
+    pub mailbox_id: Option<i64>,
+    /// Minutos a leste de UTC, para `antes:`/`depois:` valerem no dia local.
+    #[serde(default)]
+    pub tz_offset_min: i32,
+    pub limit: u32,
+}
+
+/// Pedaço de texto; `hit` = termo encontrado. A interface marca sem HTML.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TextPart {
+    pub text: String,
+    pub hit: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SearchHit {
     pub message_id: i64,
@@ -234,7 +258,18 @@ pub struct SearchHit {
     pub title: String,
     pub sender: String,
     pub sent_at: i64,
-    pub snippet: String,
+    pub snippet: Vec<TextPart>,
+    /// A prévia não mostra o termo: o trecho deve vir do `.eml`.
+    #[serde(skip)]
+    pub needs_text: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct SearchPage {
+    pub items: Vec<SearchHit>,
+    pub next_cursor: Option<String>,
+    /// Mensagens ainda fora do índice (resultado pode estar incompleto).
+    pub pending: u32,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

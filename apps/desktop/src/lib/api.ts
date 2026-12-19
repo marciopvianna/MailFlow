@@ -80,7 +80,16 @@ export interface SearchHit {
   title: string;
   sender: string;
   sent_at: number;
-  snippet: string;
+  snippet: TextPart[];
+}
+/** Pedaço do trecho; `hit` = termo encontrado (marcado sem HTML). */
+export interface TextPart {
+  text: string;
+  hit: boolean;
+}
+export interface SearchPage extends Page<SearchHit> {
+  /** Mensagens ainda fora do índice de busca. */
+  pending: number;
 }
 
 export interface Settings {
@@ -190,8 +199,15 @@ export const foldersList = () => invoke<Folder[]>('folders_list');
 export const folderCreate = (name: string, parentId: number | null) =>
   invoke<Folder>('folder_create', { name, parentId });
 export const folderRename = (id: number, name: string) => invoke<Folder>('folder_rename', { id, name });
-export const search = (query: string, cursor: string | null, limit: number) =>
-  invoke<Page<SearchHit>>('search', { query, cursor, limit });
+export const search = (query: {
+  text: string;
+  cursor: string | null;
+  account_id: number | null;
+  folder_id: number | null;
+  mailbox_id: number | null;
+  tz_offset_min: number;
+  limit: number;
+}) => invoke<SearchPage>('search', { query });
 export const invitesRange = (from: number, to: number) => invoke<Invite[]>('invites_range', { from, to });
 export const inviteRespond = (inviteId: number, response: InviteResponse | null) =>
   invoke<Invite>('invite_respond', { inviteId, response });
