@@ -24,8 +24,10 @@ svg { flex: none; }
   font-size: 13px; font-weight: 700; padding: 3px 14px; text-align: center;
 }
 .cols {
-  --sw: 220px; --lw: 340px; --cx: 0px;
-  display: grid; min-height: 0;
+  --sw: 220px; --cx: 0px;
+  /* Largura escolhida pelo usuário, sem espremer a conversa (mínimo 380px). */
+  --lw: max(260px, min(var(--lwu, 340px), calc(100% - var(--sw) - var(--cx) - 380px)));
+  display: grid; min-height: 0; position: relative;
   grid-template-columns: var(--sw) var(--lw) minmax(0, 1fr) var(--cx);
 }
 .app[data-rail="on"] .cols { --sw: 64px; }
@@ -251,23 +253,40 @@ svg { flex: none; }
   font-size: 13px; color: var(--mf-ink-2); background: var(--mf-paper); border: 1px solid var(--mf-line); border-radius: 999px; padding: 3px 12px;
 }
 
-.cmp { background: var(--mf-paper); border-top: 1px solid var(--mf-line); padding: 10px 14px 8px; }
-.cmp .line { display: flex; align-items: flex-end; gap: 6px; }
-.cmp textarea { flex: 1; border: 0; background: none; outline: 0; resize: none; min-height: 26px; max-height: 130px; padding: 7px 4px; font-size: 16px; }
-.send { background: var(--mf-ink); color: var(--mf-paper); border: 0; border-radius: 9px; padding: 9px 16px; font-weight: 700; min-height: 40px; }
 .hint { font-size: 12px; color: var(--mf-ink-2); padding: 2px 4px 0; }
 .hint.bad { color: var(--mf-danger); }
-.cmp-head { display: flex; align-items: center; gap: 10px; padding-bottom: 6px; }
-.cmp-head .seg2 button { padding: 3px 12px; min-height: 28px; font-size: 13px; }
-.cmp .more { background: none; border: 0; padding: 0 2px; font: inherit; font-size: 12.5px; color: var(--mf-ink-2); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
-.cmp-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 4px 10px; align-items: center; padding: 2px 4px 6px; font-size: 13.5px; }
-.cmp-fields label { color: var(--mf-ink-2); }
-.cmp-fields input { font: inherit; border: 0; border-bottom: 1px solid var(--mf-line); background: none; color: var(--mf-ink); padding: 4px 2px; outline: 0; min-width: 0; }
-.cmp-fields input:focus { border-bottom-color: var(--mf-ink); }
-.cmp-atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 4px 6px; }
-.cmp-atts .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--mf-line); border-radius: 8px; padding: 3px 8px; font-size: 13px; background: var(--mf-desk); }
-.cmp-atts .chip small { color: var(--mf-ink-2); }
+/* Compositor: uma caixa só, com cabeçalho, campos, texto e rodapé. */
+.cmp { background: var(--mf-desk); padding: 4px 22px 14px; }
+.cmp-box { background: var(--mf-paper); border: 1px solid var(--mf-control-line); border-radius: 12px; overflow: hidden; }
+.cmp-box:focus-within { border-color: var(--mf-ink-2); }
+.cmp-head { display: flex; align-items: center; padding: 4px 6px 0 8px; }
+.cmp-tabs { display: flex; flex: 1; min-width: 0; }
+.cmp-tabs button { border: 0; background: none; padding: 7px 8px 6px; white-space: nowrap; font-size: 13px; color: var(--mf-ink-2); border-bottom: 2px solid transparent; }
+.cmp-tabs button:hover { color: var(--mf-ink); }
+.cmp-tabs button[aria-pressed="true"] { color: var(--mf-ink); font-weight: 700; border-bottom-color: var(--mf-ink); }
+.ib.cmp-close { width: 28px; height: 28px; }
+.cmp-fields { border-top: 1px solid var(--mf-line); }
+.cmp-row { display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--mf-line); font-size: 14px; }
+.cmp-row label { color: var(--mf-ink-2); flex: none; min-width: 34px; }
+.cmp-row input { flex: 1; min-width: 0; font: inherit; border: 0; background: none; color: var(--mf-ink); padding: 7px 0; outline: 0; }
+.cmp-row:focus-within label { color: var(--mf-ink); }
+.cmp-cc { border: 0; background: none; border-radius: 6px; padding: 3px 8px; font-size: 13px; color: var(--mf-ink-2); }
+.cmp-cc:hover { background: var(--mf-hover); color: var(--mf-ink); }
+.cmp textarea {
+  display: block; width: 100%; border: 0; background: none; outline: 0; resize: none; color: var(--mf-ink);
+  field-sizing: content; min-height: 42px; max-height: min(240px, 32vh); padding: 10px 16px; font-size: 15.5px; line-height: 1.45;
+}
+.cmp-box.open textarea { min-height: 88px; }
+.cmp-atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 8px; max-height: 96px; overflow-y: auto; }
+.cmp-atts .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--mf-line); border-radius: 8px; padding: 3px 8px; font-size: 13px; background: var(--mf-desk); max-width: 100%; }
+.cmp-atts .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 260px; }
+.cmp-atts .chip small { color: var(--mf-ink-2); flex: none; }
 .cmp-atts .x { border: 0; background: none; padding: 0; display: inline-flex; color: var(--mf-ink-2); cursor: pointer; }
+.cmp-foot { display: flex; align-items: center; gap: 8px; padding: 4px 8px 8px; }
+.cmp-note { flex: 1; min-width: 0; font-size: 12.5px; color: var(--mf-ink-2); }
+span.cmp-note:not([role="status"]) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-note.bad { color: var(--mf-danger); }
+.send { background: var(--mf-ink); color: var(--mf-paper); border: 0; border-radius: 8px; padding: 6px 18px; font-size: 14px; font-weight: 700; min-height: 34px; flex: none; }
 
 /* ---------- contexto ---------- */
 .ctx { background: var(--mf-paper); border-left: 1px solid var(--mf-line); padding: 16px; overflow-y: auto; }
@@ -332,6 +351,12 @@ svg { flex: none; }
 @media (prefers-reduced-motion: no-preference) {
   .cols[data-wide="on"] .dy .ch { animation: chin .28s ease .14s both; }
 }
+
+/* divisória da lista */
+.lsz { position: absolute; top: 0; bottom: 0; left: calc(var(--sw) + var(--lw) - 4px); width: 8px; cursor: col-resize; z-index: 6; touch-action: none; outline: 0; }
+.lsz::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; }
+.lsz:hover::after, .lsz:focus-visible::after, .cols[data-resizing="on"] .lsz::after { background: var(--mf-ink-2); }
+.cols[data-resizing="on"] { transition: none; user-select: none; }
 
 /* densidade */
 .app { --pad: 10px; }

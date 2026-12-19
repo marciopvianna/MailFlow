@@ -97,6 +97,8 @@ export interface Settings {
   density: Density;
   rail_collapsed: boolean;
   context_open: boolean;
+  /** Largura da lista em pixels; 0 = padrão. */
+  list_width: number;
 }
 
 export interface DatasetInfo {
@@ -341,6 +343,8 @@ export interface ConnectionCheck {
 export interface SyncReport {
   mailboxes_synced: number;
   mailboxes_skipped: number;
+  /** Sem mudança no servidor: nem foram abertas. */
+  mailboxes_unchanged: number;
   downloaded: number;
   deduplicated: number;
   new_locations: number;

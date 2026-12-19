@@ -1,8 +1,8 @@
 use mailflow_core::{
     Account, Attachment, Attendee, ConversationFilter, ConversationQuery, ConversationSummary,
     CoreError, Cursor, DatasetInfo, Density, Folder, FolderKind, Invite, InviteResponse,
-    MAX_AGENDA_RANGE_SECS, MAX_PAGE, MessageItem, Page, Settings, Theme, clamp_limit,
-    validate_folder_name,
+    LIST_WIDTH_RANGE, MAX_AGENDA_RANGE_SECS, MAX_PAGE, MessageItem, Page, Settings, Theme,
+    clamp_limit, validate_folder_name,
 };
 use rusqlite::types::Value;
 use rusqlite::{OptionalExtension, Row, params, params_from_iter};
@@ -52,6 +52,14 @@ fn invite_from_row(r: &Row<'_>, base: usize) -> rusqlite::Result<Option<Invite>>
         attendees,
         my_response: my.as_deref().and_then(InviteResponse::parse),
     }))
+}
+
+/// 0 (padrão) ou um valor dentro dos limites.
+fn clamp_list_width(w: u32) -> u32 {
+    if w == 0 {
+        return 0;
+    }
+    w.clamp(*LIST_WIDTH_RANGE.start(), *LIST_WIDTH_RANGE.end())
 }
 
 impl Store {
@@ -426,6 +434,7 @@ impl Store {
                     Some(("density", _)) => s.density = Density::Normal,
                     Some(("rail", v)) => s.rail_collapsed = v == "1",
                     Some(("context", v)) => s.context_open = v == "1",
+                    Some(("list", v)) => s.list_width = clamp_list_width(v.parse().unwrap_or(0)),
                     _ => {}
                 }
             }
@@ -445,9 +454,10 @@ impl Store {
             Density::Comfortable => "comfortable",
         };
         let raw = format!(
-            "theme={theme};density={density};rail={};context={}",
+            "theme={theme};density={density};rail={};context={};list={}",
             u8::from(s.rail_collapsed),
-            u8::from(s.context_open)
+            u8::from(s.context_open),
+            clamp_list_width(s.list_width)
         );
         self.conn
             .execute(

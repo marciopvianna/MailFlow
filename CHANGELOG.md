@@ -17,6 +17,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - Busca em assunto, remetente, destinatários, nomes de anexo e texto, com operadores (`de:`, `para:`, `assunto:`, `anexo:`, `tem:anexo`, `antes:`, `depois:`, `"frase exata"`), limitada à conta ou pasta escolhida e com o termo marcado no trecho (migration 0008, ADR 0013).
 - Corrigido: busca por texto com pontuação (endereço de e-mail, palavra com hífen) nunca encontrava nada.
 - Ações da mensagem (Responder, Encaminhar, Mostrar texto completo, Ver original) num botão "⋯" ao lado do balão, com transição curta e uso por teclado.
+- Sincronização IMAP abre só as pastas que mudaram: o estado de todas vem de um comando (LIST-STATUS) ou de um STATUS por pasta. Numa pasta alterada, só os UIDs novos são listados; a lista inteira só é comparada quando a contagem não fecha. Tempos por etapa em `logs/sync.log` (só números).
+- Compositor redesenhado: uma caixa com abas, destinatários, texto que cresce com o conteúdo, anexos e rodapé.
+- Largura da lista de conversas ajustável arrastando a divisória, pelas setas do teclado ou com duplo clique para o padrão.
 - Testes de integração do motor não colidem mais quando começam no mesmo instante (pasta temporária e usuário por UUID).
 
 ### Fase 2: Mail Core (gate aprovado em 2026-12-18)

@@ -245,7 +245,7 @@
       if (r.mailbox_errors.length) extra.push(`${r.mailbox_errors.length} pasta(s) com erro`);
       messages[id] = {
         ok: r.mailbox_errors.length === 0,
-        text: `${r.downloaded} mensagem(ns) nova(s) em ${r.mailboxes_synced} pasta(s)${extra.length ? '; ' + extra.join('; ') : ''}.`,
+        text: `${r.downloaded} mensagem(ns) nova(s); ${r.mailboxes_synced + r.mailboxes_unchanged} pasta(s) verificada(s)${extra.length ? '; ' + extra.join('; ') : ''}.`,
       };
     } catch (e) {
       messages[id] = { ok: false, text: errorMessage(e) };

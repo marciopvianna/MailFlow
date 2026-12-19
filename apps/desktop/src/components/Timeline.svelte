@@ -242,6 +242,14 @@
     if (id !== null) untrack(() => msgs.length > 0 && jumpTo(id));
   });
 
+  // O compositor cresceu ou encolheu: quem estava no fim continua no fim.
+  $effect(() => {
+    void viewport;
+    untrack(() => {
+      if (stick && el) el.scrollTop = el.scrollHeight;
+    });
+  });
+
   $effect(() => () => ro.disconnect());
 
   function onscroll() {

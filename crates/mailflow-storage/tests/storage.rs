@@ -285,7 +285,16 @@ fn settings_roundtrip() {
         density: Density::Compact,
         rail_collapsed: true,
         context_open: true,
+        list_width: 480,
     };
     assert_eq!(s.settings_update(&want).unwrap(), want);
     assert_eq!(s.settings_get().unwrap(), want);
+    for (asked, kept) in [(10, 260), (9_999, 720), (0, 0)] {
+        let w = Settings {
+            list_width: asked,
+            ..want.clone()
+        };
+        s.settings_update(&w).unwrap();
+        assert_eq!(s.settings_get().unwrap().list_width, kept);
+    }
 }

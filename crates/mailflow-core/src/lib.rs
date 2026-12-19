@@ -296,7 +296,13 @@ pub struct Settings {
     pub density: Density,
     pub rail_collapsed: bool,
     pub context_open: bool,
+    /// Largura da lista de conversas em pixels; 0 = padrão.
+    #[serde(default)]
+    pub list_width: u32,
 }
+
+/// Limites da largura da lista escolhida pelo usuário.
+pub const LIST_WIDTH_RANGE: std::ops::RangeInclusive<u32> = 260..=720;
 
 /// Descrição do conjunto de dados carregado. Na Fase 0 sempre sintético.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

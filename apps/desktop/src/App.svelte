@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import Slab from './components/Slab.svelte';
   import ConversationList from './components/ConversationList.svelte';
+  import ListResizer from './components/ListResizer.svelte';
   import Timeline from './components/Timeline.svelte';
   import Agenda from './components/Agenda.svelte';
   import ContextPanel from './components/ContextPanel.svelte';
@@ -45,7 +46,8 @@
   let ready = $state(false);
   let fatal = $state<string | null>(null);
   let dataset = $state<DatasetInfo | null>(null);
-  let settings = $state<AppSettings>({ theme: 'system', density: 'normal', rail_collapsed: false, context_open: false });
+  let settings = $state<AppSettings>({ theme: 'system', density: 'normal', rail_collapsed: false, context_open: false, list_width: 0 });
+  let resizing = $state(false);
   let folders = $state<Folder[]>([]);
   let accounts = $state<Account[]>([]);
   let view = $state<View>('conv');
@@ -311,7 +313,12 @@
     {:else}
       <div></div>
     {/if}
-    <div class="cols" data-wide={wide && view === 'agenda' ? 'on' : 'off'}>
+    <div
+      class="cols"
+      data-wide={wide && view === 'agenda' ? 'on' : 'off'}
+      data-resizing={resizing ? 'on' : 'off'}
+      style:--lwu={settings.list_width ? `${settings.list_width}px` : null}
+    >
       <Slab
         {folders}
         {view}
@@ -347,6 +354,20 @@
           refreshKey={inviteVersion}
           onopen={(cid, mid) => openConversation(cid, mid)}
           onwide={(on) => (wide = on)}
+        />
+      {/if}
+
+      {#if view !== 'settings' && !(wide && view === 'agenda')}
+        <ListResizer
+          width={settings.list_width}
+          onresize={(w, dragging) => {
+            resizing = dragging;
+            settings.list_width = w;
+          }}
+          oncommit={(w) => {
+            resizing = false;
+            void patchSettings({ list_width: w });
+          }}
         />
       {/if}
 
