@@ -57,10 +57,14 @@ Fora da Fase 1, de propósito: Contatos (Fase 3, precisa de contas reais); migra
 | 3.4 | Sanitizador HTML + exibição no visualizador isolado; imagens externas só com confirmação | P0 | G | Feito: sanitizador, "Carregar imagens" e "Sempre carregar deste remetente" (imagens baixadas pelo backend; ADR 0009 adendos) |
 | 3.5 | **Ver e-mail original**: ação em cada mensagem da conversa que abre o HTML formal numa janela própria (como no Gmail), com o mesmo isolamento do visualizador (sandbox, sem rede, sem IPC). Pedido do usuário em 2026-12-18 | P1 | M | Feito (ADR 0009 adendo) |
 | 3.6 | **Assinatura por conta** em Configurações → Contas, aplicada a todo e-mail enviado (texto e HTML formal). Pedido do usuário em 2026-12-18 | P1 | M | Feito: texto simples (depois de `-- `) ou HTML colado (envio multipart/alternative, versão texto derivada, pré-visualização isolada) |
-| 3.7 | Compositor: responder, responder a todos, encaminhar, anexos, rascunhos | P0 | G | Responder, responder a todos, encaminhar e anexos: feito (ADR 0012). Rascunhos persistentes, nova mensagem e Cco: pendentes |
+| 3.7 | Compositor: responder, responder a todos, encaminhar, anexos, rascunhos | P0 | G | Feito (ADR 0012 e 0015). Mensagem nova e Cco testados só contra o GreenMail |
 | 3.8 | Busca FTS sobre mensagens reais | P0 | M | Feito: operadores, escopo por conta/pasta, trecho com os termos marcados (ADR 0013) |
 | 3.9 | Convites `.ics` reais, Agenda real e REPLY (ADR 0004) | P1 | G | Feito (ADR 0014). Resposta testada só contra o GreenMail; aviso de COUNTER pendente |
-| 3.10 | Contatos a partir das mensagens | P2 | M | — |
+| 3.10 | Contatos a partir das mensagens | P2 | M | Feito (ADR 0016) |
+| 3.11 | Fixar, acompanhar e mover conversas para pastas do app, também arrastando | P1 | M | Feito; só local. Mover e marcar no servidor: Fase 4 |
+| 3.12 | Salvar anexos recebidos | P0 | P | Feito. Abrir direto do app: fora de propósito, o usuário salva e abre |
+| 3.13 | Configurações redesenhadas. Pedido do usuário em 2026-12-19 | P1 | M | Feito |
+| 3.14 | Botões da janela dentro do app, sem a barra do Windows. Pedido do usuário em 2026-12-19 | P1 | P | Feito e testado no Windows 10; Linux não testado |
 
 Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-18), só leitura; conferência por contagens e pela própria interface, sem copiar conteúdo para o repositório.
 

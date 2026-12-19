@@ -59,10 +59,12 @@ Temas: `light`, `dark`, `system` via `color-scheme` + `light-dark()` no elemento
 └──────────┴────────────────┴───────────────────────────────┴──────────┘
 ```
 - Faixa recolhível para trilho de ícones (64 px); recolhida, as pastas viram chips no topo da lista.
+- Sem a barra do sistema: minimizar, maximizar e fechar (46×34 px) no canto superior direito. Os cabeçalhos arrastam a janela.
+- Configurações: lista de seções de 290 px com o estado de cada uma; conteúdo de até 680 px em linhas (nome, valor, ação sublinhada) com um editor por vez.
 - Densidade: compacta (6 px), normal (10 px), confortável (15 px) de respiro vertical.
 
 ## Componentes
-Faixa/aba ativa · item de conversa (avatar quadrado arredondado com tinta suave, título, prévia, hora, contador limão) · balão recebido/enviado · separador de dia (texto + linha) · cartão de anexo · cartão de convite (folha de calendário, título, data/hora, local, Aceitar/Talvez/Recusar) · linha de evento compacta ("Ana aceitou o convite") · composer em linha · chips de filtro e menu "Mais" (caixas clássicas) · Agenda Lista/Mês e calendário ampliado.
+Faixa/aba ativa · item de conversa (quadro arredondado com as iniciais da pessoa, sempre na mesma tinta, título, prévia, hora, contador limão) · balão recebido/enviado · separador de dia (texto + linha) · cartão de anexo · cartão de convite (folha de calendário, título, data/hora, local, Aceitar/Talvez/Recusar) · linha de evento compacta ("Ana aceitou o convite") · composer em linha · chips de filtro e menu "Mais" (caixas clássicas) · Agenda Lista/Mês e calendário ampliado.
 
 ## Logotipo
 Avião de papel com rastro curvo (fluxo). `brand/logo-mark.svg` (viewBox 48, traço 3,4, pontas arredondadas). Sobre cobalto: avião branco, rastro limão. Sobre papel: avião cobalto, rastro `#6B8500`. Lockup: marca + "MailFlow" em Atkinson 800, uma só cor.

@@ -37,6 +37,7 @@ Status: **implementado na Fase 2** (ADR 0010), medido contra GreenMail 2.1.8. Co
 
 ### Responder e encaminhar (Fase 3, ADR 0012)
 - Derivado do `.eml` original no backend: destinatários, assunto `Re:`/`Enc:`, `In-Reply-To`/`References` (até 20, com a raiz), citação em texto (`> `) e em HTML (`<blockquote>`, HTML limpo). Encaminhar não encadeia e pode levar os anexos do original.
+- Cco só no envelope SMTP, nunca nos cabeçalhos; sem Para nem Cc, `To: undisclosed-recipients:;` (ADR 0015).
 - Cc no envelope SMTP; anexos até 25 MiB no total; `multipart/mixed` quando há anexos.
 
 ### Convites (Fase 3, ADR 0014)

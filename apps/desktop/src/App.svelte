@@ -1,10 +1,16 @@
 <script lang="ts">
   import { isPending } from './lib/calendar';
   import { onMount, tick } from 'svelte';
+  import Icon from './lib/Icon.svelte';
   import Slab from './components/Slab.svelte';
   import ConversationList from './components/ConversationList.svelte';
   import ListResizer, { LIST_COMPACT } from './components/ListResizer.svelte';
   import Timeline from './components/Timeline.svelte';
+  import Contacts from './components/Contacts.svelte';
+  import NewMessage from './components/NewMessage.svelte';
+  import type { MenuItem } from './components/MessageMenu.svelte';
+  import { drag } from './lib/drag.svelte';
+  import { formatAddress } from './lib/compose';
   import Agenda from './components/Agenda.svelte';
   import ContextPanel from './components/ContextPanel.svelte';
   import Settings from './components/Settings.svelte';
@@ -16,6 +22,8 @@
     accountsList,
     benchEnabled,
     conversationGet,
+    conversationUpdate,
+    draftGet,
     datasetEnsure,
     errorMessage,
     folderCreate,
@@ -33,6 +41,9 @@
     mailSync,
     type SelfTestInfo,
     type Account,
+    type ConversationPatch,
+    type Draft,
+    type DraftSummary,
     type RecoveryReport,
     type ConversationSummary,
     type DatasetInfo,
@@ -43,7 +54,7 @@
     type ConversationsChanged,
   } from './lib/api';
 
-  type View = 'conv' | 'agenda' | 'settings';
+  type View = 'conv' | 'contacts' | 'agenda' | 'settings';
 
   let ready = $state(false);
   let fatal = $state<string | null>(null);
@@ -116,6 +127,73 @@
     }
     await loadMail();
   }
+  /** Mensagem nova aberta no lugar da conversa. */
+  let writing = $state.raw<{ draft: Draft | null; to: string } | null>(null);
+
+  function write(to = '', draft: Draft | null = null) {
+    writing = { to, draft };
+    if (view !== 'conv' && view !== 'contacts') nav('conv', null);
+    else if (view === 'contacts') view = 'conv';
+  }
+
+  async function openDraft(d: DraftSummary) {
+    if (d.conversation_id !== null) return openConversation(d.conversation_id);
+    try {
+      const full = await draftGet(d.id);
+      if (full) write('', full);
+    } catch (e) {
+      notify(errorMessage(e));
+    }
+  }
+
+  let toast = $state.raw<{ text: string; undo?: () => void } | null>(null);
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  function notify(text: string, undo?: () => void) {
+    clearTimeout(toastTimer);
+    toast = { text, undo };
+    toastTimer = setTimeout(() => (toast = null), 7000);
+  }
+
+  /** Muda a conversa só neste computador; `what` vira o aviso com Desfazer. */
+  async function updateConversation(c: ConversationSummary, patch: ConversationPatch, what?: string) {
+    const before: ConversationPatch = { pinned: c.pinned, follow_up: c.follow_up, folder_id: c.folder_id };
+    try {
+      const r = await conversationUpdate(c.id, patch);
+      listRef?.patch(r);
+      // Atualiza os campos no lugar: trocar o objeto recarregaria a conversa.
+      if (conversation?.id === r.id) Object.assign(conversation, r);
+      if (patch.folder_id !== undefined) void refreshFolders();
+      if (what) notify(what, () => void updateConversation(r, before));
+      else toast = null;
+    } catch (e) {
+      notify(errorMessage(e));
+    }
+  }
+
+  function moveConversation(c: ConversationSummary, id: number | null) {
+    if (c.folder_id === id) return;
+    const name = folders.find((f) => f.id === id)?.name;
+    void updateConversation(c, { folder_id: id }, name ? `Movida para ${name}.` : 'Tirada da pasta.');
+  }
+
+  function conversationMenu(c: ConversationSummary): MenuItem[] {
+    const local = folders.filter((f) => f.kind === 'local');
+    return [
+      { label: c.pinned ? 'Desafixar' : 'Fixar', run: () => void updateConversation(c, { pinned: !c.pinned }, c.pinned ? 'Conversa desafixada.' : 'Conversa fixada.') },
+      {
+        label: c.follow_up ? 'Parar de acompanhar' : 'Acompanhar',
+        run: () => void updateConversation(c, { follow_up: !c.follow_up }, c.follow_up ? 'Você parou de acompanhar.' : 'Você está acompanhando esta conversa.'),
+      },
+      ...local.map((f, i): MenuItem => ({
+        group: i === 0 ? 'Mover para' : undefined,
+        label: f.name,
+        checked: c.folder_id === f.id,
+        run: () => moveConversation(c, f.id),
+      })),
+      ...(c.folder_id === null ? [] : [{ label: 'Tirar da pasta', run: () => moveConversation(c, null) }]),
+    ];
+  }
+
   let frameLoaded = false;
 
   async function runSelftest(info: SelfTestInfo) {
@@ -160,6 +238,7 @@
   async function openConversation(id: number, messageId?: number) {
     try {
       const c = await conversationGet(id);
+      writing = null;
       conversation = c;
       focusMessageId = messageId ?? null;
     } catch (e) {
@@ -305,7 +384,7 @@
   <div
     class="app"
     data-rail={settings.rail_collapsed ? 'on' : 'off'}
-    data-ctx={settings.context_open && conversation && view === 'conv' ? 'on' : 'off'}
+    data-ctx={settings.context_open && conversation && view === 'conv' && !writing ? 'on' : 'off'}
     data-view={view}
     data-density={settings.density}
   >
@@ -326,6 +405,7 @@
     {/if}
     <div
       class="cols"
+      data-dragging={drag.active ? 'on' : 'off'}
       data-wide={wide && view === 'agenda' ? 'on' : 'off'}
       data-resizing={resizing ? 'on' : 'off'}
       data-list={listCompact ? 'compact' : 'full'}
@@ -339,6 +419,7 @@
         {pendingInvites}
         {mail}
         onnav={nav}
+        onnew={() => { if (!writing) write(); else view = 'conv'; }}
         ontoggle={() => patchSettings({ rail_collapsed: !settings.rail_collapsed })}
         oncreate={createFolder}
         onrename={renameFolder}
@@ -357,6 +438,15 @@
           selectedId={conversation?.id ?? null}
           onopen={openConversation}
           onfolder={(id) => nav('conv', id)}
+          ondraft={openDraft}
+          menuFor={conversationMenu}
+          onmove={moveConversation}
+        />
+      {:else if view === 'contacts'}
+        <Contacts
+          refreshKey={inviteVersion}
+          onopen={async (id) => { await openConversation(id); nav('conv', null); }}
+          onwrite={(c) => write(`${formatAddress(c.name, c.address)}, `)}
         />
       {:else if view === 'settings'}
         <Settings {settings} onsettings={patchSettings} {recovery} accounts={mail.count} attention={mail.error} />
@@ -386,14 +476,20 @@
         />
       {/if}
 
-      {#if view === 'settings'}
-        <!-- Configurações ocupam a área da lista e da conversa. -->
+      {#if view === 'settings' || view === 'contacts'}
+        <!-- Estas telas ocupam a área da lista e da conversa. -->
+      {:else if writing && view === 'conv'}
+        {#key writing}
+          <NewMessage draft={writing.draft} to={writing.to} onclose={() => (writing = null)} onnotice={notify} />
+        {/key}
       {:else if conversation}
         <Timeline
           bind:this={timelineRef}
           {conversation}
           {focusMessageId}
           contextOpen={settings.context_open}
+          menuFor={conversationMenu}
+          onnotice={notify}
           ontogglectx={() => patchSettings({ context_open: !settings.context_open })}
           oninvite={() => {
             inviteVersion++;
@@ -414,6 +510,16 @@
         </section>
       {/if}
       <WindowControls />
+      {#if toast}
+        <div class="toast" role="status">
+          <span>{toast.text}</span>
+          {#if toast.undo}<button onclick={() => toast?.undo?.()}>Desfazer</button>{/if}
+          <button class="ib" title="Fechar aviso" aria-label="Fechar aviso" onclick={() => (toast = null)}><Icon name="x" size={15} /></button>
+        </div>
+      {/if}
+      {#if drag.active}
+        <div class="ghost" style:transform="translate({drag.x + 12}px, {drag.y + 8}px)" aria-hidden="true">{drag.title}</div>
+      {/if}
     </div>
   </div>
 {/if}

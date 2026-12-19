@@ -80,7 +80,8 @@ export interface MessageItem {
   /** O corpo é só o texto conversacional; o completo vem de messageFullText. */
   trimmed: boolean;
   has_original: boolean;
-  attachment: { name: string; size: number } | null;
+  /** Na ordem do e-mail; a posição identifica o anexo ao salvar. */
+  attachments: { name: string; size: number }[];
   invite: Invite | null;
   /** A mensagem é a resposta de alguém a um convite. */
   invite_reply: Attendee | null;
@@ -163,6 +164,14 @@ export interface ServerFolder {
 export const serverFolders = () => invoke<ServerFolder[]>('server_folders');
 export const conversationFolders = (id: number) => invoke<ServerFolder[]>('conversation_folders', { id });
 export const conversationGet = (id: number) => invoke<ConversationSummary>('conversation_get', { id });
+export interface ConversationPatch {
+  pinned?: boolean;
+  follow_up?: boolean;
+  /** Nulo tira da pasta. */
+  folder_id?: number | null;
+}
+export const conversationUpdate = (id: number, patch: ConversationPatch) =>
+  invoke<ConversationSummary>('conversation_update', { id, patch });
 export const messagesPage = (conversationId: number, cursor: string | null, limit: number) =>
   invoke<Page<MessageItem>>('messages_page', { conversationId, cursor, limit });
 export const messageFullText = (id: number) => invoke<string>('message_full_text', { id });
@@ -198,8 +207,13 @@ export interface PickedAttachment {
   size: number;
 }
 export interface ComposeRequest {
-  message_id: number;
-  mode: ComposeMode;
+  /** Nulos em mensagem nova, que leva `account_id`. */
+  message_id: number | null;
+  mode: ComposeMode | null;
+  account_id?: string;
+  /** Rascunho apagado quando a mensagem entra na fila. */
+  draft_id?: string | null;
+  bcc: string[];
   to: string[];
   cc: string[];
   subject: string;
@@ -213,6 +227,58 @@ export const composeSend = (req: ComposeRequest) =>
   invoke<{ queue_id: string; report: QueueReport }>('compose_send', { req });
 export const attachmentsPick = () => invoke<PickedAttachment[]>('attachments_pick');
 export const attachmentDiscard = (token: string) => invoke<void>('attachment_discard', { token });
+/** Salva um anexo recebido (ou todos, com `index` nulo). Devolve quantos; 0 = cancelado. */
+export const attachmentSave = (messageId: number, index: number | null) =>
+  invoke<number>('attachment_save', { messageId, index });
+
+export interface DraftInput {
+  id: string;
+  account_id: string | null;
+  message_id: number | null;
+  mode: ComposeMode | 'new';
+  to: string;
+  cc: string;
+  bcc: string;
+  subject: string;
+  text: string;
+  include_original: boolean;
+  /** Identificadores dos anexos escolhidos. */
+  attachments: string[];
+}
+export interface Draft extends Omit<DraftInput, 'attachments' | 'account_id'> {
+  account_id: string;
+  attachments: PickedAttachment[];
+  /** Anexos cujo arquivo sumiu. */
+  missing: string[];
+}
+export interface DraftSummary {
+  id: string;
+  mode: ComposeMode | 'new';
+  conversation_id: number | null;
+  title: string;
+  to: string;
+  preview: string;
+  updated_at: number;
+}
+export const draftSave = (draft: DraftInput) => invoke<void>('draft_save', { draft });
+export const draftGet = (id: string) => invoke<Draft | null>('draft_get', { id });
+export const draftForConversation = (id: number) => invoke<Draft | null>('draft_for_conversation', { id });
+export const draftsList = () => invoke<DraftSummary[]>('drafts_list');
+export const draftDelete = (id: string) => invoke<void>('draft_delete', { id });
+
+export interface Contact {
+  address: string;
+  name: string;
+  sent_to: number;
+  received: number;
+  last_at: number;
+}
+export const contactsList = (text: string, known: boolean, cursor: string | null, limit: number) =>
+  invoke<Page<Contact>>('contacts_list', { text, known, cursor, limit });
+export const contactsSuggest = (text: string) => invoke<Contact[]>('contacts_suggest', { text });
+export const contactConversations = (address: string) =>
+  invoke<ConversationSummary[]>('contact_conversations', { address });
+
 export const signaturePreview = (html: string, images = false) =>
   invoke<{ src: string; remote_blocked: number }>('signature_preview', { html, images });
 export const originalViewUrl = (id: number, images: boolean) => invoke<string>('original_view_url', { id, images });

@@ -1,19 +1,25 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   // Compositor da conversa (Fase 3, ADR 0012): responder, responder a todos
   // e encaminhar. A UI manda só a mensagem de origem, o modo e o que foi
   // digitado; citação, cabeçalhos e anexos do original saem do backend.
   import Icon from '../lib/Icon.svelte';
   import MessageMenu, { type MenuItem } from './MessageMenu.svelte';
+  import RecipientField from './RecipientField.svelte';
   import { fileSize } from '../lib/format';
+  import { mentionsAttachment, sendStatus, splitAddresses } from '../lib/compose';
+  import { DraftSaver, draftsChanged } from '../lib/drafts.svelte';
   import {
     attachmentDiscard,
     attachmentsPick,
     composePrepare,
     composeSend,
+    draftForConversation,
     errorMessage,
     type ComposeInit,
     type ComposeMode,
+    type ComposeRequest,
+    type DraftInput,
     type PickedAttachment,
   } from '../lib/api';
 
@@ -21,7 +27,8 @@
     conversationId,
     /** Mensagem mais recente com .eml (alvo padrão de "Responder"). */
     lastMessageId,
-  }: { conversationId: number; lastMessageId: number | null } = $props();
+    onnotice,
+  }: { conversationId: number; lastMessageId: number | null; onnotice: (text: string) => void } = $props();
 
   const MODES: [ComposeMode, string, string?][] = [
     ['reply_all', 'Responder a todos', 'padrão'],
@@ -38,6 +45,8 @@
   let to = $state('');
   let cc = $state('');
   let showCc = $state(false);
+  let bcc = $state('');
+  let showBcc = $state(false);
   let subject = $state('');
   let text = $state('');
   let picked = $state<PickedAttachment[]>([]);
@@ -49,50 +58,113 @@
   /** Descarta respostas de um preparo que já não vale (trocou a conversa ou o modo). */
   let prepareGen = 0;
   let preparing = false;
+  /** Rascunho desta resposta no banco (ADR 0015). */
+  let draftId: string | null = null;
+  /** Veio do banco: ao abrir, valem os destinatários guardados, não os do preparo. */
+  let restored = false;
+  const saver = new DraftSaver((t) => (status = { ok: false, text: t }));
+  /** Saiu da tela com um envio em andamento: o resultado vira aviso. */
+  let gone = false;
+  /** Leitura do rascunho da conversa: escrever espera por ela. */
+  let restoring: Promise<void> = Promise.resolve();
+  onDestroy(() => {
+    gone = true;
+    saver.close();
+  });
 
   const modeLabel = $derived(MODES.find(([m]) => m === mode)![1]);
   const menuItems = $derived(
     MODES.map(([m, label, hint]): MenuItem => ({ label, hint, checked: mode === m, run: () => void choose(m) })),
   );
 
+  const dirty = $derived(text.trim().length > 0 || picked.length > 0);
+
   /**
-   * Rascunho por conversa (só nesta sessão). Guarda também modo e
-   * destinatários: uma resposta escrita para uma pessoa não pode voltar
-   * endereçada a todos.
+   * Guarda modo e destinatários junto com o texto: uma resposta escrita para
+   * uma pessoa não pode voltar endereçada a todos.
    */
-  interface Draft {
-    mode: ComposeMode;
-    target: number | null;
-    init: ComposeInit | null;
-    to: string;
-    cc: string;
-    showCc: boolean;
-    subject: string;
-    text: string;
-    includeOriginal: boolean;
+  function keepDraft() {
+    if (busy || target === null) return;
+    if (dirty) {
+      draftId ??= crypto.randomUUID();
+      const d: DraftInput = {
+        id: draftId,
+        account_id: null,
+        message_id: target,
+        mode,
+        to,
+        cc,
+        bcc,
+        subject,
+        text,
+        include_original: includeOriginal,
+        attachments: picked.map((p) => p.token),
+      };
+      saver.queue(d);
+    } else if (draftId) {
+      void saver.drop(draftId);
+      draftId = null;
+    }
   }
-  const drafts = new Map<number, Draft>();
-  let shownFor = 0;
+
+  $effect(() => {
+    void [dirty, target, mode, to, cc, bcc, subject, text, includeOriginal, picked, busy];
+    untrack(keepDraft);
+  });
 
   $effect(() => {
     const id = conversationId;
     untrack(() => {
       if (id === shownFor) return;
-      if (shownFor) {
-        if (text.trim()) drafts.set(shownFor, { mode, target, init, to, cc, showCc, subject, text, includeOriginal });
-        else drafts.delete(shownFor);
-      }
+      if (shownFor) void saver.flush();
       shownFor = id;
       reset();
-      const d = drafts.get(id);
-      if (d) ({ mode, target, init, to, cc, showCc, subject, text, includeOriginal } = d);
+      restoring = restore(id);
     });
   });
+  let shownFor = 0;
+
+  async function restore(id: number) {
+    try {
+      await saver.flush();
+      const d = await draftForConversation(id);
+      // Trocou de conversa ou já começou a escrever: o rascunho continua em "Rascunhos".
+      if (!d || d.mode === 'new' || conversationId !== id || dirty || open || draftId) return;
+      ({ mode, to, cc, bcc, subject, text } = { ...d, mode: d.mode });
+      target = d.message_id;
+      showCc = !!cc.trim();
+      showBcc = !!bcc.trim();
+      includeOriginal = d.include_original;
+      picked = d.attachments;
+      draftId = d.id;
+      restored = !!(to.trim() || cc.trim() || bcc.trim());
+      if (d.missing.length) {
+        status = { ok: false, text: `Anexo não encontrado: ${d.missing.join(', ')}. Anexe de novo se precisar.` };
+      }
+      // Só uma edição regrava: a referência a um anexo que sumiu não se perde ao abrir.
+      saver.known({
+        id: d.id,
+        account_id: null,
+        message_id: target,
+        mode,
+        to,
+        cc,
+        bcc,
+        subject,
+        text,
+        include_original: includeOriginal,
+        attachments: picked.map((p) => p.token),
+      });
+    } catch (e) {
+      status = { ok: false, text: errorMessage(e) };
+    }
+  }
 
   function reset() {
-    for (const p of picked) void attachmentDiscard(p.token);
     prepareGen++;
     preparing = false;
+    draftId = null;
+    restored = false;
     mode = DEFAULT_MODE;
     target = null;
     init = null;
@@ -101,6 +173,8 @@
     to = '';
     cc = '';
     showCc = false;
+    bcc = '';
+    showBcc = false;
     subject = '';
     text = '';
     picked = [];
@@ -117,7 +191,8 @@
     } else reset();
   }
 
-  async function prepare(m: ComposeMode, messageId: number) {
+  /** `keep`: mantém os destinatários e o assunto do rascunho. */
+  async function prepare(m: ComposeMode, messageId: number, keep = false) {
     const gen = ++prepareGen;
     preparing = true;
     status = null;
@@ -132,10 +207,14 @@
       mode = m;
       target = messageId;
       init = r;
-      to = r.to.join(', ');
-      cc = r.cc.join(', ');
-      showCc = r.cc.length > 0;
-      subject = r.subject;
+      if (keep) {
+        restored = false;
+      } else {
+        to = r.to.join(', ');
+        cc = r.cc.join(', ');
+        showCc = r.cc.length > 0;
+        subject = r.subject;
+      }
       open = true;
     } catch (e) {
       if (gen === prepareGen) status = { ok: false, text: errorMessage(e) };
@@ -146,26 +225,37 @@
 
   /** Chamado pelo menu de cada mensagem. */
   export async function start(m: ComposeMode, messageId: number) {
+    await restoring;
     await prepare(m, messageId);
     textarea?.focus();
   }
 
   async function ensurePrepared() {
+    await restoring;
     if (open || preparing) return;
     const id = target ?? lastMessageId;
     if (init) open = true;
-    else if (id !== null) await prepare(mode, id);
+    else if (id !== null) await prepare(mode, id, restored);
   }
 
   async function choose(m: ComposeMode) {
+    await restoring;
     const id = target ?? lastMessageId;
     if (id !== null) await prepare(m, id);
     textarea?.focus();
   }
 
   async function attach() {
+    const id = conversationId;
     try {
-      picked = [...picked, ...(await attachmentsPick())];
+      const files = await attachmentsPick();
+      if (gone || conversationId !== id) {
+        // O diálogo ficou aberto e a conversa mudou: o arquivo não vai para a errada.
+        for (const f of files) void attachmentDiscard(f.token);
+        if (files.length) onnotice('Você mudou de conversa; os arquivos não foram anexados.');
+        return;
+      }
+      picked = [...picked, ...files];
     } catch (e) {
       status = { ok: false, text: errorMessage(e) };
     }
@@ -176,50 +266,50 @@
     void attachmentDiscard(p.token);
   }
 
-  const split = (s: string) =>
-    s
-      .split(/[,;]/)
-      .map((x) => x.trim())
-      .filter(Boolean);
+  /** Só vale o que está à vista. */
+  const visible = $derived({
+    to: splitAddresses(to),
+    cc: showCc ? splitAddresses(cc) : [],
+    bcc: showBcc ? splitAddresses(bcc) : [],
+  });
 
   const canSend = $derived(
-    !busy && open && init !== null && target !== null && split(to).length > 0 && (text.trim().length > 0 || mode === 'forward'),
+    !busy && open && init !== null && target !== null && visible.to.length + visible.cc.length + visible.bcc.length > 0 && (text.trim().length > 0 || mode === 'forward'),
   );
 
   async function send() {
     if (!canSend || target === null) return;
+    const originals = mode === 'forward' && includeOriginal && init!.original_attachments.length > 0;
+    if (!picked.length && !originals && mentionsAttachment(text) && !confirm('O texto fala em anexo, mas nada foi anexado. Enviar assim mesmo?')) return;
     const sentFrom = conversationId;
+    // Montado antes de qualquer espera: trocar de conversa não muda o que sai.
+    const req: ComposeRequest = {
+      message_id: target,
+      mode,
+      draft_id: draftId,
+      ...visible,
+      subject,
+      text,
+      attachments: picked.map((p) => p.token),
+      include_original_attachments: mode === 'forward' && includeOriginal,
+    };
     busy = true;
     status = null;
     try {
-      const r = await composeSend({
-        message_id: target,
-        mode,
-        to: split(to),
-        cc: showCc ? split(cc) : [],
-        subject,
-        text,
-        attachments: picked.map((p) => p.token),
-        include_original_attachments: mode === 'forward' && includeOriginal,
-      });
-      const q = r.report;
-      const msg = q.accepted
-        ? q.sent_copy_failed
-          ? 'Aceita pelo servidor. A cópia em Enviados falhou; a cópia local está guardada.'
-          : 'Aceita pelo servidor de envio.'
-        : q.uncertain
-          ? 'Envio incerto: a conexão caiu depois do envio. Confira em Configurações → Contas antes de reenviar.'
-          : q.failed
-            ? 'O servidor recusou o envio. Detalhes em Configurações → Contas.'
-            : 'Na fila: nova tentativa automática em instantes.';
-      drafts.delete(sentFrom);
-      if (conversationId !== sentFrom) return; // outra conversa já está na tela
-      picked = [];
-      const keep = { ok: q.accepted > 0 || q.retry_later > 0, text: msg };
+      // Guardado por inteiro antes de sair: se o envio falhar, nada se perde.
+      await saver.flush();
+      const r = await composeSend(req);
+      draftsChanged.n++;
+      const result = sendStatus(r.report);
+      if (gone || conversationId !== sentFrom) {
+        onnotice(result.text);
+        return;
+      }
       reset();
-      status = keep;
+      status = result;
     } catch (e) {
-      status = { ok: false, text: errorMessage(e) };
+      if (gone || conversationId !== sentFrom) onnotice(`A resposta não foi enviada e continua em Rascunhos. ${errorMessage(e)}`);
+      else status = { ok: false, text: errorMessage(e) };
     } finally {
       busy = false;
     }
@@ -248,17 +338,12 @@
           </button>
         </div>
         <div class="cmp-fields">
-          <div class="cmp-row">
-            <label for="cmp-to">Para</label>
-            <input id="cmp-to" bind:value={to} autocomplete="off" spellcheck="false" placeholder="nome@exemplo.com" />
+          <RecipientField id="cmp-to" label="Para" bind:value={to} readonly={busy}>
             {#if !showCc}<button type="button" class="cmp-cc" onclick={() => (showCc = true)}>Cc</button>{/if}
-          </div>
-          {#if showCc}
-            <div class="cmp-row">
-              <label for="cmp-cc">Cc</label>
-              <input id="cmp-cc" bind:value={cc} autocomplete="off" spellcheck="false" />
-            </div>
-          {/if}
+            {#if !showBcc}<button type="button" class="cmp-cc" title="Cópia oculta: os outros não veem" onclick={() => (showBcc = true)}>Cco</button>{/if}
+          </RecipientField>
+          {#if showCc}<RecipientField id="cmp-cc" label="Cc" bind:value={cc} readonly={busy} />{/if}
+          {#if showBcc}<RecipientField id="cmp-bcc" label="Cco" bind:value={bcc} readonly={busy} />{/if}
           {#if mode === 'forward'}
             <div class="cmp-row">
               <label for="cmp-subj">Assunto</label>
@@ -274,6 +359,7 @@
         placeholder={open ? 'Escreva sua mensagem' : `${modeLabel}…`}
         aria-label="Mensagem"
         bind:value={text}
+        readonly={busy}
         onfocus={ensurePrepared}
         oninput={ensurePrepared}
         {onkeydown}

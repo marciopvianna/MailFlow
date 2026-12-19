@@ -75,6 +75,18 @@ export function initials(text: string): string {
   return pick.map((w) => w[0] ?? '').join('').toUpperCase() || '?';
 }
 
+/** Iniciais de uma pessoa: primeiro nome e último sobrenome; num endereço, a primeira letra. */
+export function personInitials(name: string): string {
+  const words = name.replace(/@.*$/, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  if (name.includes('@') || words.length < 2) return (words[0]?.[0] ?? '?').toUpperCase();
+  return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+}
+
+/** Primeira pessoa de "Ana Lima, Bia Reis +2". */
+export function firstPerson(participants: string): string {
+  return participants.split(',')[0].replace(/ \+\d+$/, '').trim() || '?';
+}
+
 /** Tinta suave e estável por id (fundo, texto). */
 const TINTS: [string, string][] = [
   ['#E2E8F8', '#1E3A8A'],
@@ -86,4 +98,10 @@ const TINTS: [string, string][] = [
 ];
 export function tint(id: number): [string, string] {
   return TINTS[Math.abs(id) % TINTS.length];
+}
+/** A mesma pessoa tem sempre a mesma tinta. */
+export function personTint(name: string): [string, string] {
+  let h = 0;
+  for (const c of name.toLowerCase()) h = (h * 31 + c.codePointAt(0)!) | 0;
+  return tint(h);
 }

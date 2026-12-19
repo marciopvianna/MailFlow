@@ -1,0 +1,179 @@
+<script lang="ts">
+  // Contatos tirados das mensagens guardadas (ADR 0016). Nada é digitado
+  // aqui nem enviado a lugar nenhum.
+  import { untrack } from 'svelte';
+  import Icon from '../lib/Icon.svelte';
+  import { fixedRange } from '../lib/virtual';
+  import { listTime, personInitials, personTint } from '../lib/format';
+  import { contactConversations, contactsList, errorMessage, type Contact, type ConversationSummary } from '../lib/api';
+
+  let {
+    refreshKey,
+    onopen,
+    onwrite,
+  }: {
+    /** Muda quando as conversas são refeitas. */
+    refreshKey: number;
+    onopen: (conversationId: number) => void;
+    onwrite: (c: Contact) => void;
+  } = $props();
+
+  const ROW = 60;
+  const PAGE = 100;
+
+  let q = $state('');
+  let known = $state(true);
+  let items = $state<Contact[]>([]);
+  let cursor: string | null = null;
+  let done = $state(false);
+  let error = $state<string | null>(null);
+  let loading = false;
+  let gen = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let scroller = $state<HTMLDivElement>();
+  let scrollTop = $state(0);
+  let viewport = $state(600);
+  let selected = $state<Contact | null>(null);
+  let convs = $state<ConversationSummary[] | null>(null);
+
+  const range = $derived(fixedRange(scrollTop, viewport, ROW, items.length));
+  const label = (c: Contact) => c.name || c.address;
+  const times = (n: number) => (n === 1 ? '1 vez' : `${n.toLocaleString('pt-BR')} vezes`);
+
+  async function loadMore() {
+    if (loading || done) return;
+    loading = true;
+    const g = gen;
+    try {
+      const p = await contactsList(q, known, cursor, PAGE);
+      if (g !== gen) return;
+      items = items.concat(p.items);
+      cursor = p.next_cursor;
+      done = p.next_cursor === null;
+      error = null;
+    } catch (e) {
+      if (g === gen) error = errorMessage(e);
+    } finally {
+      if (g === gen) loading = false;
+    }
+  }
+
+  function reload() {
+    gen++;
+    items = [];
+    cursor = null;
+    done = false;
+    loading = false;
+    if (scroller) scroller.scrollTop = 0;
+    scrollTop = 0;
+    void loadMore();
+  }
+
+  $effect(() => {
+    void known;
+    void refreshKey;
+    untrack(() => {
+      reload();
+      if (selected) void open(selected);
+    });
+  });
+
+  function oninput() {
+    clearTimeout(timer);
+    timer = setTimeout(reload, 150);
+  }
+
+  async function open(c: Contact) {
+    if (selected?.address !== c.address) convs = null;
+    selected = c;
+    try {
+      const v = await contactConversations(c.address);
+      if (selected?.address === c.address) convs = v;
+    } catch (e) {
+      if (selected?.address === c.address) {
+        convs = [];
+        error = errorMessage(e);
+      }
+    }
+  }
+
+  function onscroll() {
+    if (!scroller) return;
+    scrollTop = scroller.scrollTop;
+    if (scrollTop + viewport > items.length * ROW - ROW * 20) void loadMore();
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const i = items.findIndex((c) => c.address === selected?.address);
+    const next = Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
+    if (!items[next] || !scroller) return;
+    void open(items[next]);
+    const top = next * ROW;
+    if (top < scroller.scrollTop) scroller.scrollTop = top;
+    else if (top + ROW > scroller.scrollTop + viewport) scroller.scrollTop = top + ROW - viewport;
+  }
+</script>
+
+<section class="list" aria-label="Contatos">
+  <div class="lh">
+    <div class="lt"><h2>Contatos</h2></div>
+    <label class="search">
+      <Icon name="search" size={17} />
+      <input placeholder="Buscar nome ou endereço" aria-label="Buscar contato" maxlength="200" bind:value={q} {oninput}
+        onkeydown={(e) => { if (e.key === 'Escape') { q = ''; reload(); } }} />
+      {#if q}<button class="ib" title="Limpar busca" onclick={() => { q = ''; reload(); }}><Icon name="x" size={15} /></button>{/if}
+    </label>
+    <div class="chips" role="group" aria-label="Quais contatos">
+      <button class="chip" class:on={known} aria-pressed={known} onclick={() => (known = true)}>Com quem falo</button>
+      <button class="chip" class:on={!known} aria-pressed={!known} onclick={() => (known = false)}>Todos</button>
+    </div>
+  </div>
+  {#if error}<div class="empty" role="alert">{error}</div>{/if}
+  <div class="scroller" bind:this={scroller} bind:clientHeight={viewport} {onscroll} {onkeydown} tabindex="0" role="listbox" aria-label="Contatos">
+    <div class="spacer-box" style:height="{items.length * ROW}px">
+      {#each items.slice(range.start, range.end) as c, i (c.address)}
+        {@const [bg, fg] = personTint(label(c))}
+        <button class="cv ct" class:on={selected?.address === c.address} role="option" aria-selected={selected?.address === c.address} tabindex="-1"
+          style:height="{ROW}px" style:transform="translateY({(range.start + i) * ROW}px)" onclick={() => open(c)}>
+          <span class="av" style:background={bg} style:color={fg}>{personInitials(label(c))}</span>
+          <b>{label(c)}</b>
+          <span class="pv">{c.name ? c.address : 'Sem nome'}</span>
+        </button>
+      {/each}
+    </div>
+    {#if done && items.length === 0}
+      <div class="empty">
+        {q.trim() ? 'Ninguém com esse nome ou endereço.' : known ? 'Quem receber um e-mail seu aparece aqui.' : 'Os contatos aparecem depois da primeira sincronização.'}
+      </div>
+    {/if}
+  </div>
+</section>
+
+<section class="conv ctd" aria-label="Contato">
+  {#if selected}
+    {@const c = selected}
+    {@const [bg, fg] = personTint(label(c))}
+    <header class="th">
+      <span class="av" style:background={bg} style:color={fg}>{personInitials(label(c))}</span>
+      <div class="grow"><h3>{label(c)}</h3><p>{c.address}</p></div>
+    </header>
+    <div class="ctb">
+      <p>
+        {c.sent_to ? `Você escreveu ${times(c.sent_to)}` : 'Você nunca escreveu'}{c.received ? ` e recebeu ${times(c.received)}` : ''}.
+      </p>
+      <button class="rb pri" onclick={() => onwrite(c)}>Escrever para {c.name ? c.name.split(' ')[0] : 'este endereço'}</button>
+      <h4>Conversas</h4>
+      {#if convs === null}<p>Carregando…</p>{:else if !convs.length}<p>Nenhuma conversa visível.</p>{/if}
+      {#each convs ?? [] as v (v.id)}
+        <button class="ctv" onclick={() => onopen(v.id)}>
+          <b>{v.title}</b><time>{listTime(v.last_at)}</time><span>{v.last_preview}</span>
+        </button>
+      {/each}
+    </div>
+  {:else}
+    <div class="dragbar" data-drag></div>
+    <div class="tl-empty">Escolha um contato na lista.</div>
+  {/if}
+</section>

@@ -2,9 +2,14 @@
   import { tick, untrack } from 'svelte';
   import Icon from '../lib/Icon.svelte';
   import { fixedRange } from '../lib/virtual';
-  import { initials, listTime, tint, timeHM, dayLabel } from '../lib/format';
+  import MessageMenu, { type MenuItem } from './MessageMenu.svelte';
+  import { firstPerson, listTime, personInitials, personTint, timeHM, dayLabel } from '../lib/format';
+  import { draftsChanged } from '../lib/drafts.svelte';
+  import { startDrag } from '../lib/drag.svelte';
   import {
     conversationsList,
+    draftDelete,
+    draftsList,
     errorMessage,
     search,
     serverFolders,
@@ -12,6 +17,7 @@
     type ConversationFilter,
     type ConversationSummary,
     type Density,
+    type DraftSummary,
     type Folder,
     type SearchHit,
     type ServerFolder,
@@ -27,6 +33,9 @@
     selectedId,
     onopen,
     onfolder,
+    ondraft,
+    menuFor,
+    onmove,
   }: {
     accounts: Account[];
     folders: Folder[];
@@ -38,6 +47,10 @@
     selectedId: number | null;
     onopen: (id: number, messageId?: number) => void;
     onfolder: (id: number | null) => void;
+    ondraft: (d: DraftSummary) => void;
+    /** Ações de uma conversa (fixar, acompanhar, mover). */
+    menuFor: (c: ConversationSummary) => MenuItem[];
+    onmove: (c: ConversationSummary, folderId: number) => void;
   } = $props();
 
   const ROW: Record<Density, number> = { compact: 58, normal: 68, comfortable: 78 };
@@ -67,6 +80,47 @@
   let boxes = $state<ServerFolder[] | null>(null);
   let boxesError = $state<string | null>(null);
 
+  /** "Rascunhos" escolhido no menu: a lista mostra os rascunhos. */
+  let showDrafts = $state(false);
+  let drafts = $state<DraftSummary[]>([]);
+  let rowMenu = $state.raw<{ c: ConversationSummary; anchor: HTMLElement; at: { x: number; y: number } | null } | null>(null);
+
+  $effect(() => {
+    void draftsChanged.n;
+    let live = true;
+    draftsList()
+      .then((d) => live && (drafts = d))
+      .catch((e) => live && (error = errorMessage(e)));
+    return () => (live = false);
+  });
+
+  const MODE_TEXT = { new: 'Mensagem nova', reply: 'Resposta', reply_all: 'Resposta a todos', forward: 'Encaminhamento' } as const;
+
+  async function removeDraft(d: DraftSummary) {
+    if (!confirm('Apagar este rascunho?')) return;
+    try {
+      await draftDelete(d.id);
+      draftsChanged.n++;
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  /** Uma conversa mudou (fixada, movida): atualiza a linha sem recarregar a lista. */
+  export function patch(c: ConversationSummary) {
+    const inFolder = folderId === null || c.folder_id === folderId || folders.find((f) => f.id === c.folder_id)?.parent_id === folderId;
+    const stays = inFolder && (filter !== 'pinned' || c.pinned) && (filter !== 'follow_up' || c.follow_up);
+    const i = items.findIndex((x) => x.id === c.id);
+    if (i >= 0) {
+      if (stays) items[i] = c;
+      else items.splice(i, 1);
+    } else if (stays) void reload();
+  }
+
+  function openRowMenu(c: ConversationSummary, anchor: HTMLElement, at: { x: number; y: number } | null) {
+    rowMenu = { c, anchor, at };
+  }
+
   let q = $state('');
   let searchInput = $state<HTMLInputElement>();
   let hits = $state<SearchHit[] | null>(null);
@@ -80,9 +134,9 @@
   const range = $derived(fixedRange(scrollTop, viewport, rowH, items.length));
   const visible = $derived(items.slice(range.start, range.end));
   const title = $derived(
-    mailbox?.label ?? (folderId === null ? 'Conversas' : (folders.find((f) => f.id === folderId)?.name ?? 'Pasta')),
+    showDrafts ? 'Rascunhos' : mailbox?.label ?? (folderId === null ? 'Conversas' : (folders.find((f) => f.id === folderId)?.name ?? 'Pasta')),
   );
-  const narrowed = $derived(filter !== 'all' || accountId !== null || mailbox !== null || folderId !== null || hits !== null);
+  const narrowed = $derived(filter !== 'all' || accountId !== null || mailbox !== null || folderId !== null || hits !== null || showDrafts);
   const scoped = $derived(mailbox !== null || folderId !== null);
   const acctById = $derived(new Map(accounts.map((a) => [a.id, a])));
 
@@ -124,6 +178,7 @@
     void accountId;
     void mailbox;
     untrack(() => {
+      showDrafts = false;
       reload();
       // A busca vale para a conta e a pasta escolhidas.
       if (q.trim()) runSearch();
@@ -143,6 +198,7 @@
   }
 
   function pickMailbox(b: ServerFolder | null) {
+    showDrafts = false;
     mailbox = b;
     menuOpen = false;
   }
@@ -154,6 +210,14 @@
   }
 
   function onkey(e: KeyboardEvent) {
+    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+      const c = items.find((x) => x.id === selectedId);
+      const row = scroller?.querySelector<HTMLElement>('.cv.on');
+      if (!c || !row) return;
+      e.preventDefault();
+      openRowMenu(c, row, null);
+      return;
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
     const idx = items.findIndex((c) => c.id === selectedId);
@@ -286,18 +350,23 @@
     {#if hits === null}
       <div class="chips" role="toolbar" aria-label="Filtros">
         {#each FILTERS as [v, label] (v)}
-          <button class="chip" class:on={filter === v} aria-pressed={filter === v} onclick={() => (filter = v)}>{label}</button>
+          <button class="chip" class:on={filter === v && !showDrafts} aria-pressed={filter === v && !showDrafts}
+            onclick={() => { filter = v; showDrafts = false; }}>{label}</button>
         {/each}
-        <button class="chip" class:on={mailbox !== null} aria-expanded={menuOpen} aria-haspopup="menu" onclick={toggleMenu}>
-          {mailbox ? mailbox.label : 'Mais'}
+        <button class="chip" class:on={mailbox !== null || showDrafts} aria-expanded={menuOpen} aria-haspopup="menu" onclick={toggleMenu}>
+          {showDrafts ? 'Rascunhos' : mailbox ? mailbox.label : 'Mais'}
         </button>
-        {#if mailbox}
-          <button class="chip clear" title="Sem filtro de pasta do servidor" aria-label="Limpar filtro de pasta do servidor" onclick={() => pickMailbox(null)}>
+        {#if mailbox || showDrafts}
+          <button class="chip clear" title="Voltar às conversas" aria-label="Voltar às conversas" onclick={() => pickMailbox(null)}>
             <Icon name="x" size={13} />
           </button>
         {/if}
         {#if menuOpen}
           <div class="menu boxes" role="menu">
+            <button role="menuitemradio" aria-checked={showDrafts} class:on={showDrafts} onclick={() => { mailbox = null; menuOpen = false; void tick().then(() => (showDrafts = true)); }}>
+              <span>Rascunhos</span><small>{drafts.length}</small>
+            </button>
+            <hr />
             <p>Pastas do servidor</p>
             {#if boxesError}
               <p role="alert">{boxesError}</p>
@@ -349,6 +418,21 @@
       {/each}
       {#if hitsCursor}<button class="more-btn" onclick={() => runSearch(true)}>Mostrar mais resultados</button>{/if}
     </div>
+  {:else if showDrafts && !compact}
+    <div class="hits">
+      {#each drafts as d (d.id)}
+        <div class="dr">
+          <button class="hit" onclick={() => ondraft(d)}>
+            <span class="top"><b>{d.title}</b><time>{listTime(d.updated_at)}</time></span>
+            <span class="who">{MODE_TEXT[d.mode]}{d.to ? ` para ${d.to}` : ''}</span>
+            <p>{d.preview || 'Sem texto'}</p>
+          </button>
+          <button class="ib" title="Apagar rascunho" aria-label="Apagar rascunho: {d.title}" onclick={() => removeDraft(d)}><Icon name="x" size={16} /></button>
+        </div>
+      {:else}
+        <div class="empty">Nenhum rascunho. O que você escreve é guardado sozinho e aparece aqui até ser enviado.</div>
+      {/each}
+    </div>
   {:else}
     <div
       class="scroller"
@@ -362,7 +446,8 @@
     >
       <div class="spacer-box" style:height="{items.length * rowH + (done ? 0 : 40)}px">
         {#each visible as c, i (c.id)}
-          {@const [bg, fg] = tint(c.id)}
+          {@const who = firstPerson(c.participants)}
+          {@const [bg, fg] = personTint(who)}
           <button
             class="cv"
             class:on={c.id === selectedId}
@@ -373,14 +458,17 @@
             style:height="{rowH}px"
             style:transform="translateY({(range.start + i) * rowH}px)"
             onclick={() => onopen(c.id)}
+            onpointerdown={(e) => startDrag(c, e, (f) => onmove(c, f))}
+            oncontextmenu={(e) => { e.preventDefault(); openRowMenu(c, e.currentTarget, { x: e.clientX, y: e.clientY }); }}
             title={compact ? `${c.title}\n${c.last_preview}` : accounts.length > 1 ? acctById.get(c.account_id)?.address : undefined}
           >
-            <span class="av" style:background={bg} style:color={fg}>{initials(c.title)}</span>
+            <span class="av" style:background={bg} style:color={fg}>{personInitials(who)}</span>
             <b>{c.title}</b>
             <time>{listTime(c.last_at)}</time>
             <span class="pv">{c.last_preview}</span>
             {#if c.unread > 0}<i class="n" aria-label="{c.unread} não lidas">{c.unread}</i>
             {:else if c.pinned}<span class="pin" title="Fixada"><Icon name="pin" size={15} /></span>
+            {:else if c.follow_up}<span class="pin" title="Acompanhando"><Icon name="flag" size={15} /></span>
             {:else}<span></span>{/if}
           </button>
         {/each}
@@ -392,5 +480,10 @@
         <div class="empty">Nenhuma conversa aqui. Troque o filtro ou a pasta.</div>
       {/if}
     </div>
+  {/if}
+  {#if rowMenu}
+    {#key rowMenu}
+      <MessageMenu anchor={rowMenu.anchor} at={rowMenu.at} items={menuFor(rowMenu.c)} label="Opções da conversa" onclose={() => (rowMenu = null)} />
+    {/key}
   {/if}
 </section>

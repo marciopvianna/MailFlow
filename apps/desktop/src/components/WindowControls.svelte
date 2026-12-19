@@ -4,6 +4,8 @@
   import { onMount } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
 
+  import { flushDrafts } from '../lib/drafts.svelte';
+
   const win = getCurrentWindow();
   let maximized = $state(false);
 
@@ -21,6 +23,12 @@
     // Duplo clique no cabeçalho maximiza ou restaura, como na barra do Windows.
     if (e.detail === 2) run(win.toggleMaximize());
     else if (e.detail === 1) run(win.startDragging());
+  }
+
+  /** O que foi digitado há menos de meio segundo também é guardado. */
+  async function close() {
+    await Promise.race([flushDrafts(), new Promise((r) => setTimeout(r, 1500))]);
+    await win.close();
   }
 
   onMount(() => {
@@ -41,7 +49,7 @@
   <button tabindex="-1" title={maximized ? 'Restaurar' : 'Maximizar'} aria-label={maximized ? 'Restaurar' : 'Maximizar'} onclick={() => run(win.toggleMaximize())}>
     <svg viewBox="0 0 10 10" aria-hidden="true"><path d={maximized ? 'M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2' : 'M.5.5h9v9h-9z'} /></svg>
   </button>
-  <button class="cl" tabindex="-1" title="Fechar" aria-label="Fechar" onclick={() => run(win.close())}>
+  <button class="cl" tabindex="-1" title="Fechar" aria-label="Fechar" onclick={() => run(close())}>
     <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M.5.5l9 9M9.5.5l-9 9" /></svg>
   </button>
 </div>

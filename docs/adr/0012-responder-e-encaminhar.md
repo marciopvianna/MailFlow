@@ -36,8 +36,7 @@ Para anexar: `<input type=file>` mandaria os bytes pelo IPC; o plugin de diálog
   - o estado do envio é mostrado sem prometer entrega ("aceita pelo servidor", incerto, falha, na fila).
 
 ## Consequências
-- Rascunhos ficam só em memória nesta versão (por conversa, enquanto o app está aberto). Persistir rascunhos no banco vem depois.
-- Ainda não existe "nova mensagem" fora de uma conversa, nem Cco.
+- Rascunhos persistentes, mensagem nova e Cco vieram depois: ADR 0015.
 - Imagens inline (`cid:`) do original não são reanexadas na citação HTML.
 
 ## Evidência

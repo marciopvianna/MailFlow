@@ -6,6 +6,8 @@
     hint?: string;
     /** Opção em uso; quando definido, o menu é de escolha única. */
     checked?: boolean;
+    /** Título antes deste item (começa um grupo). */
+    group?: string;
     run: () => void;
   }
 </script>
@@ -18,17 +20,25 @@
   // virtualizada e cortaria (ou cobriria) um menu preso à mensagem.
   let {
     anchor,
+    at = null,
     items,
     label = 'Opções da mensagem',
     onclose,
-  }: { anchor: HTMLElement; items: MenuItem[]; label?: string; onclose: () => void } = $props();
+  }: {
+    anchor: HTMLElement;
+    /** Abre neste ponto da tela (clique direito). */
+    at?: { x: number; y: number } | null;
+    items: MenuItem[];
+    label?: string;
+    onclose: () => void;
+  } = $props();
 
   let menu = $state<HTMLDivElement>();
   let pos = $state({ left: 0, top: 0, origin: 'top left' });
   const GAP = 6;
 
   onMount(() => {
-    const a = anchor.getBoundingClientRect();
+    const a = at ? new DOMRect(at.x, at.y - GAP, 0, 0) : anchor.getBoundingClientRect();
     const w = menu!.offsetWidth;
     const h = menu!.offsetHeight;
     const up = a.bottom + GAP + h > window.innerHeight - GAP;
@@ -77,7 +87,7 @@
 
   function outside(e: PointerEvent) {
     const t = e.target as Node;
-    if (!menu?.contains(t) && !anchor.contains(t)) onclose();
+    if (!menu?.contains(t) && (at || !anchor.contains(t))) onclose();
   }
 </script>
 
@@ -95,7 +105,8 @@
   {onkeydown}
   transition:pop|global
 >
-  {#each items as it (it.label)}
+  {#each items as it, i (i)}
+    {#if it.group}<hr /><p>{it.group}</p>{/if}
     <button
       role={it.checked === undefined ? 'menuitem' : 'menuitemradio'}
       aria-checked={it.checked}

@@ -24,6 +24,14 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - A resposta da conversa vai a todos por padrão. O botão "⋯" ao lado do anexo troca para Responder ou Encaminhar, e o rascunho guarda modo e destinatários ao trocar de conversa.
 - Sincronização sem novidades no Gmail usa 1 comando em vez de 4, e "Todos os e-mails" deixa de ser reaberta sempre (ADR 0010).
 - Convites `.ics` reais na conversa e na Agenda: versões novas, cancelamentos, dia inteiro, fuso e repetição. Aceitar, Talvez e Recusar enviam a resposta por e-mail ao organizador e mostram o resultado do envio (migration 0009, ADR 0014).
+- Configurações em seções (Contas, Aparência, Armazenamento, Privacidade, Sobre), com o estado de cada uma na lista e um editor por vez em cada conta. Trocar a senha testa a conexão antes.
+- Sem a barra do Windows: minimizar, maximizar e fechar ficam dentro da janela; os cabeçalhos arrastam a janela e o duplo clique maximiza.
+- Mensagem nova, Cco e rascunhos guardados sozinhos no computador, em Mais, Rascunhos (migration 0010, ADR 0015).
+- Contatos a partir das mensagens, com busca, conversas de cada pessoa e sugestões ao digitar destinatários (ADR 0016).
+- Fixar, acompanhar e mover conversas para pastas do app, por clique direito, pelo "⋯" da conversa ou arrastando até a pasta, com Desfazer. Só neste computador: nada muda no servidor.
+- Salvar um anexo ou todos, com nome de arquivo seguro e a marca de origem da internet do Windows. A conversa mostra todos os anexos da mensagem, não só o primeiro.
+- O quadro da lista mostra as iniciais da pessoa, não do assunto, e cada pessoa tem sempre a mesma cor.
+- Encaminhar deixa de descartar anexos marcados como "inline" que não são imagens (comum no Apple Mail).
 - Testes de integração do motor não colidem mais quando começam no mesmo instante (pasta temporária e usuário por UUID).
 
 ### Fase 2: Mail Core (gate aprovado em 2026-12-18)

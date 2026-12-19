@@ -3,7 +3,9 @@
   import Logo from '../lib/Logo.svelte';
   import type { Folder } from '../lib/api';
 
-  type View = 'conv' | 'agenda' | 'settings';
+  import { drag } from '../lib/drag.svelte';
+
+  type View = 'conv' | 'contacts' | 'agenda' | 'settings';
 
   let {
     folders,
@@ -13,6 +15,7 @@
     pendingInvites,
     mail,
     onnav,
+    onnew,
     ontoggle,
     oncreate,
     onrename,
@@ -32,6 +35,7 @@
       index: { stage: 'extract' | 'group' | 'search'; done: number; total: number } | null;
     };
     onnav: (view: View, folderId: number | null) => void;
+    onnew: () => void;
     ontoggle: () => void;
     oncreate: (name: string, parentId: number | null) => Promise<string | null>;
     onrename: (id: number, name: string) => Promise<string | null>;
@@ -150,6 +154,8 @@
     <button
       class="nav"
       class:on={view === 'conv' && folderId === f.id}
+      class:drop={drag.active && drag.over === f.id}
+      data-folder={f.kind === 'local' ? f.id : undefined}
       title={f.kind === 'imap' ? `${f.name} (pasta do servidor)` : `${f.name}. Duplo clique ou F2 para renomear`}
       onclick={() => onnav('conv', f.id)}
       ondblclick={() => f.kind === 'local' && startRename(f)}
@@ -173,14 +179,14 @@
     </button>
   </div>
 
-  <button class="new" title="Nova conversa (disponível na Fase 3)" disabled>
+  <button class="new" title={mail.count ? 'Escrever uma mensagem nova' : 'Conecte uma conta para escrever'} disabled={!mail.count} onclick={onnew}>
     <Icon name="plus" /><span class="lbl">Nova conversa</span>
   </button>
 
   <button class="nav" class:on={view === 'conv' && folderId === null} title="Conversas" onclick={() => onnav('conv', null)}>
     <Icon name="chat" /><span class="lbl">Conversas</span>
   </button>
-  <button class="nav" title="Contatos (disponível na Fase 3)" disabled>
+  <button class="nav" class:on={view === 'contacts'} title="Contatos" onclick={() => onnav('contacts', null)}>
     <Icon name="user" /><span class="lbl">Contatos</span>
   </button>
   <button class="nav" class:on={view === 'agenda'} title="Agenda" onclick={() => onnav('agenda', null)}>

@@ -6,7 +6,7 @@
   import MessageMenu, { type MenuItem } from './MessageMenu.svelte';
   import { VarList } from '../lib/virtual';
   import { dayLabel, fileSize, sameDay, timeHM } from '../lib/format';
-  import { errorMessage, messageFullText, messagesPage, openOriginalWindow, type ConversationSummary, type Invite, type MessageItem } from '../lib/api';
+  import { attachmentSave, errorMessage, messageFullText, messagesPage, openOriginalWindow, type ConversationSummary, type Invite, type MessageItem } from '../lib/api';
 
   let {
     conversation,
@@ -14,12 +14,17 @@
     contextOpen,
     ontogglectx,
     oninvite,
+    menuFor,
+    onnotice,
   }: {
     conversation: ConversationSummary;
     focusMessageId?: number | null;
     contextOpen: boolean;
     ontogglectx: () => void;
     oninvite?: (inv: Invite) => void;
+    /** Ações da conversa (fixar, acompanhar, mover). */
+    menuFor: (c: ConversationSummary) => MenuItem[];
+    onnotice: (text: string) => void;
   } = $props();
 
   const FIRST = 20;
@@ -64,6 +69,17 @@
     menu = menu?.m.id === m.id ? null : { m, anchor: e.currentTarget as HTMLElement };
   }
 
+  let convMenu = $state.raw<HTMLElement | null>(null);
+
+  async function saveAttachment(m: MessageItem, index: number | null) {
+    try {
+      const n = await attachmentSave(m.id, index);
+      if (n > 0) onnotice(n === 1 ? 'Anexo salvo.' : `${n} anexos salvos.`);
+    } catch (e) {
+      onnotice(errorMessage(e));
+    }
+  }
+
   function menuItems(m: MessageItem): MenuItem[] {
     const items: MenuItem[] = [];
     if (m.has_original) {
@@ -95,8 +111,10 @@
     return `${m.is_sent ? 'Você' : r.name} ${r.response ? ANSWER[r.response] : 'respondeu ao convite'}`;
   }
   /** Com convite no cartão, o próprio convite.ics não se repete como anexo. */
-  const showAttachment = (m: MessageItem) =>
-    m.attachment && !((m.invite || m.invite_reply) && /\.ics$/i.test(m.attachment.name));
+  const shownAttachments = (m: MessageItem) =>
+    m.attachments
+      .map((a, index) => ({ ...a, index }))
+      .filter((a) => !((m.invite || m.invite_reply) && /\.ics$/i.test(a.name)));
 
   const list = new VarList(84);
   let version = $state(0);
@@ -293,6 +311,8 @@
       <h3>{conversation.title}</h3>
       <p>{conversation.participants}, {conversation.msg_count} mensagens</p>
     </div>
+    <button class="ib" title="Opções da conversa" aria-label="Opções da conversa" aria-haspopup="menu" aria-expanded={convMenu !== null}
+      onclick={(e) => (convMenu = convMenu ? null : e.currentTarget)}><Icon name="more" /></button>
     <button class="ib" title={contextOpen ? 'Ocultar detalhes' : 'Mostrar detalhes'} aria-pressed={contextOpen} onclick={ontogglectx}>
       <Icon name="panel" />
     </button>
@@ -304,6 +324,7 @@
     <div class="spacer-box" style:height="{total}px">
       {#each msgs.slice(range.start, range.end) as m, k (m.id)}
         {@const i = range.start + k}
+        {@const atts = shownAttachments(m)}
         <div class="row" data-index={i} use:measure style:transform="translateY({offsets[i]}px)">
           {#if newDay(i)}<div class="day">{dayLabel(m.sent_at)}</div>{/if}
           <div class="m" class:me={m.is_sent}>
@@ -327,12 +348,21 @@
             {:else if m.body}
               <div class="bw"><div class="bb">{full[m.id] ?? m.body}</div>{@render options(m)}</div>
             {/if}
-            {#if m.attachment && showAttachment(m)}
+            {#if atts.length}
               <div class="bw">
-                <div class="att">
-                  <span class="doc"><Icon name="file" size={26} /></span>
-                  <div><b>{m.attachment.name}</b><small>{fileSize(m.attachment.size)}</small></div>
-                  <button class="ib" title="Abrir anexo (disponível na Fase 2)" disabled><Icon name="down" /></button>
+                <div class="atl">
+                  {#each atts as a (a.index)}
+                    <div class="att">
+                      <span class="doc"><Icon name="file" size={26} /></span>
+                      <div><b title={a.name}>{a.name}</b><small>{fileSize(a.size)}</small></div>
+                      {#if m.has_original}
+                        <button class="ib" title="Salvar no computador" aria-label="Salvar {a.name}" onclick={() => saveAttachment(m, a.index)}><Icon name="save" /></button>
+                      {/if}
+                    </div>
+                  {/each}
+                  {#if atts.length > 1 && m.has_original}
+                    <button class="lnk" onclick={() => saveAttachment(m, null)}>Salvar os {atts.length} anexos</button>
+                  {/if}
                 </div>
                 {#if !m.body && !m.invite_reply}{@render options(m)}{/if}
               </div>
@@ -353,5 +383,9 @@
     {/key}
   {/if}
 
-  <Composer bind:this={composer} conversationId={conversation.id} {lastMessageId} />
+  {#if convMenu}
+    <MessageMenu anchor={convMenu} items={menuFor(conversation)} label="Opções da conversa" onclose={() => (convMenu = null)} />
+  {/if}
+
+  <Composer bind:this={composer} conversationId={conversation.id} {lastMessageId} {onnotice} />
 </section>
