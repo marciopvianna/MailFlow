@@ -18,27 +18,33 @@
     type Theme,
     type VaultStatus,
   } from '../lib/api';
-  import { fileSize } from '../lib/format';
+  import { fileSize, initials, tint } from '../lib/format';
   import Accounts from './Accounts.svelte';
+  import Icon, { type IconName } from '../lib/Icon.svelte';
 
   let {
     settings,
     onsettings,
     recovery,
+    accounts,
+    attention,
   }: {
     settings: Settings;
     onsettings: (patch: Partial<Settings>) => void;
     /** Último relatório recebido pelo evento `storage_recovered`. */
     recovery: RecoveryReport | null;
+    /** Contas conectadas e se alguma precisa do usuário. */
+    accounts: number;
+    attention: boolean;
   } = $props();
 
   const THEMES: [Theme, string][] = [
-    ['system', 'Sistema'],
+    ['system', 'Igual ao sistema'],
     ['light', 'Claro'],
     ['dark', 'Escuro'],
   ];
   const DENSITIES: [Density, string][] = [
-    ['compact', 'Compacta'],
+    ['compact', 'Compacto'],
     ['normal', 'Normal'],
     ['comfortable', 'Confortável'],
   ];
@@ -70,6 +76,33 @@
 
   const report = $derived(recovery ?? storage?.last_recovery ?? null);
   const canChangePath = $derived(storage?.mode === 'standard' || storage?.mode === 'custom');
+
+  type Section = 'accounts' | 'look' | 'storage' | 'privacy' | 'about';
+  let section = $state<Section>('accounts');
+  let body = $state<HTMLDivElement>();
+  let changing = $state(false);
+
+  const used = $derived(storage ? storage.eml.bytes + storage.database_bytes : 0);
+  const menu = $derived<[Section, IconName, string, string][]>([
+    ['accounts', 'mail', 'Contas', accounts === 0 ? 'Nenhuma conta conectada' : attention ? 'Uma conta precisa de você' : accounts === 1 ? '1 conta, tudo em dia' : `${accounts} contas, tudo em dia`],
+    ['look', 'theme', 'Aparência', `${THEMES.find(([v]) => v === settings.theme)![1]}, espaço ${DENSITIES.find(([v]) => v === settings.density)![1].toLowerCase()}`],
+    ['storage', 'disk', 'Armazenamento', storage ? `${fileSize(used)} neste computador` : 'Pasta de dados'],
+    ['privacy', 'lock', 'Privacidade', 'Senhas no cofre do sistema'],
+    ['about', 'info', 'Sobre', info ? `Versão ${info.version}` : 'MailFlow'],
+  ]);
+
+  function go(s: Section) {
+    section = s;
+    if (body) body.scrollTop = 0;
+  }
+
+  /** Partes da barra, em % do que está em uso mais o livre. */
+  const share = (n: number) => `${storage ? (n / Math.max(1, used + (storage.free_bytes ?? 0))) * 100 : 0}%`;
+  const SAMPLE = [
+    ['Bianca Lopes', 'Te mando as fotos até sexta', '14:20'],
+    ['Projeto Norte', 'Aprovado, pode seguir', '11:05'],
+    ['Rui Campos', 'Obrigado pela visita!', 'Ontem'],
+  ];
 
   function issueText(i: LocationIssue): string {
     if (i.kind === 'network') return 'unidade de rede';
@@ -118,6 +151,7 @@
       storage = await storageSetLocation(newPath);
       pathMsg = { ok: true, text: 'Pasta salva. Ela passa a valer na próxima vez que o MailFlow abrir.' };
       newPath = '';
+      changing = false;
     } catch (e) {
       pathMsg = { ok: false, text: errorMessage(e) };
     }
@@ -156,121 +190,110 @@
   });
 </script>
 
+{#snippet thumb(v: Theme)}
+  <!-- Miniatura fixa de cada tema: não acompanha o tema em uso. -->
+  <svg viewBox="0 0 200 96" aria-hidden="true">
+    {#each v === 'system' ? ['light', 'dark'] : [v] as t (t)}
+      <g data-t={t} class:half={v === 'system' && t === 'dark'}>
+        <rect class="p" width="200" height="96" /><rect class="s" width="38" height="96" /><rect class="l" x="8" y="12" width="22" height="7" rx="3" />
+        <rect class="p" x="8" y="28" width="30" height="10" />
+        <rect class="i" x="48" y="14" width="42" height="5" rx="2" /><rect class="q" x="48" y="24" width="30" height="4" rx="2" />
+        <rect class="i" x="48" y="42" width="42" height="5" rx="2" /><rect class="q" x="48" y="52" width="34" height="4" rx="2" />
+        <rect class="q" x="108" y="16" width="52" height="18" rx="6" /><rect class="s" x="136" y="46" width="54" height="18" rx="6" />
+      </g>
+    {/each}
+  </svg>
+{/snippet}
+
 <section class="settings" aria-label="Configurações">
-  <header class="set-h"><h1>Configurações</h1></header>
-  <div class="set-body">
-    <section class="set-sec" aria-labelledby="s-aparencia">
-      <h2 id="s-aparencia">Aparência</h2>
-      <div class="set-row">
-        <span id="l-tema">Tema</span>
-        <div class="seg2" role="group" aria-labelledby="l-tema">
-          {#each THEMES as [v, label] (v)}
-            <button aria-pressed={settings.theme === v} onclick={() => onsettings({ theme: v })}>{label}</button>
-          {/each}
-        </div>
+  <nav class="sm" aria-label="Seções das configurações">
+    <h1>Configurações</h1>
+    {#each menu as [v, icon, name, state] (v)}
+      <button aria-current={section === v ? 'true' : undefined} onclick={() => go(v)}>
+        <Icon name={icon} size={20} /><span><b>{name}</b><small>{state}</small></span>
+        {#if v === 'accounts' && attention}<i class="dot" role="img" aria-label="Precisa de atenção"></i>{/if}
+      </button>
+    {/each}
+  </nav>
+
+  <div class="sr"><div class="dragbar" data-drag></div>
+  <div class="sb" bind:this={body}><div class="sc">
+    {#if section === 'accounts'}
+      <Accounts />
+    {:else if section === 'look'}
+      <header class="sh"><div><h2>Aparência</h2><p>As mudanças valem na hora.</p></div></header>
+      <h3 id="l-tema">Tema</h3>
+      <div class="tiles" role="group" aria-labelledby="l-tema">
+        {#each THEMES as [v, label] (v)}
+          <button class="tile" aria-pressed={settings.theme === v} onclick={() => onsettings({ theme: v })}>{@render thumb(v)}{label}</button>
+        {/each}
       </div>
-      <div class="set-row">
-        <span id="l-dens">Densidade</span>
+      <div class="hr"><h3 id="l-dens">Espaço na lista</h3>
         <div class="seg2" role="group" aria-labelledby="l-dens">
           {#each DENSITIES as [v, label] (v)}
             <button aria-pressed={settings.density === v} onclick={() => onsettings({ density: v })}>{label}</button>
           {/each}
-        </div>
+        </div></div>
+      <div class="demo" data-d={settings.density} role="img" aria-label="Exemplo da lista de conversas">
+        {#each SAMPLE as [who, text, at], i (who)}
+          {@const [bg, fg] = tint(i + 1)}
+          <div class="cv"><span class="av" style:background={bg} style:color={fg}>{initials(who)}</span><b>{who}</b><time>{at}</time><span class="pv">{text}</span></div>
+        {/each}
       </div>
-    </section>
-
-    <section class="set-sec" aria-labelledby="s-contas">
-      <h2 id="s-contas">Contas</h2>
-      <p class="muted small">
-        IMAP, POP3 e SMTP com senha (ou senha de app). Nada é apagado no servidor. As mensagens guardadas viram
-        conversas na lista; Spam, Lixeira e Rascunhos ficam de fora.
-      </p>
-      <Accounts />
-    </section>
-
-    <section class="set-sec" aria-labelledby="s-arm">
-      <h2 id="s-arm">Armazenamento</h2>
+    {:else if section === 'storage'}
+      <header class="sh"><div><h2>Armazenamento</h2><p>Suas mensagens ficam neste computador.</p></div></header>
       {#if storageError}
         <p class="bad" role="alert">{storageError}</p>
       {:else if storage}
-        <dl class="kv">
-          <dt>Pasta de dados</dt>
-          <dd><code class="path">{storage.root}</code></dd>
-          <dt>Modo</dt>
-          <dd>{MODES[storage.mode]}</dd>
-          {#if storage.next_root}
-            <dt>Próximo início</dt>
-            <dd><code class="path">{storage.next_root}</code></dd>
-          {/if}
-          <dt>Espaço livre</dt>
-          <dd>{storage.free_bytes === null ? 'não informado pelo sistema' : fileSize(storage.free_bytes)}</dd>
-          <dt>Banco de dados</dt>
-          <dd>{fileSize(storage.database_bytes)}</dd>
-          <dt>Mensagens .eml</dt>
-          <dd>
-            {storage.eml.complete} ({fileSize(storage.eml.bytes)})
-            {#if storage.eml.missing}<span class="bad">, {storage.eml.missing} ausente(s)</span>{/if}
-            {#if storage.eml.pending_writes}, {storage.eml.pending_writes} gravação(ões) pendente(s){/if}
-          </dd>
-        </dl>
-        {#if storage.issues.length}
-          <p class="bad" role="alert">Local inadequado: {storage.issues.map(issueText).join(', ')}.</p>
+        <p class="big">{fileSize(used)} <small>em uso{storage.free_bytes === null ? '' : `, ${fileSize(storage.free_bytes)} livres no disco`}</small></p>
+        {#if storage.free_bytes !== null}
+          <div class="use" aria-hidden="true"><i style:width={share(storage.eml.bytes)}></i><i class="x" style:width={share(storage.database_bytes)}></i></div>
         {/if}
-        <p class="muted">{report ? recoveryText(report) : 'Verificação de integridade em andamento…'}</p>
-
-        {#if canChangePath}
-          <div class="set-path">
-            <label for="newpath">Usar outra pasta (nova ou vazia, em disco local)</label>
-            <div class="set-inline">
-              <input id="newpath" bind:value={newPath} maxlength="1024" placeholder="Ex.: D:\MailFlow" spellcheck="false" autocomplete="off" />
-              <button class="rb" disabled={!newPath.trim()} onclick={setPath}>Usar esta pasta</button>
-              {#if storage.mode === 'custom' || storage.next_root}
-                <button class="rb" onclick={resetPath}>Voltar à padrão</button>
-              {/if}
-            </div>
-            <p class="muted small">
-              Os dados atuais não são movidos nem apagados. Pastas de rede, mídia removível, OneDrive, Google Drive e
-              Dropbox são recusadas porque podem corromper o banco.
+        <div class="leg">
+          <div><span><i></i>{storage.eml.complete.toLocaleString('pt-BR')} mensagens</span><b>{fileSize(storage.eml.bytes)}</b></div>
+          <div><span><i class="x"></i>Índice e busca</span><b>{fileSize(storage.database_bytes)}</b></div>
+        </div>
+        {#if storage.issues.length}<p class="bad" role="alert">Local inadequado: {storage.issues.map(issueText).join(', ')}.</p>{/if}
+        {#if storage.eml.missing}<p class="bad" role="alert">{storage.eml.missing} arquivos de mensagem não foram encontrados na pasta.</p>{/if}
+        <div class="rw"><span class="rl">Pasta</span><span class="rv">{storage.root}</span>
+          {#if canChangePath}<button class="tb" aria-expanded={changing} onclick={() => (changing = !changing)}>{changing ? 'Fechar' : 'Trocar'}</button>{/if}</div>
+        {#if changing}
+          <form class="re" onsubmit={(e) => { e.preventDefault(); void setPath(); }}>
+            <label class="fl" for="newpath">Nova pasta</label>
+            <input id="newpath" class="fi" bind:value={newPath} maxlength="1024" placeholder="Ex.: D:\MailFlow" spellcheck="false" autocomplete="off" />
+            <p class="help">
+              Escolha uma pasta vazia neste computador. Os dados atuais ficam onde estão, e a mudança vale ao reabrir o MailFlow.
+              Pastas de rede, mídia removível, OneDrive, Google Drive e Dropbox não são aceitas.
             </p>
-            {#if pathMsg}<p class={pathMsg.ok ? 'ok' : 'bad'} role="status">{pathMsg.text}</p>{/if}
-          </div>
+            <div class="acts"><button type="submit" class="rb pri" disabled={!newPath.trim()}>Usar esta pasta</button>
+              {#if storage.mode === 'custom' || storage.next_root}<button type="button" class="rb" onclick={resetPath}>Voltar à padrão</button>{/if}</div>
+          </form>
         {/if}
+        {#if pathMsg}<p class="note" class:bad={!pathMsg.ok} role="status">{pathMsg.text}</p>{/if}
+        {#if storage.next_root}<div class="rw"><span class="rl">Próximo início</span><span class="rv">{storage.next_root}</span></div>{/if}
+        <div class="rw"><span class="rl">Tipo</span><span class="rv">{MODES[storage.mode]}</span></div>
+        <div class="rw"><span class="rl">Integridade</span>
+          <span class="rv">{report ? recoveryText(report) : 'Verificando…'}{storage.eml.pending_writes ? ` ${storage.eml.pending_writes} gravações em andamento.` : ''}</span></div>
       {:else}
-        <p class="muted">Carregando…</p>
+        <p class="help">Carregando…</p>
       {/if}
-    </section>
-
-    <section class="set-sec" aria-labelledby="s-seg">
-      <h2 id="s-seg">Segurança e privacidade</h2>
-      <p>
-        Senhas e tokens ficam só no cofre do sistema operacional, nunca em arquivos, no banco, em logs ou em backups.
-        O teste abaixo grava, lê e apaga um valor descartável, sem tocar nas senhas das contas.
-      </p>
-      <div class="set-inline">
-        <button class="rb" disabled={vaultBusy} onclick={testVault}>{vaultBusy ? 'Testando…' : 'Testar cofre do sistema'}</button>
-        {#if vault}
-          {#if vault.available}
-            <span class="ok" role="status">Funcionando: {BACKENDS[vault.backend ?? ''] ?? 'cofre do sistema'}.</span>
-          {:else}
-            <span class="bad" role="status">{VAULT_ERRORS[vault.error ?? 'platform']}</span>
-          {/if}
-        {/if}
-      </div>
-      <p class="muted small">Sem telemetria. Conteúdo de e-mail nunca vai para logs nem para eventos internos.</p>
-    </section>
-
-    <section class="set-sec" aria-labelledby="s-sobre">
-      <h2 id="s-sobre">Sobre</h2>
-      <dl class="kv">
-        <dt>Versão</dt>
-        <dd>{info?.version ?? '…'}</dd>
-        <dt>Esquema do banco</dt>
-        <dd>{info?.schema_version ?? '…'}</dd>
-        <dt>Dados</dt>
-        <dd>{info?.synthetic_data ? 'Sintéticos (nenhuma conta real)' : 'Contas reais'}</dd>
-        <dt>Licença</dt>
-        <dd>GNU GPL v3.0 (software livre, sem garantia)</dd>
-      </dl>
-    </section>
-  </div>
+    {:else if section === 'privacy'}
+      <header class="sh"><div><h2>Privacidade</h2><p>O que o MailFlow guarda e o que ele nunca faz.</p></div></header>
+      <div class="rw"><span class="rl">Senhas</span>
+        <span class="rv" class:bad={vault && !vault.available} role="status">
+          {#if !vault}Só no cofre do sistema, nunca em arquivos, logs ou backups.
+          {:else if vault.available}Funcionando: {BACKENDS[vault.backend ?? ''] ?? 'cofre do sistema'}.
+          {:else}{VAULT_ERRORS[vault.error ?? 'platform']}{/if}
+        </span>
+        <button class="tb" disabled={vaultBusy} title="Grava, lê e apaga um valor descartável, sem tocar nas senhas das contas" onclick={testVault}>{vaultBusy ? 'Testando…' : 'Testar cofre'}</button></div>
+      <div class="rw"><span class="rl">Imagens externas</span><span class="rv">Bloqueadas até você permitir na mensagem ou para o remetente.</span></div>
+      <div class="rw"><span class="rl">Convites</span><span class="rv">A resposta só é enviada quando você clica.</span></div>
+      <div class="rw"><span class="rl">Uso do app</span><span class="rv">Nenhum dado é coletado. Conteúdo de e-mail nunca vai para logs.</span></div>
+    {:else}
+      <header class="sh"><div><h2>Sobre</h2><p>Cliente de e-mail livre, feito para conversas.</p></div></header>
+      <div class="rw"><span class="rl">Versão</span><span class="rv">{info?.version ?? '…'}</span></div>
+      <div class="rw"><span class="rl">Banco de dados</span><span class="rv">Esquema {info?.schema_version ?? '…'}{info?.synthetic_data ? ', dados sintéticos' : ''}</span></div>
+      <div class="rw"><span class="rl">Licença</span><span class="rv">GNU GPL v3.0, software livre e sem garantia</span></div>
+    {/if}
+  </div></div></div>
 </section>

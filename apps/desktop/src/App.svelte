@@ -8,6 +8,7 @@
   import Agenda from './components/Agenda.svelte';
   import ContextPanel from './components/ContextPanel.svelte';
   import Settings from './components/Settings.svelte';
+  import WindowControls from './components/WindowControls.svelte';
   import IsolatedView from './components/IsolatedView.svelte';
   import { listen } from '@tauri-apps/api/event';
   import { mark, runBench } from './lib/bench';
@@ -294,6 +295,7 @@
     />
   </main>
 {:else if fatal}
+  <WindowControls />
   <main class="fatal">
     <h1>O MailFlow não conseguiu abrir os dados locais</h1>
     <p>{fatal}</p>
@@ -357,7 +359,7 @@
           onfolder={(id) => nav('conv', id)}
         />
       {:else if view === 'settings'}
-        <Settings {settings} onsettings={patchSettings} {recovery} />
+        <Settings {settings} onsettings={patchSettings} {recovery} accounts={mail.count} attention={mail.error} />
       {:else}
         <Agenda
           bind:mode={agendaMode}
@@ -403,6 +405,7 @@
         {/if}
       {:else}
         <section class="conv" aria-label="Conversa">
+          <div class="dragbar" data-drag></div>
           <div class="tl-empty">
             {dataset && dataset.conversations > 0
               ? 'Escolha uma conversa na lista.'
@@ -410,6 +413,7 @@
           </div>
         </section>
       {/if}
+      <WindowControls />
     </div>
   </div>
 {/if}

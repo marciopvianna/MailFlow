@@ -27,6 +27,7 @@
 </script>
 
 <aside class="ctx" aria-label="Detalhes da conversa">
+  <div class="dragbar" data-drag></div>
   <h4>Participantes</h4>
   {#each people as p, i (p + i)}
     {@const [bg, fg] = tint(i + conversation.id)}

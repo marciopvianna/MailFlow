@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  // Ãcones de traÃ§o simples (24x24). Strings constantes do prÃ³prio app.
+  // Ícones de traço simples (24x24). Strings constantes do próprio app.
   const PATHS = {
     chat: 'M5 18l-1 3 4-2h9a3 3 0 003-3V7a3 3 0 00-3-3H7a3 3 0 00-3 3v9',
     user: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21a8 8 0 0116 0',
@@ -21,6 +21,11 @@
     right: 'M9 6l6 6-6 6',
     down: 'M6 9l6 6 6-6',
     x: 'M6 6l12 12M18 6L6 18',
+    mail: 'M4 6h16v12H4zM4 7l8 6 8-6',
+    theme: 'M12 3a9 9 0 100 18zM12 3a9 9 0 010 18',
+    disk: 'M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0',
+    lock: 'M6 11h12v9H6zM8 11V8a4 4 0 018 0v3',
+    info: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 11v5M12 8h.01',
     sync: 'M20 11a8 8 0 00-14.9-4M4 3v4h4M4 13a8 8 0 0014.9 4M20 21v-4h-4',
   } as const;
 

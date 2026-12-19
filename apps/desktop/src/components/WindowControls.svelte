@@ -1,0 +1,47 @@
+<script lang="ts">
+  // Minimizar, maximizar e fechar dentro da janela (sem a barra do sistema),
+  // e o arraste da janela pelos cabeçalhos do app.
+  import { onMount } from 'svelte';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
+
+  const win = getCurrentWindow();
+  let maximized = $state(false);
+
+  const DRAG = '.brand, .lh, .th, .sm h1, .synthetic, .fatal h1, .oh, [data-drag]';
+  const NO_DRAG = 'button, input, select, textarea, a, label, dd, [role="separator"], .menu';
+
+  function run(action: Promise<unknown>) {
+    action.catch(() => console.error('A janela recusou o comando.'));
+  }
+
+  function onmousedown(e: MouseEvent) {
+    const t = e.target;
+    if (e.button !== 0 || !(t instanceof Element) || t.closest(NO_DRAG) || !t.closest(DRAG)) return;
+    e.preventDefault();
+    // Duplo clique no cabeçalho maximiza ou restaura, como na barra do Windows.
+    if (e.detail === 2) run(win.toggleMaximize());
+    else if (e.detail === 1) run(win.startDragging());
+  }
+
+  onMount(() => {
+    const check = () => void win.isMaximized().then((m) => (maximized = m)).catch(() => {});
+    check();
+    const un = win.onResized(check);
+    return () => void un.then((u) => u()).catch(() => {});
+  });
+</script>
+
+<svelte:window {onmousedown} />
+
+<!-- Fora da ordem do Tab, como os botões nativos; o teclado usa Alt+F4 e Win+setas. -->
+<div class="wc" role="group" aria-label="Janela">
+  <button tabindex="-1" title="Minimizar" aria-label="Minimizar" onclick={() => run(win.minimize())}>
+    <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10" /></svg>
+  </button>
+  <button tabindex="-1" title={maximized ? 'Restaurar' : 'Maximizar'} aria-label={maximized ? 'Restaurar' : 'Maximizar'} onclick={() => run(win.toggleMaximize())}>
+    <svg viewBox="0 0 10 10" aria-hidden="true"><path d={maximized ? 'M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2' : 'M.5.5h9v9h-9z'} /></svg>
+  </button>
+  <button class="cl" tabindex="-1" title="Fechar" aria-label="Fechar" onclick={() => run(win.close())}>
+    <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M.5.5l9 9M9.5.5l-9 9" /></svg>
+  </button>
+</div>

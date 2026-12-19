@@ -4,6 +4,7 @@
   // da mensagem entra nesta página.
   import { onMount } from 'svelte';
   import IsolatedView from '../components/IsolatedView.svelte';
+  import WindowControls from '../components/WindowControls.svelte';
   import { errorMessage, imageSenderSet, messageOriginalMeta, originalViewUrl, settingsGet, type OriginalMeta, type MailAddr } from '../lib/api';
   import { fileSize } from '../lib/format';
 
@@ -65,6 +66,7 @@
 </script>
 
 <div class="orig">
+  <WindowControls />
   <header class="oh">
     {#if error}
       <p role="alert">{error}</p>

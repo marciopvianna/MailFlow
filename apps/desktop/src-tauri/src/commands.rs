@@ -245,6 +245,7 @@ pub async fn open_original_window(app: tauri::AppHandle, id: i64) -> Res<()> {
         .title("E-mail original — MailFlow")
         .inner_size(900.0, 800.0)
         .min_inner_size(480.0, 360.0)
+        .decorations(false)
         .data_directory(dir)
         .additional_browser_args(&args)
         .build()

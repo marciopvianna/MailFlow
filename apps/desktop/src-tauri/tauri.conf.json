@@ -19,6 +19,7 @@
         "height": 800,
         "minWidth": 900,
         "minHeight": 560,
+        "decorations": false,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --js-flags=--optimize-for-size"
       }
     ],

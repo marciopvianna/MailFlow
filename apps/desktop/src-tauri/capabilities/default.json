@@ -1,7 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissões mínimas da janela principal e das janelas de e-mail original: apenas o núcleo do Tauri. Nenhum plugin de shell, fs ou http.",
+  "description": "Permissões mínimas da janela principal e das janelas de e-mail original: o núcleo do Tauri e os botões da própria janela (arrastar, minimizar, maximizar e fechar). Nenhum plugin de shell, fs ou http.",
   "windows": ["main", "original-*"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close"
+  ]
 }
