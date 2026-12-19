@@ -60,6 +60,10 @@ Chaves estrangeiras para `eml_objects` usam `ON UPDATE CASCADE`: quando um gême
 - `invites` passa a ser projeção, uma linha por mensagem com convite, com `is_current`, `cancelled`, `all_day`, `recurrence`, `zone_assumed` e `reply_to`. A Agenda lê só `is_current = 1`. Regras no ADR 0014.
 - `mail_messages` com versão de extração menor que 3 é relida uma vez a partir dos `.eml`.
 
+## Esquema v10 (Fase 3, migration `0010_drafts_contacts.sql`)
+- `drafts(id PK, account_id, eml_id, mode, to_text, cc_text, bcc_text, subject, body, include_original, attachments_json, updated_at)`: rascunhos locais. `attachments_json` guarda caminho, nome e tamanho, nunca os bytes. Regras no ADR 0015.
+- `contacts(address PK, name, sort_key, search_key, sent_to, received, last_at)`: projeção refeita após cada organização (ADR 0016).
+
 ## Esquema alvo (Fases 2–5, proposta)
 identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts. Convites: feitos no esquema v9.
 

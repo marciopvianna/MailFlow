@@ -336,13 +336,36 @@ fn attachment_name(a: &mail_parser::MessagePart<'_>) -> String {
         .unwrap_or_else(|| "anexo".to_string())
 }
 
+/// Anexo que o usuário precisa ver: tudo menos a imagem embutida no corpo
+/// (logo de assinatura, por exemplo), que aparece em "Ver original".
+fn listed(a: &mail_parser::MessagePart<'_>) -> bool {
+    let image = a
+        .content_type()
+        .is_some_and(|c| c.ctype().eq_ignore_ascii_case("image"));
+    !(image && a.is_inline() && a.content_id().is_some())
+}
+
+/// Nomes e tamanhos, na mesma ordem de [`original_attachments`].
+pub fn attachment_list(raw: &[u8]) -> Vec<AttachmentMeta> {
+    let Some(msg) = MessageParser::default().parse(raw) else {
+        return Vec::new();
+    };
+    msg.attachments()
+        .filter(listed)
+        .map(|a| AttachmentMeta {
+            name: attachment_name(&a),
+            size: a.decoded().len() as u64,
+        })
+        .collect()
+}
+
 /// Anexos do original com os bytes, para encaminhar.
 pub fn original_attachments(raw: &[u8]) -> Vec<OriginalAttachment> {
     let Some(msg) = MessageParser::default().parse(raw) else {
         return Vec::new();
     };
     msg.attachments()
-        .filter(|a| !(a.is_inline() && a.content_id().is_some()))
+        .filter(listed)
         .map(|a| OriginalAttachment {
             name: attachment_name(&a),
             content_type: a
@@ -510,5 +533,25 @@ Content-Type: text/html\r\n\r\n<p onclick=\"x()\">Ol\xc3\xa1</p><script>alert(1)
         assert_eq!(p.references.len(), MAX_REFS);
         assert_eq!(p.references[0], "r0@x");
         assert_eq!(p.references.last().unwrap(), "last@x");
+    }
+
+    #[test]
+    fn attachment_list_matches_saved_order_and_hides_body_images() {
+        let raw = b"From: a@x.org\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n\
+--b\r\nContent-Type: text/plain\r\n\r\noi\r\n\
+--b\r\nContent-Type: image/png; name=logo.png\r\nContent-ID: <l>\r\nContent-Disposition: inline\r\n\r\nL\r\n\
+--b\r\nContent-Type: application/pdf; name=a.pdf\r\nContent-ID: <p>\r\nContent-Disposition: inline\r\n\r\nPDF\r\n\
+--b\r\nContent-Type: image/png; name=foto.png\r\nContent-Disposition: attachment\r\n\r\nFOTO\r\n--b--\r\n";
+        let list = attachment_list(raw);
+        let names: Vec<_> = list.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["a.pdf", "foto.png"]);
+        let full = original_attachments(raw);
+        assert_eq!(full.len(), 2);
+        for (m, o) in list.iter().zip(&full) {
+            assert_eq!(
+                (m.name.as_str(), m.size),
+                (o.name.as_str(), o.data.len() as u64)
+            );
+        }
     }
 }

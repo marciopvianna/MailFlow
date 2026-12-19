@@ -95,6 +95,11 @@ fn fold(c: char) -> char {
     }
 }
 
+/// Texto dobrado (sem acento, em minúsculas), para comparar e ordenar.
+pub(crate) fn fold_text(s: &str) -> String {
+    s.chars().filter(|c| !is_mark(*c)).map(fold).collect()
+}
+
 /// Acento combinante (texto decomposto, comum no macOS): parte da palavra,
 /// mas não conta como letra.
 fn is_mark(c: char) -> bool {

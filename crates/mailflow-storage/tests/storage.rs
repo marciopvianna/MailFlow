@@ -2,7 +2,8 @@ use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use mailflow_core::{
-    ConversationFilter, ConversationQuery, Density, InviteResponse, Settings, Theme,
+    ConversationFilter, ConversationPatch, ConversationQuery, Density, InviteResponse, Settings,
+    Theme,
 };
 use mailflow_storage::synthetic::seed;
 use mailflow_storage::{SeedConfig, Store};
@@ -90,8 +91,8 @@ fn migrations_are_idempotent() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("m.sqlite3");
     let _ = std::fs::remove_file(&path);
-    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 9);
-    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 9);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 10);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 10);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -304,4 +305,60 @@ fn settings_roundtrip() {
         s.settings_update(&w).unwrap();
         assert_eq!(s.settings_get().unwrap().list_width, kept);
     }
+}
+
+#[test]
+fn conversation_actions_are_local_and_undoable() {
+    let s = seeded(2_000);
+    let before = s.conversation_get(1).unwrap();
+    let target = s
+        .folders_list()
+        .unwrap()
+        .into_iter()
+        .find(|f| f.name == "Clientes")
+        .unwrap()
+        .id;
+    let imap = s
+        .folders_list()
+        .unwrap()
+        .into_iter()
+        .find(|f| f.kind == mailflow_core::FolderKind::Imap)
+        .unwrap()
+        .id;
+    let moved = s
+        .conversation_update(
+            1,
+            &ConversationPatch {
+                pinned: Some(!before.pinned),
+                folder_id: Some(Some(target)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(moved.folder_id, Some(target));
+    assert_eq!(moved.pinned, !before.pinned);
+    assert_eq!(moved.follow_up, before.follow_up);
+    assert_eq!(moved.unread, before.unread);
+    assert!(all_conversations(&s, ConversationFilter::All, Some(target), 50).contains(&1));
+    // Desfazer: volta ao que era, inclusive "sem pasta".
+    let back = s
+        .conversation_update(
+            1,
+            &ConversationPatch {
+                pinned: Some(before.pinned),
+                folder_id: Some(None),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!((back.pinned, back.folder_id), (before.pinned, None));
+    // Pasta do servidor, pasta e conversa inexistentes: nada muda.
+    let into = |f| ConversationPatch {
+        folder_id: Some(Some(f)),
+        ..Default::default()
+    };
+    assert!(s.conversation_update(1, &into(imap)).is_err());
+    assert!(s.conversation_update(1, &into(9_999)).is_err());
+    assert!(s.conversation_update(9_999_999, &into(target)).is_err());
+    assert_eq!(s.conversation_get(1).unwrap().folder_id, None);
 }

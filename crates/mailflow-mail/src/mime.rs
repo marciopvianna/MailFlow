@@ -297,36 +297,35 @@ pub fn build(draft: &Draft, message_uuid: &str, now: i64) -> Result<Built, MailE
         .rsplit_once('@')
         .map(|(_, d)| d)
         .ok_or(MailError::InvalidConfig("remetente"))?;
-    if draft.to.is_empty() {
-        return Err(MailError::InvalidConfig("destinatários"));
-    }
     let message_id = format!("{message_uuid}@{domain}");
     let from = BAddress::new_address(draft.from.name.as_deref(), draft.from.email.as_str());
-    let to = BAddress::new_list(
-        draft
-            .to
-            .iter()
-            .map(|e| BAddress::new_address(None::<&str>, e.as_str()))
-            .collect(),
-    );
+    let list = |l: &[String]| -> BAddress<'static> {
+        BAddress::new_list(
+            l.iter()
+                .map(|e| BAddress::new_address(None::<String>, e.clone()))
+                .collect(),
+        )
+    };
     let mut builder = MessageBuilder::new()
         .message_id(message_id.as_str())
         .date(Date::new(now))
         .from(from)
-        .to(to)
         .subject(draft.subject.as_str())
         .text_body(draft.text.as_str());
     if let Some(html) = &draft.html {
         builder = builder.html_body(html.as_str());
     }
-    if !draft.cc.is_empty() {
-        builder = builder.cc(BAddress::new_list(
-            draft
-                .cc
-                .iter()
-                .map(|e| BAddress::new_address(None::<&str>, e.as_str()))
-                .collect(),
+    if !draft.to.is_empty() {
+        builder = builder.to(list(&draft.to));
+    } else if draft.cc.is_empty() {
+        // Só Cco: os destinatários não aparecem em lugar nenhum da mensagem.
+        builder = builder.to(BAddress::new_group(
+            Some("undisclosed-recipients"),
+            Vec::new(),
         ));
+    }
+    if !draft.cc.is_empty() {
+        builder = builder.cc(list(&draft.cc));
     }
     if let Some(irt) = &draft.in_reply_to {
         builder = builder.in_reply_to(irt.as_str());
@@ -389,6 +388,41 @@ mod tests {
         assert!(extract("Subject: x\r\n\r\nçççç".as_bytes(), 3).text.len() <= 3);
         assert_eq!(snippet_of("> citado\nnovo  texto\n\nfim"), "novo texto fim");
         assert_eq!(extract(b"", 10), Extracted::default());
+    }
+
+    #[test]
+    fn hidden_recipients_leave_no_trace_in_headers() {
+        let d = Draft {
+            from: Addr {
+                name: None,
+                email: "a@example.org".into(),
+            },
+            to: vec![],
+            subject: "x".into(),
+            text: "y".into(),
+            html: None,
+            cc: vec![],
+            in_reply_to: None,
+            references: vec![],
+            attachments: vec![],
+            calendar_reply: None,
+        };
+        let raw = build(&d, "0b1e8f4e-0000-4000-8000-000000000002", 1)
+            .unwrap()
+            .raw;
+        let text = String::from_utf8_lossy(&raw).to_lowercase();
+        assert!(text.contains("undisclosed-recipients"), "{text}");
+        assert!(!text.contains("bcc:"));
+        assert!(summarize(&raw).to.is_empty());
+        let only_cc = Draft {
+            cc: vec!["c@example.org".into()],
+            ..d
+        };
+        let raw = build(&only_cc, "0b1e8f4e-0000-4000-8000-000000000003", 1)
+            .unwrap()
+            .raw;
+        assert!(!String::from_utf8_lossy(&raw).contains("undisclosed"));
+        assert_eq!(summarize(&raw).cc[0].email, "c@example.org");
     }
 
     #[test]

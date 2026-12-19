@@ -17,6 +17,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     ),
     (8, include_str!("../migrations/0008_search.sql")),
     (9, include_str!("../migrations/0009_calendar.sql")),
+    (10, include_str!("../migrations/0010_drafts_contacts.sql")),
 ];
 
 pub fn apply(conn: &Connection) -> Result<(), CoreError> {

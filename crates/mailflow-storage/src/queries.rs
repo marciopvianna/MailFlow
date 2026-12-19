@@ -1,15 +1,15 @@
 use mailflow_core::{
-    Account, Attachment, Attendee, ConversationFilter, ConversationQuery, ConversationSummary,
-    CoreError, Cursor, DatasetInfo, Density, Folder, FolderKind, Invite, InviteResponse,
-    LIST_WIDTH_COMPACT, LIST_WIDTH_RANGE, MAX_AGENDA_RANGE_SECS, MAX_PAGE, MessageItem, Page,
-    Settings, Theme, clamp_limit, validate_folder_name,
+    Account, Attachment, Attendee, ConversationFilter, ConversationPatch, ConversationQuery,
+    ConversationSummary, CoreError, Cursor, DatasetInfo, Density, Folder, FolderKind, Invite,
+    InviteResponse, LIST_WIDTH_COMPACT, LIST_WIDTH_RANGE, MAX_AGENDA_RANGE_SECS, MAX_PAGE,
+    MessageItem, Page, Settings, Theme, clamp_limit, validate_folder_name,
 };
 use rusqlite::types::Value;
 use rusqlite::{OptionalExtension, Row, params, params_from_iter};
 
 use crate::{Store, db_err};
 
-const CONV_COLS: &str = "id, account_id, title, participants, last_preview, last_at, unread, pinned, \
+pub(crate) const CONV_COLS: &str = "id, account_id, title, participants, last_preview, last_at, unread, pinned, \
                          follow_up, has_attachment, folder_id, msg_count";
 
 const INVITE_COLS: &str = "i.id, i.conversation_id, i.message_id, i.title, i.starts_at, i.ends_at, \
@@ -18,7 +18,7 @@ const INVITE_COLS: &str = "i.id, i.conversation_id, i.message_id, i.title, i.sta
                            (SELECT x.eml_id IS NULL FROM messages x WHERE x.id = i.message_id)";
 const INVITE_COLS_N: usize = 17;
 
-fn conv_from_row(r: &Row<'_>) -> rusqlite::Result<ConversationSummary> {
+pub(crate) fn conv_from_row(r: &Row<'_>) -> rusqlite::Result<ConversationSummary> {
     Ok(ConversationSummary {
         id: r.get(0)?,
         account_id: r.get(1)?,
@@ -188,6 +188,50 @@ impl Store {
             .ok_or(CoreError::NotFound)
     }
 
+    /// Fixar, acompanhar e mover para uma pasta do app. Só neste computador:
+    /// nada muda no servidor.
+    pub fn conversation_update(
+        &self,
+        id: i64,
+        p: &ConversationPatch,
+    ) -> Result<ConversationSummary, CoreError> {
+        if let Some(Some(folder)) = p.folder_id {
+            let local: Option<bool> = self
+                .conn
+                .query_row(
+                    "SELECT kind = 'local' FROM folders WHERE id = ?1",
+                    [folder],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(db_err)?;
+            match local {
+                None => return Err(CoreError::NotFound),
+                Some(false) => {
+                    return Err(CoreError::InvalidInput(
+                        "só é possível mover para pastas deste computador".into(),
+                    ));
+                }
+                Some(true) => {}
+            }
+        }
+        self.conn
+            .execute(
+                "UPDATE conversations SET pinned = coalesce(?2, pinned), follow_up = coalesce(?3, follow_up),
+                        folder_id = CASE WHEN ?4 THEN ?5 ELSE folder_id END
+                  WHERE id = ?1",
+                params![
+                    id,
+                    p.pinned,
+                    p.follow_up,
+                    p.folder_id.is_some(),
+                    p.folder_id.flatten()
+                ],
+            )
+            .map_err(db_err)?;
+        self.conversation_get(id)
+    }
+
     /// Mensagens de uma conversa, das mais recentes para as mais antigas.
     pub fn messages_page(
         &self,
@@ -231,10 +275,13 @@ impl Store {
                         body: r.get(6)?,
                         trimmed: false,
                         has_original: false,
-                        attachment: att_name.map(|name| Attachment {
-                            name,
-                            size: att_size.unwrap_or(0) as u64,
-                        }),
+                        attachments: att_name
+                            .map(|name| Attachment {
+                                name,
+                                size: att_size.unwrap_or(0) as u64,
+                            })
+                            .into_iter()
+                            .collect(),
                         invite: invite_from_row(r, 9)?,
                         invite_reply: match r.get::<_, Option<String>>(9 + INVITE_COLS_N)? {
                             Some(name) => Some(Attendee {

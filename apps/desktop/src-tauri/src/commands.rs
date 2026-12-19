@@ -6,10 +6,12 @@ use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mailflow_core::{
-    Account, ConversationQuery, ConversationSummary, CoreError, DatasetInfo, Folder, Invite,
-    InviteResponse, MessageItem, Page, SearchPage, SearchQuery, ServerFolder, Settings,
+    Account, Attachment, ConversationPatch, ConversationQuery, ConversationSummary, CoreError,
+    DatasetInfo, Folder, Invite, InviteResponse, MessageItem, Page, SearchPage, SearchQuery,
+    ServerFolder, Settings,
 };
-use mailflow_mail::mime;
+use mailflow_mail::{compose, mime};
+use mailflow_storage::contacts::Contact;
 use mailflow_storage::eml::{EmlRef, EmlStats, RecoveryReport};
 use mailflow_storage::mail::OutgoingState;
 use mailflow_storage::profile::{self, DataMode, LocationIssue};
@@ -187,6 +189,42 @@ pub async fn conversation_get(state: State<'_, AppState>, id: i64) -> Res<Conver
     with_store(&state, |s| s.conversation_get(id))
 }
 
+/// Fixar, acompanhar ou mover para uma pasta do app.
+#[tauri::command]
+pub async fn conversation_update(
+    state: State<'_, AppState>,
+    id: i64,
+    patch: ConversationPatch,
+) -> Res<ConversationSummary> {
+    with_store(&state, |s| s.conversation_update(id, &patch))
+}
+
+#[tauri::command]
+pub async fn contacts_list(
+    state: State<'_, AppState>,
+    text: String,
+    known: bool,
+    cursor: Option<String>,
+    limit: u32,
+) -> Res<Page<Contact>> {
+    with_store(&state, |s| {
+        s.contacts_list(&text, known, cursor.as_deref(), limit)
+    })
+}
+
+#[tauri::command]
+pub async fn contacts_suggest(state: State<'_, AppState>, text: String) -> Res<Vec<Contact>> {
+    with_store(&state, |s| s.contacts_suggest(&text))
+}
+
+#[tauri::command]
+pub async fn contact_conversations(
+    state: State<'_, AppState>,
+    address: String,
+) -> Res<Vec<ConversationSummary>> {
+    with_store(&state, |s| s.contact_conversations(&address))
+}
+
 /// Cabeçalhos e anexos do original (a janela "Ver original" mostra no topo;
 /// o corpo vai só pelo visualizador isolado, nunca pelo IPC).
 #[tauri::command]
@@ -328,7 +366,14 @@ pub async fn messages_page(
         .filter(|(_, r)| r.is_some())
         .map(|(id, _)| *id)
         .collect();
-    let bodies: std::collections::HashMap<i64, (String, bool)> =
+    // Só as que têm anexo são lidas de novo atrás da lista completa.
+    let with_files: std::collections::HashSet<i64> = page
+        .items
+        .iter()
+        .filter(|m| !m.attachments.is_empty())
+        .map(|m| m.id)
+        .collect();
+    let mut bodies: std::collections::HashMap<i64, (String, bool, Option<Vec<Attachment>>)> =
         tauri::async_runtime::spawn_blocking(move || {
             refs.into_iter()
                 .map(|(id, r)| {
@@ -336,12 +381,22 @@ pub async fn messages_page(
                         .and_then(|r| r.read(&root).ok())
                         .map(|raw| {
                             let c = mime::conversation_text(&raw, MAX_BODY_TEXT);
-                            (c.text, c.trimmed)
+                            let files = with_files.contains(&id).then(|| {
+                                compose::attachment_list(&raw)
+                                    .into_iter()
+                                    .map(|a| Attachment {
+                                        name: a.name,
+                                        size: a.size,
+                                    })
+                                    .collect()
+                            });
+                            (c.text, c.trimmed, files)
                         })
                         .unwrap_or_else(|| {
                             (
                                 "(não foi possível ler esta mensagem do disco)".into(),
                                 false,
+                                None,
                             )
                         });
                     (id, body)
@@ -352,9 +407,12 @@ pub async fn messages_page(
         .map_err(|_| CmdError::new("internal", "Leitura interrompida.".into()))?;
     for m in &mut page.items {
         m.has_original = with_eml.contains(&m.id);
-        if let Some((b, trimmed)) = bodies.get(&m.id) {
-            m.body = b.clone();
-            m.trimmed = *trimmed;
+        if let Some((b, trimmed, files)) = bodies.remove(&m.id) {
+            m.body = b;
+            m.trimmed = trimmed;
+            if let Some(f) = files {
+                m.attachments = f;
+            }
         }
     }
     Ok(page)

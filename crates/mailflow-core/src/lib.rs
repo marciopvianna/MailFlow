@@ -100,6 +100,23 @@ pub struct ConversationQuery {
     pub limit: u32,
 }
 
+/// Mudanças numa conversa; campo ausente fica como está.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ConversationPatch {
+    #[serde(default)]
+    pub pinned: Option<bool>,
+    #[serde(default)]
+    pub follow_up: Option<bool>,
+    /// `Some(None)` tira da pasta.
+    #[serde(default, deserialize_with = "some_option")]
+    pub folder_id: Option<Option<i64>>,
+}
+
+/// Distingue `null` (tirar) de ausente (não mexer).
+fn some_option<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<i64>>, D::Error> {
+    Option::<i64>::deserialize(d).map(Some)
+}
+
 /// Pasta ou marcador do servidor, para os filtros da lista (Fase 3).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ServerFolder {
@@ -219,7 +236,8 @@ pub struct MessageItem {
     /// Há `.eml` guardado: a conversa oferece "Ver original".
     #[serde(default)]
     pub has_original: bool,
-    pub attachment: Option<Attachment>,
+    /// Na ordem do `.eml`; a posição identifica o anexo ao salvar.
+    pub attachments: Vec<Attachment>,
     pub invite: Option<Invite>,
     /// A mensagem é a resposta de alguém a um convite.
     #[serde(default)]
@@ -400,6 +418,19 @@ mod tests {
         assert_eq!(s, "\"follow_up\"");
         let r: InviteResponse = serde_json::from_str("\"tentative\"").unwrap();
         assert_eq!(r, InviteResponse::Tentative);
+    }
+
+    #[test]
+    fn patch_tells_null_from_absent() {
+        let p: ConversationPatch = serde_json::from_str(r#"{"pinned":true}"#).unwrap();
+        assert_eq!(
+            (p.pinned, p.follow_up, p.folder_id),
+            (Some(true), None, None)
+        );
+        let p: ConversationPatch = serde_json::from_str(r#"{"folder_id":null}"#).unwrap();
+        assert_eq!(p.folder_id, Some(None));
+        let p: ConversationPatch = serde_json::from_str(r#"{"folder_id":4}"#).unwrap();
+        assert_eq!(p.folder_id, Some(Some(4)));
     }
 
     #[test]

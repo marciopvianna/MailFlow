@@ -34,11 +34,14 @@ const SENT_NAMES: [&str; 7] = [
 /// Soma máxima dos anexos de uma mensagem (limite comum dos provedores).
 pub const MAX_ATTACHMENTS_BYTES: usize = 25 * 1024 * 1024;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct OutgoingDraft {
     pub to: Vec<String>,
     #[serde(default)]
     pub cc: Vec<String>,
+    /// Com cópia oculta: só no envelope SMTP, nunca nos cabeçalhos.
+    #[serde(default)]
+    pub bcc: Vec<String>,
     pub subject: String,
     pub text: String,
     /// Resposta/encaminhamento: derivado do `.eml` original pelo backend,
@@ -114,10 +117,17 @@ impl Engine {
         if total > MAX_ATTACHMENTS_BYTES {
             return Err(mailflow_mail::MailError::TooLarge.into());
         }
-        // RCPT TO: Para + Cc.
+        // RCPT TO: Para + Cc + Cco, cada endereço uma vez.
+        let mut seen = std::collections::HashSet::new();
         let env = Envelope {
             from: s.email.clone(),
-            to: to.iter().chain(cc.iter()).cloned().collect(),
+            to: to
+                .iter()
+                .chain(&cc)
+                .chain(&clean(&draft.bcc))
+                .filter(|a| seen.insert(a.to_lowercase()))
+                .cloned()
+                .collect(),
         };
         let reply = draft.reply.clone().unwrap_or_default();
         // Assinatura HTML ou citação: envio em texto + HTML (versão texto da

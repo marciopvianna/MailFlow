@@ -281,6 +281,7 @@ impl Engine {
         let parts = self.db()?.calendar_inputs(account_id)?;
         let invites = calendar::plan(&parts, &account.settings.email, calendar::now());
         self.db()?.invites_apply(ui, &invites)?;
+        self.db()?.contacts_refresh()?;
 
         // 3. Busca.
         let (_, fts_total) = self.db()?.index_backlog(account_id)?;

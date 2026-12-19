@@ -473,6 +473,7 @@ async fn queue_sends_once_and_appends_sent_copy() {
                 reply: None,
                 attachments: vec![],
                 calendar_reply: None,
+                bcc: vec![],
             },
             now(),
         )
@@ -757,6 +758,7 @@ async fn queue_against_fake(fault: Fault) -> (Ctx, String, String, Arc<AtomicU32
                 reply: None,
                 attachments: vec![],
                 calendar_reply: None,
+                bcc: vec![],
             },
             now(),
         )
@@ -1062,6 +1064,7 @@ async fn reply_threads_quotes_and_attaches() {
                     data: b"conteudo do anexo".to_vec(),
                 }],
                 calendar_reply: None,
+                bcc: vec![],
             },
             now(),
         )
@@ -1246,4 +1249,57 @@ async fn invite_is_answered_by_email() {
         e.attendees[0].partstat,
         Some(mailflow_mail::ical::Partstat::Accepted)
     );
+}
+
+/// Cco chega a quem foi escolhido e não aparece em nenhuma cópia.
+#[tokio::test]
+#[ignore]
+async fn bcc_is_delivered_and_never_shown() {
+    let c = ctx();
+    let (seen, hidden) = (fresh_user("visivel"), fresh_user("oculto"));
+    let id = c
+        .account(SENDER, SENDER_PASS, IncomingProtocol::Imap, SentCopy::None)
+        .await;
+    c.engine
+        .enqueue(
+            &id,
+            &OutgoingDraft {
+                to: vec![seen.clone()],
+                // Repetido em Cco: um envio só por endereço.
+                bcc: vec![hidden.clone(), seen.to_uppercase()],
+                subject: format!("cco-{}", nanos()),
+                text: "oi".into(),
+                ..Default::default()
+            },
+            now(),
+        )
+        .unwrap();
+    let r = c.engine.process_queue(&id, now()).await.unwrap();
+    assert_eq!((r.accepted, r.failed, r.uncertain), (1, 0, 0));
+    for who in [&seen, &hidden] {
+        let a = c
+            .account(who, who, IncomingProtocol::Imap, SentCopy::None)
+            .await;
+        assert_eq!(sync_until(&c, &a, 1).await.new_locations, 1, "{who}");
+        let rel: String = rusqlite::Connection::open(db_path(&c.root))
+            .unwrap()
+            .query_row(
+                "SELECT e.rel_path FROM message_locations l JOIN mailboxes m ON m.id = l.mailbox_id
+                 JOIN eml_objects e ON e.id = l.eml_id WHERE m.account_id = ?1",
+                [&a],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let raw = std::fs::read_to_string(c.root.join(rel)).unwrap();
+        let body = raw.split_once("From:").map_or(raw.as_str(), |x| x.1);
+        assert!(!body.to_lowercase().contains("bcc:"));
+        assert!(
+            !body.contains(hidden.as_str()) || who == &hidden,
+            "Cco exposto a {who}"
+        );
+        assert!(
+            !body.contains(hidden.as_str()),
+            "Cco nos cabeçalhos da mensagem"
+        );
+    }
 }

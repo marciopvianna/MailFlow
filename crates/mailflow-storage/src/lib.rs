@@ -6,6 +6,8 @@
 //! sem contas, o gerador sintético ([`synthetic::seed`]) preenche a interface.
 
 pub mod calendar;
+pub mod contacts;
+pub mod drafts;
 pub mod eml;
 pub mod mail;
 mod migrations;

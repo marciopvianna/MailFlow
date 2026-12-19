@@ -260,7 +260,6 @@ impl Engine {
             &src.account_id,
             &OutgoingDraft {
                 to: vec![to],
-                cc: vec![],
                 subject: format!("{subject}: {}", event.summary),
                 text: format!("{} {verb}: {}", name.unwrap_or(&s.email), event.summary),
                 reply: Some(ReplyContext {
@@ -268,8 +267,8 @@ impl Engine {
                     references,
                     ..Default::default()
                 }),
-                attachments: vec![],
                 calendar_reply: Some(ics),
+                ..Default::default()
             },
             now,
         )?;
