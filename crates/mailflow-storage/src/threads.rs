@@ -14,7 +14,8 @@ use crate::{Store, db_err};
 /// Versão da extração de `.eml` gravada em `mail_messages.extract_v`.
 /// Subir o número faz tudo ser reextraído (os `.eml` não mudam).
 /// v2: prévia a partir do texto conversacional (sem histórico nem assinatura).
-pub const EXTRACT_V: i64 = 2;
+/// v3: convites e respostas de reunião (`calendar_parts`).
+pub const EXTRACT_V: i64 = 3;
 
 /// Cores das contas na interface (mesma paleta do gerador sintético).
 const COLORS: [&str; 5] = ["#1E3A8A", "#6B8500", "#8A2E22", "#5B3A8A", "#0F6B6B"];
@@ -34,6 +35,7 @@ pub struct ExtractRow {
     pub snippet: String,
     pub attachment: Option<(String, u64)>,
     pub has_attachments: bool,
+    pub calendar: Option<crate::calendar::CalendarPart>,
 }
 
 /// Uma mensagem candidata a aparecer nas conversas.
@@ -247,7 +249,30 @@ impl Store {
             let mut bare = tx
                 .prepare("UPDATE mail_messages SET extract_v = ?2 WHERE eml_id = ?1")
                 .map_err(db_err)?;
+            let mut cal_del = tx
+                .prepare("DELETE FROM calendar_parts WHERE eml_id = ?1")
+                .map_err(db_err)?;
+            let mut cal_ins = tx
+                .prepare(
+                    "INSERT INTO calendar_parts(eml_id, account_id, method, uid, event_json,
+                                                reply_name, reply_status)
+                     SELECT eml_id, account_id, ?2, ?3, ?4, ?5, ?6 FROM mail_messages WHERE eml_id = ?1",
+                )
+                .map_err(db_err)?;
             for (id, row) in rows {
+                cal_del.execute([id]).map_err(db_err)?;
+                if let Some(c) = row.as_ref().and_then(|x| x.calendar.as_ref()) {
+                    cal_ins
+                        .execute(params![
+                            id,
+                            c.method,
+                            c.uid,
+                            c.event_json,
+                            c.reply.as_ref().map(|r| r.0.as_str()),
+                            c.reply.as_ref().map(|r| r.1.as_str()),
+                        ])
+                        .map_err(db_err)?;
+                }
                 match row {
                     Some(x) => {
                         let rec =

@@ -189,6 +189,18 @@ pub struct Invite {
     pub organizer: String,
     pub attendees: Vec<Attendee>,
     pub my_response: Option<InviteResponse>,
+    /// Falso: há uma versão mais nova deste convite em outra mensagem.
+    pub is_current: bool,
+    pub cancelled: bool,
+    pub all_day: bool,
+    /// Texto da regra de repetição; as datas são as da próxima ocorrência.
+    pub recurrence: Option<String>,
+    /// O convite não definiu o fuso: o horário supõe o deste computador.
+    pub zone_assumed: bool,
+    /// Para onde vai a resposta; `None` se não há o que responder.
+    pub reply_to: Option<String>,
+    /// Dados de demonstração: nada é enviado.
+    pub synthetic: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -209,6 +221,9 @@ pub struct MessageItem {
     pub has_original: bool,
     pub attachment: Option<Attachment>,
     pub invite: Option<Invite>,
+    /// A mensagem é a resposta de alguém a um convite.
+    #[serde(default)]
+    pub invite_reply: Option<Attendee>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

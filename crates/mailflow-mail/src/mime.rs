@@ -4,7 +4,9 @@
 
 use mail_builder::MessageBuilder;
 use mail_builder::headers::address::Address as BAddress;
+use mail_builder::headers::content_type::ContentType;
 use mail_builder::headers::date::Date;
+use mail_builder::mime::MimePart;
 use mail_parser::MessageParser;
 use serde::Serialize;
 
@@ -114,6 +116,8 @@ pub struct Extracted {
     /// Primeiro anexo (nome, tamanho decodificado) e quantos há.
     pub first_attachment: Option<(String, u64)>,
     pub attachments: u32,
+    /// Convite ou resposta de reunião (`text/calendar`), se houver.
+    pub calendar: Option<crate::ical::Event>,
 }
 
 pub const SNIPPET_CHARS: usize = 200;
@@ -125,7 +129,11 @@ const MAX_SEARCH_FILES: usize = 100;
 /// Texto do corpo: partes de texto em ordem, HTML convertido em texto.
 fn text_of(msg: &mail_parser::Message<'_>, max: usize) -> String {
     let mut out = String::new();
-    for part in msg.text_bodies() {
+    for (meta, part) in msg.text_body().zip(msg.text_bodies()) {
+        // Convite sem corpo: o código do calendário não é texto para ler.
+        if meta.is_content_type("text", "calendar") {
+            continue;
+        }
         if !out.is_empty() {
             out.push('\n');
         }
@@ -158,6 +166,38 @@ pub fn snippet_of(text: &str) -> String {
     out.chars().take(SNIPPET_CHARS).collect()
 }
 
+/// O convite da mensagem. O mesmo evento costuma vir duas vezes (parte
+/// `text/calendar` e anexo `.ics`): vale a primeira que pede algo.
+fn calendar_of(msg: &mail_parser::Message<'_>) -> Option<crate::ical::Event> {
+    const MAX_PARTS: usize = 10;
+    let mut first = None;
+    for p in msg
+        .root()
+        .parts()
+        .filter(|p| {
+            p.is_content_type("text", "calendar")
+                || p.is_content_type("application", "ics")
+                || p.attachment_name()
+                    .is_some_and(|n| n.to_ascii_lowercase().ends_with(".ics"))
+        })
+        .take(MAX_PARTS)
+    {
+        let hint = p.content_type().and_then(|c| c.attribute("method"));
+        let event = match p.text() {
+            Some(t) => crate::ical::parse(t.as_bytes(), hint),
+            None => crate::ical::parse(&p.decoded(), hint),
+        };
+        match event {
+            Some(e) if e.method != crate::ical::Method::Publish => return Some(e),
+            Some(e) => {
+                first.get_or_insert(e);
+            }
+            None => {}
+        }
+    }
+    first
+}
+
 /// Cabeçalhos, prévia, texto e anexos de uma vez (uma leitura do `.eml`).
 pub fn extract(raw: &[u8], max_text: usize) -> Extracted {
     let Some(msg) = MessageParser::default().parse(raw) else {
@@ -183,6 +223,7 @@ pub fn extract(raw: &[u8], max_text: usize) -> Extracted {
         text,
         first_attachment,
         attachments,
+        calendar: calendar_of(&msg),
     }
 }
 
@@ -237,6 +278,8 @@ pub struct Draft {
     pub in_reply_to: Option<String>,
     pub references: Vec<String>,
     pub attachments: Vec<crate::compose::OriginalAttachment>,
+    /// Resposta a convite (RFC 6047): vai ao lado do texto, como alternativa.
+    pub calendar_reply: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -294,6 +337,20 @@ pub fn build(draft: &Draft, message_uuid: &str, now: i64) -> Result<Built, MailE
     for a in &draft.attachments {
         builder = builder.attachment(a.content_type.as_str(), a.name.as_str(), a.data.as_slice());
     }
+    if let Some(ics) = &draft.calendar_reply {
+        builder = builder.body(MimePart::new(
+            "multipart/alternative",
+            vec![
+                MimePart::new("text/plain", draft.text.as_str()),
+                MimePart::new(
+                    ContentType::new("text/calendar")
+                        .attribute("method", "REPLY")
+                        .attribute("charset", "utf-8"),
+                    ics.as_str(),
+                ),
+            ],
+        ));
+    }
     let raw = builder
         .write_to_vec()
         .map_err(|_| MailError::Protocol("mime: falha ao montar"))?;
@@ -349,6 +406,7 @@ mod tests {
             in_reply_to: None,
             references: vec![],
             attachments: vec![],
+            calendar_reply: None,
         };
         let b = build(&d, "0b1e8f4e-0000-4000-8000-000000000001", 1_700_000_000).unwrap();
         assert_eq!(
@@ -386,6 +444,7 @@ mod tests {
                 content_type: "application/pdf".into(),
                 data: b"ABC".to_vec(),
             }],
+            calendar_reply: None,
         };
         let b = build(&d, "0b1e8f4e-0000-4000-8000-000000000002", 1_700_000_000).unwrap();
         let msg = MessageParser::default().parse(&b.raw).unwrap();
@@ -406,6 +465,72 @@ mod tests {
         assert!(s.has_attachments);
         let e = extract(&b.raw, 1024);
         assert_eq!(e.first_attachment, Some(("a.pdf".into(), 3)));
+    }
+
+    #[test]
+    fn calendar_invite_and_reply_travel_by_mail() {
+        let ics = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:u\r\n\
+                   DTSTART:20261221T100000Z\r\nSUMMARY:Reunião\r\nORGANIZER:mailto:ana@x.org\r\n\
+                   END:VEVENT\r\nEND:VCALENDAR\r\n";
+        // Só o calendário, sem texto: o código não vira prévia.
+        let raw = format!(
+            "From: ana@x.org\r\nSubject: c\r\nMIME-Version: 1.0\r\n\
+             Content-Type: text/calendar; charset=utf-8; method=REQUEST\r\n\r\n{ics}"
+        );
+        let e = extract(raw.as_bytes(), 1000);
+        let ev = e.calendar.expect("convite");
+        assert_eq!(ev.summary, "Reunião");
+        assert_eq!((e.snippet.as_str(), e.text.as_str()), ("", ""));
+        // Anexo .ics genérico também conta.
+        let raw = format!(
+            "From: ana@x.org\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n\
+             --b\r\nContent-Type: text/plain\r\n\r\noi\r\n--b\r\n\
+             Content-Type: application/octet-stream; name=\"Convite.ICS\"\r\n\
+             Content-Disposition: attachment; filename=\"Convite.ICS\"\r\n\r\n{ics}\r\n--b--\r\n"
+        );
+        let e = extract(raw.as_bytes(), 1000);
+        assert_eq!(e.snippet, "oi");
+        assert!(e.calendar.is_some());
+
+        let reply = ev
+            .reply(
+                "eu@x.org",
+                None,
+                crate::ical::Partstat::Accepted,
+                1_700_000_000,
+            )
+            .unwrap();
+        let b = build(
+            &Draft {
+                from: Addr {
+                    name: None,
+                    email: "eu@x.org".into(),
+                },
+                to: vec!["ana@x.org".into()],
+                subject: "Aceito: Reunião".into(),
+                text: "Aceitou".into(),
+                html: None,
+                cc: vec![],
+                in_reply_to: None,
+                references: vec![],
+                attachments: vec![],
+                calendar_reply: Some(reply),
+            },
+            "0b1e8f4e-0000-4000-8000-000000000003",
+            1_700_000_000,
+        )
+        .unwrap();
+        let text = String::from_utf8_lossy(&b.raw);
+        assert!(text.contains("multipart/alternative"), "{text}");
+        assert!(text.to_lowercase().contains("method=\"reply\""), "{text}");
+        let back = extract(&b.raw, 1000);
+        assert_eq!(back.snippet, "Aceitou");
+        let r = back.calendar.unwrap();
+        assert_eq!(r.method, crate::ical::Method::Reply);
+        assert_eq!(
+            r.attendees[0].partstat,
+            Some(crate::ical::Partstat::Accepted)
+        );
     }
 
     #[test]

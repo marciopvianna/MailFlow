@@ -12,7 +12,7 @@ use mailflow_storage::threads::{ApplyReport, ConvPlan, ExtractRow, FtsRow, MsgPl
 use mailflow_threading::{Item, thread};
 use serde::Serialize;
 
-use crate::{Engine, EngineError};
+use crate::{Engine, EngineError, calendar};
 
 const BATCH: u32 = 200;
 /// Texto lido para montar a prévia (só o começo importa).
@@ -59,6 +59,7 @@ fn extract_row(e: mime::Extracted) -> ExtractRow {
         snippet: e.snippet,
         attachment: e.first_attachment,
         has_attachments: s.has_attachments || e.attachments > 0,
+        calendar: e.calendar.as_ref().and_then(calendar::part),
     }
 }
 
@@ -277,6 +278,9 @@ impl Engine {
         let inputs = self.db()?.thread_inputs(account_id)?;
         let plans = plan(&inputs, &account.settings.email);
         rep.apply = self.db()?.threads_apply(ui, &plans)?;
+        let parts = self.db()?.calendar_inputs(account_id)?;
+        let invites = calendar::plan(&parts, &account.settings.email, calendar::now());
+        self.db()?.invites_apply(ui, &invites)?;
 
         // 3. Busca.
         let (_, fts_total) = self.db()?.index_backlog(account_id)?;

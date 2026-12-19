@@ -57,6 +57,7 @@ fn unique(tag: &str) -> String {
 async fn send_to_self(subject: &str) -> Vec<u8> {
     let smtp_cfg = cfg(3465, Security::Tls).await;
     let draft = Draft {
+        calendar_reply: None,
         from: Addr {
             name: Some("Teste".into()),
             email: USER.into(),

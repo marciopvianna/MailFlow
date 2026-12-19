@@ -10,6 +10,7 @@
 //!   a próxima sincronização baixa de novo e só acrescenta a localização;
 //! - envio incerto nunca é repetido sem decisão do usuário.
 
+mod calendar;
 mod index;
 mod send;
 mod sync;

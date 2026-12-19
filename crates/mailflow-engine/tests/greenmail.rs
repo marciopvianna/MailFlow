@@ -472,6 +472,7 @@ async fn queue_sends_once_and_appends_sent_copy() {
                 cc: vec![],
                 reply: None,
                 attachments: vec![],
+                calendar_reply: None,
             },
             now(),
         )
@@ -755,6 +756,7 @@ async fn queue_against_fake(fault: Fault) -> (Ctx, String, String, Arc<AtomicU32
                 cc: vec![],
                 reply: None,
                 attachments: vec![],
+                calendar_reply: None,
             },
             now(),
         )
@@ -1059,6 +1061,7 @@ async fn reply_threads_quotes_and_attaches() {
                     content_type: "text/plain".into(),
                     data: b"conteudo do anexo".to_vec(),
                 }],
+                calendar_reply: None,
             },
             now(),
         )
@@ -1111,4 +1114,136 @@ async fn reply_threads_quotes_and_attaches() {
     let text = mailflow_mail::mime::body_text(&got, 64 * 1024);
     assert!(text.starts_with("Minha resposta"));
     assert!(text.contains("escreveu:\n> corpo"));
+}
+
+/// Convite real de ponta a ponta: chega, aparece, a resposta sai em iTIP REPLY
+/// e o organizador a recebe ligada ao mesmo evento.
+#[tokio::test]
+#[ignore]
+async fn invite_is_answered_by_email() {
+    use mailflow_core::InviteResponse;
+    let c = ctx();
+    let user = fresh_user("convite");
+    let t = nanos();
+    let day = |d: i64| {
+        let secs = now() + d * 86_400;
+        chrono::DateTime::from_timestamp(secs, 0)
+            .unwrap()
+            .format("%Y%m%dT%H%M%SZ")
+            .to_string()
+    };
+    let raw = format!(
+        "From: Ana <{SENDER}>\r\nTo: {user}\r\nSubject: Convite {t}\r\nMessage-ID: <inv-{t}@example.org>\r\n\
+         MIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n\
+         --b\r\nContent-Type: text/plain\r\n\r\nvamos conversar\r\n\
+         --b\r\nContent-Type: text/calendar; method=REQUEST; charset=utf-8\r\n\r\n\
+         BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:ev-{t}\r\nSEQUENCE:2\r\n\
+         DTSTAMP:{stamp}\r\nDTSTART:{start}\r\nDTEND:{end}\r\nSUMMARY:Reuniao {t}\r\n\
+         ORGANIZER;CN=Ana:mailto:{SENDER}\r\nATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{user}\r\n\
+         END:VEVENT\r\nEND:VCALENDAR\r\n--b--\r\n",
+        stamp = day(0),
+        start = day(2),
+        end = day(3),
+    );
+    let smtp_cfg = settings(SENDER, IncomingProtocol::Imap, SentCopy::None)
+        .await
+        .smtp;
+    let env = Envelope {
+        from: SENDER.into(),
+        to: vec![user.clone()],
+    };
+    assert_eq!(
+        smtp::send(&smtp_cfg, SENDER_PASS, &env, raw.as_bytes()).await,
+        SendOutcome::Accepted
+    );
+
+    let id = c
+        .account(&user, &user, IncomingProtocol::Imap, SentCopy::None)
+        .await;
+    sync_until(&c, &id, 1).await;
+    c.engine.index_account(&id, &|_| {}).unwrap();
+    let agenda = || {
+        Store::open(&db_path(&c.root))
+            .unwrap()
+            .invites_range(now(), now() + 10 * 86_400)
+            .unwrap()
+    };
+    let inv = agenda().remove(0);
+    assert_eq!(inv.title, format!("Reuniao {t}"));
+    assert_eq!((inv.my_response, inv.synthetic), (None, false));
+    assert_eq!(inv.reply_to.as_deref(), Some(SENDER));
+
+    // A data da mensagem tem resolução de 1 s: a resposta vem depois do convite.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let (account, queue) = c
+        .engine
+        .invite_reply(inv.id, InviteResponse::Accepted, now())
+        .unwrap();
+    assert_eq!(account, id);
+    assert_eq!(
+        agenda()[0].my_response,
+        None,
+        "só enfileirar não marca como respondido"
+    );
+    assert_eq!(
+        c.engine.process_queue(&id, now()).await.unwrap().accepted,
+        1
+    );
+    let row = c.engine.outgoing(&id, 5).unwrap().remove(0);
+    assert_eq!((row.id, row.state), (queue, OutgoingState::Accepted));
+    let shown = c
+        .engine
+        .invite_record(inv.id, InviteResponse::Accepted)
+        .unwrap();
+    assert_eq!(shown.my_response, Some(InviteResponse::Accepted));
+
+    // Reorganizar lê a resposta do `.eml` enviado: mesma conversa, mesmo estado.
+    c.engine.index_account(&id, &|_| {}).unwrap();
+    let after = agenda();
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].my_response, Some(InviteResponse::Accepted));
+    let msgs = Store::open(&db_path(&c.root))
+        .unwrap()
+        .messages_page(inv.conversation_id, None, 10)
+        .unwrap()
+        .items;
+    assert_eq!(msgs.len(), 2, "convite e resposta na mesma conversa");
+    assert_eq!(
+        msgs[0].invite_reply.as_ref().and_then(|r| r.response),
+        Some(InviteResponse::Accepted)
+    );
+
+    // Do lado do organizador.
+    let sender = c
+        .account(SENDER, SENDER_PASS, IncomingProtocol::Imap, SentCopy::None)
+        .await;
+    let db = rusqlite::Connection::open(db_path(&c.root)).unwrap();
+    let mut found = None;
+    for _ in 0..50 {
+        c.sync(&sender).await;
+        found = db
+            .query_row(
+                "SELECT e.rel_path FROM mail_messages mm JOIN eml_objects e ON e.id = mm.eml_id
+                 WHERE mm.in_reply_to = ?1 AND mm.account_id = ?2",
+                rusqlite::params![format!("inv-{t}@example.org"), sender],
+                |r| r.get::<_, String>(0),
+            )
+            .ok();
+        if found.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let got = std::fs::read(c.root.join(found.expect("resposta não chegou"))).unwrap();
+    let e = mailflow_mail::mime::extract(&got, 1024)
+        .calendar
+        .expect("sem text/calendar");
+    assert_eq!(e.method, mailflow_mail::ical::Method::Reply);
+    assert_eq!((e.uid, e.sequence), (format!("ev-{t}"), 2));
+    assert_eq!(e.attendees.len(), 1);
+    assert_eq!(e.attendees[0].email, user);
+    assert_eq!(
+        e.attendees[0].partstat,
+        Some(mailflow_mail::ical::Partstat::Accepted)
+    );
 }

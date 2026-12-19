@@ -48,6 +48,9 @@ pub struct OutgoingDraft {
     /// Anexos com os bytes (lidos pelo backend; nunca pelo IPC).
     #[serde(skip)]
     pub attachments: Vec<mailflow_mail::compose::OriginalAttachment>,
+    /// Resposta a convite (iTIP), montada pelo backend.
+    #[serde(skip)]
+    pub calendar_reply: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -125,7 +128,9 @@ impl Engine {
         } else {
             mailflow_mail::html::signature_text(sig_html)
         };
-        let html = (!sig_html.is_empty() || !reply.quote_html.is_empty()).then(|| {
+        // Resposta a convite é automática: só texto e calendário, sem assinatura.
+        let plain = draft.calendar_reply.is_some();
+        let html = (!plain && (!sig_html.is_empty() || !reply.quote_html.is_empty())).then(|| {
             let sig = if sig_html.is_empty() {
                 mailflow_mail::html::text_signature_html(&text_sig)
             } else {
@@ -133,7 +138,11 @@ impl Engine {
             };
             mailflow_mail::html::compose_html(&draft.text, &sig, &reply.quote_html)
         });
-        let mut text = mime::with_signature(&draft.text, &text_sig);
+        let mut text = if plain {
+            draft.text.clone()
+        } else {
+            mime::with_signature(&draft.text, &text_sig)
+        };
         if !reply.quote_text.is_empty() {
             text = format!("{}\n\n{}", text.trim_end(), reply.quote_text);
         }
@@ -151,6 +160,7 @@ impl Engine {
                 in_reply_to: reply.in_reply_to.clone(),
                 references: reply.references.clone(),
                 attachments: draft.attachments.clone(),
+                calendar_reply: draft.calendar_reply.clone(),
             },
             &id,
             now,

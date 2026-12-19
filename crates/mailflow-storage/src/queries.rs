@@ -13,7 +13,10 @@ const CONV_COLS: &str = "id, account_id, title, participants, last_preview, last
                          follow_up, has_attachment, folder_id, msg_count";
 
 const INVITE_COLS: &str = "i.id, i.conversation_id, i.message_id, i.title, i.starts_at, i.ends_at, \
-                           i.location, i.organizer, i.attendees_json, i.my_response";
+                           i.location, i.organizer, i.attendees_json, i.my_response, i.is_current, \
+                           i.cancelled, i.all_day, i.recurrence, i.zone_assumed, i.reply_to, \
+                           (SELECT x.eml_id IS NULL FROM messages x WHERE x.id = i.message_id)";
+const INVITE_COLS_N: usize = 17;
 
 fn conv_from_row(r: &Row<'_>) -> rusqlite::Result<ConversationSummary> {
     Ok(ConversationSummary {
@@ -32,7 +35,7 @@ fn conv_from_row(r: &Row<'_>) -> rusqlite::Result<ConversationSummary> {
     })
 }
 
-/// Lê um convite a partir da coluna `base` (as 10 colunas de INVITE_COLS).
+/// Lê um convite a partir da coluna `base` (as `INVITE_COLS_N` de INVITE_COLS).
 fn invite_from_row(r: &Row<'_>, base: usize) -> rusqlite::Result<Option<Invite>> {
     let Some(id) = r.get::<_, Option<i64>>(base)? else {
         return Ok(None);
@@ -51,6 +54,13 @@ fn invite_from_row(r: &Row<'_>, base: usize) -> rusqlite::Result<Option<Invite>>
         organizer: r.get(base + 7)?,
         attendees,
         my_response: my.as_deref().and_then(InviteResponse::parse),
+        is_current: r.get(base + 10)?,
+        cancelled: r.get(base + 11)?,
+        all_day: r.get(base + 12)?,
+        recurrence: r.get(base + 13)?,
+        zone_assumed: r.get(base + 14)?,
+        reply_to: r.get(base + 15)?,
+        synthetic: r.get(base + 16)?,
     }))
 }
 
@@ -189,9 +199,11 @@ impl Store {
         let c = cursor.map(Cursor::decode).transpose()?;
         let sql = format!(
             "SELECT m.id, m.conversation_id, m.account_id, m.sender, m.is_sent, m.sent_at, m.body_text,
-                    m.attachment_name, m.attachment_size, {INVITE_COLS}
+                    m.attachment_name, m.attachment_size, {INVITE_COLS},
+                    cp.reply_name, cp.reply_status
                FROM messages m
                LEFT JOIN invites i ON i.message_id = m.id
+               LEFT JOIN calendar_parts cp ON cp.eml_id = m.eml_id AND cp.method = 'reply'
               WHERE m.conversation_id = ?1
                 AND (?2 IS NULL OR m.sent_at < ?2 OR (m.sent_at = ?2 AND m.id < ?3))
               ORDER BY m.sent_at DESC, m.id DESC
@@ -224,6 +236,16 @@ impl Store {
                             size: att_size.unwrap_or(0) as u64,
                         }),
                         invite: invite_from_row(r, 9)?,
+                        invite_reply: match r.get::<_, Option<String>>(9 + INVITE_COLS_N)? {
+                            Some(name) => Some(Attendee {
+                                name,
+                                response: r
+                                    .get::<_, Option<String>>(10 + INVITE_COLS_N)?
+                                    .as_deref()
+                                    .and_then(InviteResponse::parse),
+                            }),
+                            None => None,
+                        },
                     })
                 },
             )
@@ -380,6 +402,7 @@ impl Store {
             .conn
             .prepare_cached(&format!(
                 "SELECT {INVITE_COLS} FROM invites i WHERE i.starts_at >= ?1 AND i.starts_at < ?2
+                    AND i.is_current = 1
                   ORDER BY i.starts_at, i.id"
             ))
             .map_err(db_err)?;
@@ -391,7 +414,7 @@ impl Store {
         rows.collect::<Result<_, _>>().map_err(db_err)
     }
 
-    /// Registra a resposta local a um convite. Na Fase 0 nada é enviado.
+    /// Registra a resposta na projeção. O envio é do motor (`invite_reply`).
     pub fn invite_respond(
         &self,
         id: i64,

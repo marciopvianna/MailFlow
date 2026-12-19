@@ -284,6 +284,7 @@ pub async fn compose_send(
             quote_html: prepared.quote_html,
         }),
         attachments,
+        calendar_reply: None,
     };
     let engine = state.engine.clone();
     let queue_id = engine.enqueue(&account_id, &draft, now())?;
