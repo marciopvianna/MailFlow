@@ -138,7 +138,7 @@ pub(crate) fn plan(inputs: &[ThreadInput], me: &str) -> Vec<ConvPlan> {
 
     let is_sent = |x: &ThreadInput| {
         x.in_sent
-            || !x.on_server
+            || (!x.on_server && !x.imported)
             || x.from_addr
                 .as_deref()
                 .is_some_and(|a| a.eq_ignore_ascii_case(me))
@@ -278,6 +278,7 @@ impl Engine {
         let inputs = self.db()?.thread_inputs(account_id)?;
         let plans = plan(&inputs, &account.settings.email);
         rep.apply = self.db()?.threads_apply(ui, &plans)?;
+        self.db()?.import_apply_folders(ui)?;
         let parts = self.db()?.calendar_inputs(account_id)?;
         let invites = calendar::plan(&parts, &account.settings.email, calendar::now());
         self.db()?.invites_apply(ui, &invites)?;
@@ -350,6 +351,7 @@ mod tests {
             seen: false,
             in_sent: false,
             on_server: true,
+            imported: false,
             junk_or_trash_only: false,
         }
     }

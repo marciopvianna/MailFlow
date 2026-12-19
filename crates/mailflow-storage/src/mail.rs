@@ -289,7 +289,7 @@ impl Store {
             .conn
             .prepare(
                 "SELECT id, settings_json, enabled, created_at, last_sync_at, last_error, pop3_uidl_reliable
-                 FROM mail_accounts WHERE removed_at IS NULL ORDER BY created_at, id",
+                 FROM mail_accounts WHERE removed_at IS NULL AND local = 0 ORDER BY created_at, id",
             )
             .map_err(db_err)?;
         let rows = stmt

@@ -86,6 +86,30 @@ pub enum ConversationFilter {
     Attachment,
 }
 
+impl ConversationFilter {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ConversationFilter::All => "all",
+            ConversationFilter::Unread => "unread",
+            ConversationFilter::Pinned => "pinned",
+            ConversationFilter::FollowUp => "follow_up",
+            ConversationFilter::Attachment => "attachment",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        [
+            ConversationFilter::All,
+            ConversationFilter::Unread,
+            ConversationFilter::Pinned,
+            ConversationFilter::FollowUp,
+            ConversationFilter::Attachment,
+        ]
+        .into_iter()
+        .find(|f| f.as_str() == s)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ConversationQuery {
     pub cursor: Option<String>,
@@ -271,6 +295,9 @@ pub struct SearchQuery {
     pub folder_id: Option<i64>,
     #[serde(default)]
     pub mailbox_id: Option<i64>,
+    /// Só mensagens de conversas que passam neste filtro.
+    #[serde(default)]
+    pub filter: ConversationFilter,
     /// Minutos a leste de UTC, para `antes:`/`depois:` valerem no dia local.
     #[serde(default)]
     pub tz_offset_min: i32,
@@ -332,6 +359,28 @@ pub struct Settings {
     /// Largura da lista de conversas em pixels; 0 = padrão.
     #[serde(default)]
     pub list_width: u32,
+    /// O que a lista mostra. Guardado para reabrir como estava.
+    #[serde(default)]
+    pub list: ListView,
+}
+
+/// Filtro, conta, pasta e pasta do servidor escolhidos na lista de conversas.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct ListView {
+    pub filter: ConversationFilter,
+    pub account_id: Option<i64>,
+    pub folder_id: Option<i64>,
+    pub mailbox_id: Option<i64>,
+}
+
+/// Conversas em cada filtro, dentro da conta e da pasta escolhidas.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct FilterCounts {
+    pub unread: u32,
+    pub pinned: u32,
+    pub follow_up: u32,
+    pub attachment: u32,
 }
 
 /// Limites da largura da lista escolhida pelo usuário.

@@ -411,6 +411,12 @@ impl Store {
             ));
             args.push(Value::Integer(folder));
         }
+        if q.filter != mailflow_core::ConversationFilter::All {
+            sql.push_str(&format!(
+                " AND c.id IN (SELECT id FROM conversations WHERE {})",
+                crate::queries::filter_sql(q.filter)
+            ));
+        }
         if let Some(account) = q.account_id {
             sql.push_str(" AND c.account_id = ?");
             args.push(Value::Integer(account));

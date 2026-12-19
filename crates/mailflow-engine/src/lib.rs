@@ -11,7 +11,9 @@
 //! - envio incerto nunca é repetido sem decisão do usuário.
 
 mod calendar;
+pub mod import;
 mod index;
+mod mbox;
 mod send;
 mod sync;
 

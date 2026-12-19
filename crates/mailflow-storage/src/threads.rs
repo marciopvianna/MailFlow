@@ -65,6 +65,8 @@ pub struct ThreadInput {
     pub on_server: bool,
     /// Só está em Spam/Lixeira (nem em outra pasta, nem na fila de envio).
     pub junk_or_trash_only: bool,
+    /// Veio de um arquivo, não do servidor.
+    pub imported: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -314,20 +316,27 @@ impl Store {
                         mm.from_addr, mm.from_name, mm.recipients_json, mm.sent_date,
                         (SELECT min(l.internal_date) FROM message_locations l WHERE l.eml_id = mm.eml_id),
                         e.stored_at, mm.snippet, mm.attachment_name, mm.attachment_size, mm.has_attachments,
-                        EXISTS(SELECT 1 FROM message_locations l WHERE l.eml_id = mm.eml_id AND (l.flags & 1) = 1),
-                        EXISTS(SELECT 1 FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
+                        -- Importadas contam como lidas.
+                        i.eml_id IS NOT NULL
+                          OR EXISTS(SELECT 1 FROM message_locations l WHERE l.eml_id = mm.eml_id AND (l.flags & 1) = 1),
+                        coalesce(i.in_sent, 0)
+                          OR EXISTS(SELECT 1 FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
                                 WHERE l.eml_id = mm.eml_id AND b.role = 'sent'),
                         EXISTS(SELECT 1 FROM message_locations l WHERE l.eml_id = mm.eml_id),
                         NOT EXISTS(SELECT 1 FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
                                     WHERE l.eml_id = mm.eml_id
                                       AND coalesce(b.role, '') NOT IN ('junk', 'trash', 'drafts'))
+                        AND i.eml_id IS NULL
                         AND NOT EXISTS(SELECT 1 FROM outgoing_queue o
-                                        WHERE o.eml_id = mm.eml_id AND o.state <> 'cancelled')
+                                        WHERE o.eml_id = mm.eml_id AND o.state <> 'cancelled'),
+                        i.eml_id IS NOT NULL
                    FROM mail_messages mm
                    JOIN eml_objects e ON e.id = mm.eml_id
+                   LEFT JOIN imported_messages i ON i.eml_id = mm.eml_id
                   WHERE mm.account_id = ?1
                     -- Rascunhos ficam de fora (são do compositor).
-                    AND (EXISTS(SELECT 1 FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
+                    AND (i.eml_id IS NOT NULL
+                         OR EXISTS(SELECT 1 FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
                                  WHERE l.eml_id = mm.eml_id AND coalesce(b.role, '') <> 'drafts')
                          OR EXISTS(SELECT 1 FROM outgoing_queue o
                                     WHERE o.eml_id = mm.eml_id AND o.state <> 'cancelled'))",
@@ -357,6 +366,7 @@ impl Store {
                     in_sent: r.get(16)?,
                     on_server: r.get(17)?,
                     junk_or_trash_only: r.get(18)?,
+                    imported: r.get(19)?,
                 })
             })
             .map_err(db_err)?;
@@ -652,10 +662,15 @@ impl Store {
     pub fn reply_source(&self, message_id: i64) -> Result<Option<(String, String)>, CoreError> {
         self.conn
             .query_row(
-                "SELECT a.mail_account_id, m.eml_id FROM messages m
+                // A conta local não envia: quem responde é a primeira conectada.
+                "SELECT s.id, m.eml_id FROM messages m
                  JOIN conversations c ON c.id = m.conversation_id
                  JOIN accounts a ON a.id = c.account_id
-                 WHERE m.id = ?1 AND a.mail_account_id IS NOT NULL AND m.eml_id IS NOT NULL",
+                 JOIN mail_accounts o ON o.id = a.mail_account_id
+                 JOIN mail_accounts s ON s.id = CASE o.local WHEN 0 THEN o.id ELSE
+                      (SELECT x.id FROM mail_accounts x WHERE x.local = 0 AND x.removed_at IS NULL
+                        ORDER BY x.created_at, x.id LIMIT 1) END
+                 WHERE m.id = ?1 AND m.eml_id IS NOT NULL",
                 [message_id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )

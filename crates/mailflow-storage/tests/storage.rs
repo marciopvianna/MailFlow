@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use mailflow_core::{
-    ConversationFilter, ConversationPatch, ConversationQuery, Density, InviteResponse, Settings,
-    Theme,
+    ConversationFilter, ConversationPatch, ConversationQuery, Density, InviteResponse, ListView,
+    Settings, Theme,
 };
 use mailflow_storage::synthetic::seed;
 use mailflow_storage::{SeedConfig, Store};
@@ -91,8 +91,8 @@ fn migrations_are_idempotent() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("m.sqlite3");
     let _ = std::fs::remove_file(&path);
-    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 11);
-    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 11);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 12);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 12);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -287,6 +287,10 @@ fn settings_roundtrip() {
         rail_collapsed: true,
         context_open: true,
         list_width: 480,
+        list: ListView {
+            filter: ConversationFilter::Unread,
+            ..ListView::default()
+        },
     };
     assert_eq!(s.settings_update(&want).unwrap(), want);
     assert_eq!(s.settings_get().unwrap(), want);
@@ -304,6 +308,82 @@ fn settings_roundtrip() {
         };
         s.settings_update(&w).unwrap();
         assert_eq!(s.settings_get().unwrap().list_width, kept);
+    }
+}
+
+/// O último filtro volta ao reabrir; o que deixou de existir é esquecido.
+#[test]
+fn list_view_is_remembered_and_forgets_what_is_gone() {
+    let s = seeded(2_000);
+    let folder = s.folder_create("Obras", None).unwrap();
+    let account = s.accounts_list().unwrap()[0].id;
+    let list = ListView {
+        filter: ConversationFilter::FollowUp,
+        account_id: Some(account),
+        folder_id: Some(folder.id),
+        mailbox_id: None,
+    };
+    let want = Settings {
+        list,
+        ..Settings::default()
+    };
+    assert_eq!(s.settings_update(&want).unwrap().list, list);
+    let gone = Settings {
+        list: ListView {
+            folder_id: Some(999_999),
+            mailbox_id: Some(999_999),
+            ..list
+        },
+        ..Settings::default()
+    };
+    let kept = s.settings_update(&gone).unwrap().list;
+    assert_eq!((kept.folder_id, kept.mailbox_id), (None, None));
+    assert_eq!(kept.filter, ConversationFilter::FollowUp);
+}
+
+/// Cada contagem do menu é o tamanho da lista daquele filtro, e a busca
+/// respeita o filtro em uso.
+#[test]
+fn filter_counts_match_the_lists_and_search_obeys_the_filter() {
+    let s = seeded(2_000);
+    let account = s.accounts_list().unwrap()[0].id;
+    for account_id in [None, Some(account)] {
+        let base = ConversationQuery {
+            account_id,
+            limit: 200,
+            ..Default::default()
+        };
+        let c = s.filter_counts(&base).unwrap();
+        for (filter, n) in [
+            (ConversationFilter::Unread, c.unread),
+            (ConversationFilter::Pinned, c.pinned),
+            (ConversationFilter::FollowUp, c.follow_up),
+            (ConversationFilter::Attachment, c.attachment),
+        ] {
+            let mut q = ConversationQuery {
+                filter,
+                ..base.clone()
+            };
+            let mut ids = std::collections::HashSet::new();
+            loop {
+                let page = s.conversations_list(&q).unwrap();
+                ids.extend(page.items.iter().map(|c| c.id));
+                q.cursor = page.next_cursor;
+                if q.cursor.is_none() {
+                    break;
+                }
+            }
+            assert_eq!(ids.len(), n as usize, "{filter:?}");
+            if account_id.is_none() {
+                let hits = s
+                    .search(&mailflow_core::SearchQuery {
+                        filter,
+                        ..find("a", 100)
+                    })
+                    .unwrap();
+                assert!(hits.items.iter().all(|h| ids.contains(&h.conversation_id)));
+            }
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 use mailflow_core::{
     Account, Attachment, Attendee, ConversationFilter, ConversationPatch, ConversationQuery,
-    ConversationSummary, CoreError, Cursor, DatasetInfo, Density, Folder, FolderKind, Invite,
-    InviteResponse, LIST_WIDTH_COMPACT, LIST_WIDTH_RANGE, MAX_AGENDA_RANGE_SECS, MAX_PAGE,
+    ConversationSummary, CoreError, Cursor, DatasetInfo, Density, FilterCounts, Folder, FolderKind,
+    Invite, InviteResponse, LIST_WIDTH_COMPACT, LIST_WIDTH_RANGE, MAX_AGENDA_RANGE_SECS, MAX_PAGE,
     MessageItem, Page, Settings, Theme, clamp_limit, validate_folder_name,
 };
 use rusqlite::types::Value;
@@ -71,6 +71,17 @@ fn invite_from_row(r: &Row<'_>, base: usize) -> rusqlite::Result<Option<Invite>>
     }))
 }
 
+/// Condição de um filtro sobre as colunas de `conversations`.
+pub(crate) fn filter_sql(f: ConversationFilter) -> &'static str {
+    match f {
+        ConversationFilter::All => "1 = 1",
+        ConversationFilter::Unread => "unread > 0",
+        ConversationFilter::Pinned => "pinned = 1",
+        ConversationFilter::FollowUp => "follow_up = 1",
+        ConversationFilter::Attachment => "has_attachment = 1",
+    }
+}
+
 /// 0 (padrão), a lista encolhida ou um valor dentro dos limites.
 fn clamp_list_width(w: u32) -> u32 {
     if w == 0 {
@@ -101,7 +112,6 @@ impl Store {
         rows.collect::<Result<_, _>>().map_err(db_err)
     }
 
-    /// Lista de conversas por atividade recente, paginada por cursor.
     /// Conversas com algo não lido, iguais às do filtro "Não lidas" em todas
     /// as contas (Spam e Lixeira ficam de fora).
     pub fn unread_conversations(&self) -> Result<u32, CoreError> {
@@ -111,20 +121,13 @@ impl Store {
             .map_err(db_err)
     }
 
-    pub fn conversations_list(
+    /// Condições de conta, pasta e pasta do servidor, sem o filtro.
+    fn conversation_scope(
         &self,
         q: &ConversationQuery,
-    ) -> Result<Page<ConversationSummary>, CoreError> {
-        let limit = clamp_limit(q.limit, MAX_PAGE);
-        let mut sql = format!("SELECT {CONV_COLS} FROM conversations WHERE 1 = 1");
-        let mut args: Vec<Value> = Vec::new();
-        match q.filter {
-            ConversationFilter::All => {}
-            ConversationFilter::Unread => sql.push_str(" AND unread > 0"),
-            ConversationFilter::Pinned => sql.push_str(" AND pinned = 1"),
-            ConversationFilter::FollowUp => sql.push_str(" AND follow_up = 1"),
-            ConversationFilter::Attachment => sql.push_str(" AND has_attachment = 1"),
-        }
+        args: &mut Vec<Value>,
+    ) -> Result<String, CoreError> {
+        let mut sql = String::new();
         match q.mailbox_id {
             None => sql.push_str(" AND hidden = 0"),
             Some(mb) => {
@@ -155,6 +158,49 @@ impl Store {
             sql.push_str(" AND account_id = ?");
             args.push(Value::Integer(account));
         }
+        Ok(sql)
+    }
+
+    /// Quantas conversas cada filtro mostraria; `filter` e `cursor` são ignorados.
+    pub fn filter_counts(&self, q: &ConversationQuery) -> Result<FilterCounts, CoreError> {
+        use ConversationFilter as F;
+        let mut args: Vec<Value> = Vec::new();
+        let scope = self.conversation_scope(q, &mut args)?;
+        let n = |f| format!("count(*) FILTER (WHERE {})", filter_sql(f));
+        let sql = format!(
+            "SELECT {}, {}, {}, {} FROM conversations WHERE 1 = 1{scope}",
+            n(F::Unread),
+            n(F::Pinned),
+            n(F::FollowUp),
+            n(F::Attachment)
+        );
+        self.conn
+            .prepare_cached(&sql)
+            .and_then(|mut s| {
+                s.query_row(params_from_iter(args), |r| {
+                    Ok(FilterCounts {
+                        unread: r.get(0)?,
+                        pinned: r.get(1)?,
+                        follow_up: r.get(2)?,
+                        attachment: r.get(3)?,
+                    })
+                })
+            })
+            .map_err(db_err)
+    }
+
+    /// Lista de conversas por atividade recente, paginada por cursor.
+    pub fn conversations_list(
+        &self,
+        q: &ConversationQuery,
+    ) -> Result<Page<ConversationSummary>, CoreError> {
+        let limit = clamp_limit(q.limit, MAX_PAGE);
+        let mut args: Vec<Value> = Vec::new();
+        let mut sql = format!(
+            "SELECT {CONV_COLS} FROM conversations WHERE {}{}",
+            filter_sql(q.filter),
+            self.conversation_scope(q, &mut args)?
+        );
         if let Some(raw) = &q.cursor {
             let c = Cursor::decode(raw)?;
             sql.push_str(" AND (last_at < ? OR (last_at = ? AND id < ?))");
@@ -528,8 +574,33 @@ impl Store {
                     Some(("rail", v)) => s.rail_collapsed = v == "1",
                     Some(("context", v)) => s.context_open = v == "1",
                     Some(("list", v)) => s.list_width = clamp_list_width(v.parse().unwrap_or(0)),
+                    Some(("filter", v)) => {
+                        s.list.filter = ConversationFilter::parse(v).unwrap_or_default();
+                    }
+                    Some(("account", v)) => s.list.account_id = v.parse().ok(),
+                    Some(("folder", v)) => s.list.folder_id = v.parse().ok(),
+                    Some(("mailbox", v)) => s.list.mailbox_id = v.parse().ok(),
                     _ => {}
                 }
+            }
+        }
+        // Conta ou pasta que não existe mais: a lista ficaria vazia sem explicação.
+        for (table, id) in [
+            ("accounts", &mut s.list.account_id),
+            ("folders", &mut s.list.folder_id),
+            ("mailboxes", &mut s.list.mailbox_id),
+        ] {
+            let Some(v) = *id else { continue };
+            let found: bool = self
+                .conn
+                .query_row(
+                    &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id = ?1)"),
+                    [v],
+                    |r| r.get(0),
+                )
+                .map_err(db_err)?;
+            if !found {
+                *id = None;
             }
         }
         Ok(s)
@@ -546,11 +617,16 @@ impl Store {
             Density::Normal => "normal",
             Density::Comfortable => "comfortable",
         };
+        let id = |v: Option<i64>| v.map(|v| v.to_string()).unwrap_or_default();
         let raw = format!(
-            "theme={theme};density={density};rail={};context={};list={}",
+            "theme={theme};density={density};rail={};context={};list={};filter={};account={};folder={};mailbox={}",
             u8::from(s.rail_collapsed),
             u8::from(s.context_open),
-            clamp_list_width(s.list_width)
+            clamp_list_width(s.list_width),
+            s.list.filter.as_str(),
+            id(s.list.account_id),
+            id(s.list.folder_id),
+            id(s.list.mailbox_id)
         );
         self.conn
             .execute(

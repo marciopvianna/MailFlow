@@ -115,7 +115,7 @@ pub struct SyncProgress {
     pub pending: u32,
 }
 
-fn summary_row(raw: &[u8]) -> SummaryRow {
+pub(crate) fn summary_row(raw: &[u8]) -> SummaryRow {
     let s = mime::summarize(raw);
     SummaryRow {
         message_id: s.message_id,

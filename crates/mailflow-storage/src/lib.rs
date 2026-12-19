@@ -10,6 +10,7 @@ pub mod calendar;
 pub mod contacts;
 pub mod drafts;
 pub mod eml;
+pub mod import;
 pub mod mail;
 mod migrations;
 pub mod profile;
