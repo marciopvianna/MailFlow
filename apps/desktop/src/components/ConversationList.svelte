@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Icon from '../lib/Icon.svelte';
   import { fixedRange } from '../lib/virtual';
   import { initials, listTime, tint, timeHM, dayLabel } from '../lib/format';
@@ -22,6 +22,8 @@
     folders,
     folderId,
     density,
+    compact,
+    onexpand,
     selectedId,
     onopen,
     onfolder,
@@ -30,6 +32,9 @@
     folders: Folder[];
     folderId: number | null;
     density: Density;
+    /** Encolhida: só iniciais, horário e não lidas. */
+    compact: boolean;
+    onexpand: () => Promise<void> | void;
     selectedId: number | null;
     onopen: (id: number, messageId?: number) => void;
     onfolder: (id: number | null) => void;
@@ -63,6 +68,7 @@
   let boxesError = $state<string | null>(null);
 
   let q = $state('');
+  let searchInput = $state<HTMLInputElement>();
   let hits = $state<SearchHit[] | null>(null);
   let hitsCursor = $state<string | null>(null);
   let searching = $state(false);
@@ -76,6 +82,7 @@
   const title = $derived(
     mailbox?.label ?? (folderId === null ? 'Conversas' : (folders.find((f) => f.id === folderId)?.name ?? 'Pasta')),
   );
+  const narrowed = $derived(filter !== 'all' || accountId !== null || mailbox !== null || folderId !== null || hits !== null);
   const scoped = $derived(mailbox !== null || folderId !== null);
   const acctById = $derived(new Map(accounts.map((a) => [a.id, a])));
 
@@ -200,6 +207,12 @@
     searching = false;
   }
 
+  async function expand() {
+    await onexpand();
+    await tick();
+    searchInput?.focus();
+  }
+
   function oninput() {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => runSearch(), 200);
@@ -227,6 +240,12 @@
 </script>
 
 <section class="list" aria-label="Lista de conversas">
+  {#if compact}
+    <div class="lh mini">
+      <button class="ib" class:on={narrowed} title={narrowed ? `${title}: filtro ou busca em uso. Expandir a lista` : 'Buscar e filtrar (expande a lista)'}
+        aria-label="Expandir a lista para buscar e filtrar" onclick={expand}><Icon name="search" size={18} /></button>
+    </div>
+  {:else}
   <div class="lh">
     <div class="lt">
       <h2>{title}</h2>
@@ -241,6 +260,7 @@
       <Icon name="search" size={17} />
       <input placeholder={scoped ? `Buscar em ${title}` : 'Buscar em todas as mensagens'}
         aria-label="Buscar"
+        bind:this={searchInput}
         maxlength="200"
         bind:value={q}
         {oninput}
@@ -304,10 +324,11 @@
       </div>
     {/if}
   </div>
+  {/if}
 
   {#if error}<div class="empty" role="alert">{error}</div>{/if}
 
-  {#if hits !== null}
+  {#if hits !== null && !compact}
     <div class="hits" aria-live="polite">
       {#if pending > 0}
         <p class="note">Preparando a busca: faltam {pending} mensagens. Os resultados ainda podem estar incompletos.</p>
@@ -352,7 +373,7 @@
             style:height="{rowH}px"
             style:transform="translateY({(range.start + i) * rowH}px)"
             onclick={() => onopen(c.id)}
-            title={accounts.length > 1 ? acctById.get(c.account_id)?.address : undefined}
+            title={compact ? `${c.title}\n${c.last_preview}` : accounts.length > 1 ? acctById.get(c.account_id)?.address : undefined}
           >
             <span class="av" style:background={bg} style:color={fg}>{initials(c.title)}</span>
             <b>{c.title}</b>

@@ -20,6 +20,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - Sincronização IMAP abre só as pastas que mudaram: o estado de todas vem de um comando (LIST-STATUS) ou de um STATUS por pasta. Numa pasta alterada, só os UIDs novos são listados; a lista inteira só é comparada quando a contagem não fecha. Tempos por etapa em `logs/sync.log` (só números).
 - Compositor redesenhado: uma caixa com abas, destinatários, texto que cresce com o conteúdo, anexos e rodapé.
 - Largura da lista de conversas ajustável arrastando a divisória, pelas setas do teclado ou com duplo clique para o padrão.
+- A lista de conversas pode ser encolhida até um quadro só com iniciais, horário e não lidas; a lupa no topo expande de novo.
+- A resposta da conversa vai a todos por padrão. O botão "⋯" ao lado do anexo troca para Responder ou Encaminhar, e o rascunho guarda modo e destinatários ao trocar de conversa.
 - Testes de integração do motor não colidem mais quando começam no mesmo instante (pasta temporária e usuário por UUID).
 
 ### Fase 2: Mail Core (gate aprovado em 2026-12-18)

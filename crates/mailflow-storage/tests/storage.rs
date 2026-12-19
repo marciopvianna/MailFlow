@@ -289,7 +289,14 @@ fn settings_roundtrip() {
     };
     assert_eq!(s.settings_update(&want).unwrap(), want);
     assert_eq!(s.settings_get().unwrap(), want);
-    for (asked, kept) in [(10, 260), (9_999, 720), (0, 0)] {
+    for (asked, kept) in [
+        (10, 84),
+        (84, 84),
+        (171, 84),
+        (172, 260),
+        (9_999, 720),
+        (0, 0),
+    ] {
         let w = Settings {
             list_width: asked,
             ..want.clone()

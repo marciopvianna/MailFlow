@@ -2,6 +2,10 @@
   export interface MenuItem {
     label: string;
     title?: string;
+    /** Observação curta à direita, ex.: "padrão". */
+    hint?: string;
+    /** Opção em uso; quando definido, o menu é de escolha única. */
+    checked?: boolean;
     run: () => void;
   }
 </script>
@@ -12,7 +16,12 @@
 
   // Um menu só para toda a conversa, em posição fixa: a linha do tempo é
   // virtualizada e cortaria (ou cobriria) um menu preso à mensagem.
-  let { anchor, items, onclose }: { anchor: HTMLElement; items: MenuItem[]; onclose: () => void } = $props();
+  let {
+    anchor,
+    items,
+    label = 'Opções da mensagem',
+    onclose,
+  }: { anchor: HTMLElement; items: MenuItem[]; label?: string; onclose: () => void } = $props();
 
   let menu = $state<HTMLDivElement>();
   let pos = $state({ left: 0, top: 0, origin: 'top left' });
@@ -78,7 +87,7 @@
   class="menu msgmenu"
   role="menu"
   tabindex="-1"
-  aria-label="Opções da mensagem"
+  aria-label={label}
   bind:this={menu}
   style:left="{pos.left}px"
   style:top="{pos.top}px"
@@ -87,6 +96,14 @@
   transition:pop|global
 >
   {#each items as it (it.label)}
-    <button role="menuitem" tabindex="-1" title={it.title} onclick={() => pick(it)}>{it.label}</button>
+    <button
+      role={it.checked === undefined ? 'menuitem' : 'menuitemradio'}
+      aria-checked={it.checked}
+      tabindex="-1"
+      title={it.title}
+      onclick={() => pick(it)}
+    >
+      <span>{it.label}</span>{#if it.hint}<small>{it.hint}</small>{/if}
+    </button>
   {/each}
 </div>

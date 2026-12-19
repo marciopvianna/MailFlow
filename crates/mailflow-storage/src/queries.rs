@@ -1,8 +1,8 @@
 use mailflow_core::{
     Account, Attachment, Attendee, ConversationFilter, ConversationQuery, ConversationSummary,
     CoreError, Cursor, DatasetInfo, Density, Folder, FolderKind, Invite, InviteResponse,
-    LIST_WIDTH_RANGE, MAX_AGENDA_RANGE_SECS, MAX_PAGE, MessageItem, Page, Settings, Theme,
-    clamp_limit, validate_folder_name,
+    LIST_WIDTH_COMPACT, LIST_WIDTH_RANGE, MAX_AGENDA_RANGE_SECS, MAX_PAGE, MessageItem, Page,
+    Settings, Theme, clamp_limit, validate_folder_name,
 };
 use rusqlite::types::Value;
 use rusqlite::{OptionalExtension, Row, params, params_from_iter};
@@ -54,10 +54,13 @@ fn invite_from_row(r: &Row<'_>, base: usize) -> rusqlite::Result<Option<Invite>>
     }))
 }
 
-/// 0 (padrão) ou um valor dentro dos limites.
+/// 0 (padrão), a lista encolhida ou um valor dentro dos limites.
 fn clamp_list_width(w: u32) -> u32 {
     if w == 0 {
         return 0;
+    }
+    if w < (LIST_WIDTH_COMPACT + LIST_WIDTH_RANGE.start()) / 2 {
+        return LIST_WIDTH_COMPACT;
     }
     w.clamp(*LIST_WIDTH_RANGE.start(), *LIST_WIDTH_RANGE.end())
 }

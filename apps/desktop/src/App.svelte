@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import Slab from './components/Slab.svelte';
   import ConversationList from './components/ConversationList.svelte';
-  import ListResizer from './components/ListResizer.svelte';
+  import ListResizer, { LIST_COMPACT } from './components/ListResizer.svelte';
   import Timeline from './components/Timeline.svelte';
   import Agenda from './components/Agenda.svelte';
   import ContextPanel from './components/ContextPanel.svelte';
@@ -51,6 +51,13 @@
   let folders = $state<Folder[]>([]);
   let accounts = $state<Account[]>([]);
   let view = $state<View>('conv');
+  /** Lista encolhida: só na tela de conversas; a agenda usa a largura padrão. */
+  const listCompact = $derived(view === 'conv' && settings.list_width === LIST_COMPACT);
+  /** Última largura antes de encolher (0 = padrão), para o botão de expandir. */
+  let fullWidth = 0;
+  $effect(() => {
+    if (!resizing && settings.list_width !== LIST_COMPACT) fullWidth = settings.list_width;
+  });
   let folderId = $state<number | null>(null);
   let wide = $state(false);
   let agendaMode = $state<'list' | 'month'>('list');
@@ -317,7 +324,8 @@
       class="cols"
       data-wide={wide && view === 'agenda' ? 'on' : 'off'}
       data-resizing={resizing ? 'on' : 'off'}
-      style:--lwu={settings.list_width ? `${settings.list_width}px` : null}
+      data-list={listCompact ? 'compact' : 'full'}
+      style:--lwu={settings.list_width > LIST_COMPACT ? `${settings.list_width}px` : null}
     >
       <Slab
         {folders}
@@ -340,6 +348,8 @@
           {folders}
           {folderId}
           density={settings.density}
+          compact={listCompact}
+          onexpand={() => patchSettings({ list_width: fullWidth })}
           selectedId={conversation?.id ?? null}
           onopen={openConversation}
           onfolder={(id) => nav('conv', id)}
@@ -360,6 +370,7 @@
       {#if view !== 'settings' && !(wide && view === 'agenda')}
         <ListResizer
           width={settings.list_width}
+          shrinkable={view === 'conv'}
           onresize={(w, dragging) => {
             resizing = dragging;
             settings.list_width = w;

@@ -68,7 +68,8 @@
     const items: MenuItem[] = [];
     if (m.has_original) {
       items.push(
-        { label: 'Responder', run: () => composer?.start('reply', m.id) },
+        { label: 'Responder a todos', hint: 'padrão', run: () => composer?.start('reply_all', m.id) },
+        { label: 'Responder', hint: 'só o remetente', run: () => composer?.start('reply', m.id) },
         { label: 'Encaminhar', run: () => composer?.start('forward', m.id) },
       );
     }

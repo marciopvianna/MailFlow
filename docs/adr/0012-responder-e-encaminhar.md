@@ -45,3 +45,7 @@ Para anexar: `<input type=file>` mandaria os bytes pelo IPC; o plugin de diálog
 - GreenMail `reply_threads_quotes_and_attaches`:
   - o remetente recebe `Re:` com o `In-Reply-To` certo, a citação e o anexo;
   - na conta de quem respondeu, original e resposta ficam numa só conversa, e a prévia mostra só "Minha resposta".
+
+## Adendo (2026-12-18): responder a todos é o padrão
+- Decisão do usuário: escrever na conversa responde a todos. "Responder" e "Encaminhar" ficam no botão "⋯" ao lado do anexo e no menu de cada mensagem, com o padrão indicado.
+- Risco: uma resposta pessoal ir a todos por engano. Contenção: o modo e os destinatários ficam à vista antes de enviar (sem eles à vista, Enviar fica desligado), e o rascunho da sessão guarda modo e destinatários, não só o texto.

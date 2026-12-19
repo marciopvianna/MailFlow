@@ -304,6 +304,10 @@ pub struct Settings {
 /// Limites da largura da lista escolhida pelo usuário.
 pub const LIST_WIDTH_RANGE: std::ops::RangeInclusive<u32> = 260..=720;
 
+/// Lista encolhida: só iniciais, horário e não lidas. Entre ela e o mínimo
+/// de `LIST_WIDTH_RANGE` não há largura útil; o valor encaixa num dos dois.
+pub const LIST_WIDTH_COMPACT: u32 = 84;
+
 /// Descrição do conjunto de dados carregado. Na Fase 0 sempre sintético.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DatasetInfo {
