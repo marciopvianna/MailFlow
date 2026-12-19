@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { folderTree } from './lib/folders';
   import { isPending } from './lib/calendar';
   import { onMount, tick } from 'svelte';
   import Icon from './lib/Icon.svelte';
@@ -30,6 +31,7 @@
     folderRename,
     foldersList,
     invitesRange,
+    unreadConversations,
     settingsGet,
     settingsUpdate,
     selftestFinish,
@@ -77,6 +79,7 @@
   let conversation = $state<ConversationSummary | null>(null);
   let focusMessageId = $state<number | null>(null);
   let pendingInvites = $state(0);
+  let unread = $state(0);
   let inviteVersion = $state(0);
   let recovery = $state<RecoveryReport | null>(null);
   let storageWarning = $state(false);
@@ -177,16 +180,16 @@
   }
 
   function conversationMenu(c: ConversationSummary): MenuItem[] {
-    const local = folders.filter((f) => f.kind === 'local');
+    const local = folderTree(folders).filter((n) => n.folder.kind === 'local');
     return [
       { label: c.pinned ? 'Desafixar' : 'Fixar', run: () => void updateConversation(c, { pinned: !c.pinned }, c.pinned ? 'Conversa desafixada.' : 'Conversa fixada.') },
       {
         label: c.follow_up ? 'Parar de acompanhar' : 'Acompanhar',
         run: () => void updateConversation(c, { follow_up: !c.follow_up }, c.follow_up ? 'Você parou de acompanhar.' : 'Você está acompanhando esta conversa.'),
       },
-      ...local.map((f, i): MenuItem => ({
+      ...local.map(({ folder: f, path }, i): MenuItem => ({
         group: i === 0 ? 'Mover para' : undefined,
-        label: f.name,
+        label: path,
         checked: c.folder_id === f.id,
         run: () => moveConversation(c, f.id),
       })),
@@ -230,6 +233,7 @@
   }
 
   async function refreshPending() {
+    unread = await unreadConversations();
     const now = Math.floor(Date.now() / 1000);
     const list = await invitesRange(now, now + 60 * 86400);
     pendingInvites = list.filter((i) => isPending(i, now)).length;
@@ -417,6 +421,7 @@
         {folderId}
         collapsed={settings.rail_collapsed}
         {pendingInvites}
+        {unread}
         {mail}
         onnav={nav}
         onnew={() => { if (!writing) write(); else view = 'conv'; }}

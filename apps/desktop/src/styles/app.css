@@ -80,7 +80,16 @@ svg { flex: none; }
 .grp { display: flex; align-items: center; justify-content: space-between; padding: 20px 12px 6px; font-size: 13px; color: rgba(255, 255, 255, .66); }
 .grp .ib { color: rgba(255, 255, 255, .8); width: 28px; height: 28px; }
 .grp .ib:hover { background: rgba(255, 255, 255, .12); color: #fff; }
-.sub .nav { padding-left: 38px; }
+.sub { padding-left: 18px; }
+.frow { position: relative; }
+.frow .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Criar subpasta: aparece ao passar o mouse ou chegar pelo teclado. */
+.frow .ib { position: absolute; right: 6px; top: 50%; width: 28px; height: 28px; margin-top: -14px; color: rgba(255, 255, 255, .8); opacity: 0; }
+.frow:hover .ib, .frow:focus-within .ib { opacity: 1; }
+.frow .ib:hover:not(:disabled) { background: rgba(255, 255, 255, .16); color: #fff; }
+.frow .nav.on + .ib { color: var(--mf-ink-2); }
+.frow .nav.on + .ib:hover:not(:disabled) { background: var(--mf-hover); color: var(--mf-ink); }
+.frow:has(.ib) .nav .lbl { margin-right: 24px; }
 .slab .field { margin: 4px 12px 4px 0; }
 .slab .field input {
   width: 100%; border: 1px solid rgba(255, 255, 255, .5); border-radius: 7px;
@@ -559,3 +568,9 @@ textarea.fi { resize: vertical; }
 }
 .cols[data-dragging="on"] { cursor: grabbing; user-select: none; }
 .nav.drop { background: rgba(255, 255, 255, .22); box-shadow: inset 0 0 0 2px var(--mf-accent); }
+
+/* Backup */
+.bk-a { margin: 14px 0 24px; }
+.bk-k { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; }
+.bk-s { grid-column: 2 / -1; justify-self: start; }
+textarea.fi { resize: none; }

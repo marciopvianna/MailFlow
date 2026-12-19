@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MAX_DEPTH } from '../lib/folders';
   import Icon from '../lib/Icon.svelte';
   import Logo from '../lib/Logo.svelte';
   import type { Folder } from '../lib/api';
@@ -13,6 +14,7 @@
     folderId,
     collapsed,
     pendingInvites,
+    unread,
     mail,
     onnav,
     onnew,
@@ -26,6 +28,8 @@
     folderId: number | null;
     collapsed: boolean;
     pendingInvites: number;
+    /** Conversas com mensagem não lida, em todas as contas. */
+    unread: number;
     mail: {
       count: number;
       syncing: boolean;
@@ -86,7 +90,8 @@
       : 'Nenhuma sincronização concluída',
   );
 
-  let creating = $state(false);
+  /** Onde a pasta nova nasce: `null` na raiz, `undefined` quando não está criando. */
+  let creatingIn = $state<number | null | undefined>(undefined);
   let newName = $state('');
   let renamingId = $state<number | null>(null);
   let renameValue = $state('');
@@ -95,18 +100,29 @@
   const roots = $derived(folders.filter((f) => f.parent_id === null));
   const childrenOf = (id: number) => folders.filter((f) => f.parent_id === id);
 
+  /** A mensagem do núcleo sem o prefixo técnico. */
+  const plain = (e: string) => e.replace(/^entrada inválida: /, '').replace(/^./, (c) => c.toUpperCase());
+
   function focus(node: HTMLInputElement) {
     node.focus();
     node.select();
   }
 
   async function submitCreate() {
-    const err = await oncreate(newName, null);
+    if (creatingIn === undefined) return;
+    const err = await oncreate(newName, creatingIn);
     if (err) {
-      error = err;
+      error = plain(err);
       return;
     }
-    creating = false;
+    creatingIn = undefined;
+    newName = '';
+    error = null;
+  }
+
+  function startCreate(parent: number | null) {
+    creatingIn = parent;
+    renamingId = null;
     newName = '';
     error = null;
   }
@@ -115,7 +131,7 @@
     if (renamingId === null) return;
     const err = await onrename(renamingId, renameValue);
     if (err) {
-      error = err;
+      error = plain(err);
       return;
     }
     renamingId = null;
@@ -123,7 +139,7 @@
   }
 
   function cancel() {
-    creating = false;
+    creatingIn = undefined;
     renamingId = null;
     error = null;
   }
@@ -135,7 +151,26 @@
   }
 </script>
 
-{#snippet folderRow(f: Folder)}
+{#snippet createField()}
+  <div class="field">
+    <input
+      aria-label={creatingIn === null ? 'Nome da nova pasta' : 'Nome da nova subpasta'}
+      placeholder={creatingIn === null ? 'Nome da pasta' : 'Nome da subpasta'}
+      bind:value={newName}
+      maxlength="80"
+      use:focus
+      oninput={() => (error = null)}
+      onkeydown={(e) => {
+        if (e.key === 'Enter') submitCreate();
+        if (e.key === 'Escape') cancel();
+      }}
+      onblur={() => !newName.trim() && cancel()}
+    />
+  </div>
+  {#if error}<div class="err" role="alert">{error}</div>{/if}
+{/snippet}
+
+{#snippet folderRow(f: Folder, depth: number)}
   {#if renamingId === f.id}
     <div class="field">
       <input
@@ -143,6 +178,7 @@
         bind:value={renameValue}
         maxlength="80"
         use:focus
+        oninput={() => (error = null)}
         onkeydown={(e) => {
           if (e.key === 'Enter') submitRename();
           if (e.key === 'Escape') cancel();
@@ -151,6 +187,7 @@
       />
     </div>
   {:else}
+    <div class="frow">
     <button
       class="nav"
       class:on={view === 'conv' && folderId === f.id}
@@ -164,10 +201,15 @@
       <Icon name="fold" /><span class="lbl">{f.name}</span>
       {#if f.kind === 'imap'}<small class="tag" title="Pasta que existe no servidor IMAP">IMAP</small>{/if}
     </button>
+    {#if f.kind === 'local' && depth < MAX_DEPTH}
+      <button class="ib" title={`Criar subpasta em ${f.name}`} aria-label={`Criar subpasta em ${f.name}`} onclick={() => startCreate(f.id)}><Icon name="plus" size={16} /></button>
+    {/if}
+    </div>
   {/if}
   {#each childrenOf(f.id) as child (child.id)}
-    <div class="sub">{@render folderRow(child)}</div>
+    <div class="sub">{@render folderRow(child, depth + 1)}</div>
   {/each}
+  {#if creatingIn === f.id}<div class="sub">{@render createField()}</div>{/if}
 {/snippet}
 
 <nav class="slab" aria-label="Navegação principal">
@@ -185,6 +227,10 @@
 
   <button class="nav" class:on={view === 'conv' && folderId === null} title="Conversas" onclick={() => onnav('conv', null)}>
     <Icon name="chat" /><span class="lbl">Conversas</span>
+    {#if unread > 0}
+      {@const label = unread === 1 ? '1 conversa não lida' : `${unread.toLocaleString('pt-BR')} conversas não lidas`}
+      <small class="count" title={label} aria-label={label}>{unread > 999 ? '999+' : unread}</small>
+    {/if}
   </button>
   <button class="nav" class:on={view === 'contacts'} title="Contatos" onclick={() => onnav('contacts', null)}>
     <Icon name="user" /><span class="lbl">Contatos</span>
@@ -201,27 +247,12 @@
 
   <div class="grp">
     <span>Pastas</span>
-    <button class="ib" title="Criar pasta" onclick={() => { creating = true; error = null; }}><Icon name="plus" /></button>
+    <button class="ib" title="Criar pasta" onclick={() => startCreate(null)}><Icon name="plus" /></button>
   </div>
   <div class="folders">
-    {#each roots as f (f.id)}{@render folderRow(f)}{/each}
-    {#if creating}
-      <div class="field">
-        <input
-          aria-label="Nome da nova pasta"
-          placeholder="Nome da pasta"
-          bind:value={newName}
-          maxlength="80"
-          use:focus
-          onkeydown={(e) => {
-            if (e.key === 'Enter') submitCreate();
-            if (e.key === 'Escape') cancel();
-          }}
-          onblur={() => !newName.trim() && cancel()}
-        />
-      </div>
-    {/if}
-    {#if error}<div class="err" role="alert">{error}</div>{/if}
+    {#each roots as f (f.id)}{@render folderRow(f, 1)}{/each}
+    {#if creatingIn === null}{@render createField()}{/if}
+    {#if error && creatingIn === undefined}<div class="err" role="alert">{error}</div>{/if}
   </div>
 
   <div class="spacer"></div>

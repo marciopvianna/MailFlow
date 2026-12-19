@@ -1,0 +1,269 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { listen } from '@tauri-apps/api/event';
+  import {
+    backupCancel,
+    backupForget,
+    backupKeyConfirm,
+    backupKeySave,
+    backupKeyShow,
+    backupRestoreAdopt,
+    backupRestorePoints,
+    backupRestorePreview,
+    backupRestoreRun,
+    backupRestoreUndo,
+    backupRun,
+    backupSetFrequency,
+    backupSetup,
+    backupVerify,
+    errorMessage,
+    type BackupDone,
+    type BackupFrequency,
+    type BackupRunning,
+    type BackupStatus,
+    type RestorePoint,
+    type RestorePreview,
+  } from '../lib/api';
+  import { backupErrorText, pointDate, when } from '../lib/backup';
+  import { fileSize } from '../lib/format';
+
+  let { status, onchange }: { status: BackupStatus | null; onchange: () => Promise<void> } = $props();
+
+  const FREQ: [BackupFrequency, string][] = [
+    ['daily', 'Todo dia'],
+    ['weekly', 'Toda semana'],
+    ['off', 'Só manual'],
+  ];
+  const DOING: Record<BackupRunning['kind'], string> = {
+    backup: 'Copiando',
+    verify: 'Conferindo',
+    restore: 'Restaurando',
+  };
+
+  let live = $state<BackupRunning | null>(null);
+  let msg = $state<{ ok: boolean; text: string } | null>(null);
+  let busy = $state(false);
+  let shownKey = $state<string | null>(null);
+  let typedKey = $state('');
+  let confirming = $state(false);
+  let leaving = $state(false);
+
+  let points = $state<RestorePoint[] | null>(null);
+  let chosen = $state(0);
+  let restoreKey = $state('');
+  let preview = $state<RestorePreview | null>(null);
+  /** Trocar de perfil foi pedido e vale na próxima abertura. */
+  let adopted = $state(false);
+
+  const t = $derived(status?.target ?? null);
+  const running = $derived(status?.running ? (live ?? status.running) : null);
+  const percent = $derived(running && running.total ? Math.min(100, (running.done / running.total) * 100) : 0);
+  const n = (v: number) => v.toLocaleString('pt-BR');
+  const messages = (v: number) => (v === 1 ? '1 mensagem' : `${n(v)} mensagens`);
+
+  async function act(f: () => Promise<unknown>) {
+    msg = null;
+    busy = true;
+    try {
+      await f();
+    } catch (e) {
+      msg = { ok: false, text: errorMessage(e) };
+    } finally {
+      busy = false;
+      await onchange();
+    }
+  }
+
+  function finished(d: BackupDone) {
+    live = null;
+    if (d.error) {
+      msg = d.error === 'cancelled' ? { ok: true, text: 'Cancelado. O que já foi copiado será aproveitado.' } : { ok: false, text: d.message ?? backupErrorText(d.error) };
+      if (d.error === 'cancelled' && d.kind !== 'backup') msg = { ok: true, text: 'Cancelado.' };
+    } else if (d.kind === 'backup') {
+      msg = { ok: true, text: d.added ? `Pronto: ${messages(d.added)} a mais na cópia, todas conferidas.` : 'Pronto: nada novo para copiar.' };
+    } else if (d.kind === 'verify') {
+      msg = d.problems
+        ? { ok: false, text: `${messages(d.problems)} não abriram na cópia. Faça um backup agora para refazê-las.` }
+        : { ok: true, text: `Tudo certo: ${messages(d.messages)} abertas e conferidas.` };
+    } else {
+      points = null;
+      preview = null;
+      msg = d.problems
+        ? { ok: false, text: `${messages(d.messages)} voltaram, mas ${messages(d.problems)} não estavam legíveis na cópia.` }
+        : { ok: true, text: `${messages(d.messages)} restauradas e conferidas.` };
+    }
+    void onchange();
+  }
+
+  onMount(() => {
+    const un = [
+      listen<BackupRunning>('backup_progress', (e) => {
+        live = e.payload;
+        if (!status?.running) void onchange();
+      }),
+      listen<BackupDone>('backup_done', (e) => finished(e.payload)),
+    ];
+    return () => un.forEach((p) => p.then((f) => f()));
+  });
+
+  const setup = () => act(backupSetup);
+  const showKey = () =>
+    act(async () => {
+      shownKey = shownKey ? null : await backupKeyShow();
+    });
+  const saveKey = () =>
+    act(async () => {
+      if (await backupKeySave()) {
+        confirming = true;
+        msg = { ok: true, text: 'Chave salva. Agora confirme, colando a chave do arquivo.' };
+      }
+    });
+  const confirmKey = () =>
+    act(async () => {
+      await backupKeyConfirm(typedKey);
+      typedKey = '';
+      confirming = false;
+      shownKey = null;
+      msg = { ok: true, text: 'Chave confirmada: ela abriu o seu backup.' };
+    });
+
+  const openPoints = (pick: boolean) =>
+    act(async () => {
+      const p = await backupRestorePoints(pick);
+      if (!p) return;
+      points = p;
+      chosen = 0;
+      preview = null;
+      restoreKey = '';
+    });
+  const look = () =>
+    act(async () => {
+      const p = points![chosen]!;
+      preview = await backupRestorePreview(p.backup, p.snapshot, restoreKey.trim() || null);
+      restoreKey = '';
+    });
+  const restore = () =>
+    act(async () => {
+      const p = points![chosen]!;
+      await backupRestoreRun(p.backup, p.snapshot);
+    });
+</script>
+
+{#snippet restoreBox()}
+  {#if points}
+    <form class="re" onsubmit={(e) => { e.preventDefault(); void (preview ? restore() : look()); }}>
+      <label class="fl" for="rp">Voltar para como estava em</label>
+      <select id="rp" class="fi" bind:value={chosen} onchange={() => (preview = null)} disabled={busy}>
+        {#each points as p, i (p.backup + p.snapshot)}<option value={i}>{pointDate(p.snapshot)}</option>{/each}
+      </select>
+      {#if !points[chosen]!.has_key && !preview}
+        <label class="fl" for="rk">Chave de recuperação</label>
+        <input id="rk" class="fi code" bind:value={restoreKey} placeholder="AGE-SECRET-KEY-…" autocomplete="off" spellcheck="false" maxlength="4096" />
+      {/if}
+      {#if preview}
+        <p class="help">
+          {messages(preview.messages)}, {fileSize(preview.bytes)}{preview.free_bytes === null ? '' : ` (livres: ${fileSize(preview.free_bytes)})`}. Vai para uma pasta nova,
+          <b>{preview.target}</b>. Os e-mails de agora continuam onde estão.
+        </p>
+        {#if preview.problems}<p class="help">{messages(preview.problems)} já não tinham cópia nesse dia.</p>{/if}
+      {/if}
+      <div class="acts">
+        <button type="submit" class="rb pri" disabled={busy || (!preview && !points[chosen]!.has_key && !restoreKey.trim())}>{preview ? 'Restaurar' : 'Continuar'}</button>
+        <button type="button" class="rb" onclick={() => { points = null; preview = null; }}>Cancelar</button>
+      </div>
+    </form>
+  {/if}
+{/snippet}
+
+<header class="sh">
+  <div><h2>Backup</h2><p>Uma cópia criptografada dos seus e-mails, guardada em outro lugar.</p></div>
+  {#if t && !running}<button class="rb" class:pri={!!t.last_error || !t.last_ok_at} disabled={busy} onclick={() => act(backupRun)}>Fazer backup agora</button>{/if}
+</header>
+
+{#if !status}
+  <p class="help">Carregando…</p>
+{:else}
+  {#if running}
+    <p class="big">{Math.floor(percent)}% <small>{DOING[running.kind]}{running.total ? `, ${fileSize(running.done)} de ${fileSize(running.total)}` : '…'}</small></p>
+    <div class="use" role="progressbar" aria-valuenow={Math.floor(percent)} aria-valuemin="0" aria-valuemax="100" aria-label={DOING[running.kind]}><i style:width={`${percent}%`}></i></div>
+    <div class="acts bk-a"><button class="rb" onclick={() => void backupCancel()}>Cancelar</button><span class="help">Você pode continuar usando o MailFlow.</span></div>
+  {/if}
+
+  {#if msg}<p class="note" class:bad={!msg.ok} role="status">{msg.text}</p>{/if}
+
+  {#if status.restored && !running}
+    <div class="attn"><p>
+      {#if adopted}<b>Feche e abra o MailFlow</b> para usar os e-mails restaurados. Os de agora continuam guardados.
+      {:else}<b>A restauração está pronta.</b> Quer usar os e-mails restaurados a partir da próxima abertura?{/if}</p>
+      {#if !adopted}<button class="rb" disabled={busy} onclick={() => act(async () => { await backupRestoreAdopt(); adopted = true; })}>Usar os restaurados</button>{/if}
+    </div>
+  {/if}
+
+  {#if !t}
+    {#if !running}
+      <p>Se este computador quebrar ou for perdido, é da cópia que tudo volta: mensagens, pastas, rascunhos e contas.</p>
+      <p class="help">Prefira um disco externo ou uma pasta de rede. No mesmo disco, a cópia se perde junto com ele.</p>
+      <div class="acts bk-a">
+        <button class="rb pri" disabled={busy} onclick={setup}>Escolher pasta e começar</button>
+        {#if status.can_restore}<button class="rb" disabled={busy} onclick={() => openPoints(true)}>Restaurar de um backup</button>{/if}
+      </div>
+      {@render restoreBox()}
+    {/if}
+  {:else}
+    {#if !running}
+      <p class="big">{t.last_ok_at ? when(t.last_ok_at) : 'Ainda sem cópia'} <small>{t.last_ok_at ? 'foi o último backup' : 'o primeiro backup não terminou'}</small></p>
+    {/if}
+
+    {#if t.last_error && !running}
+      <div class="attn"><p><b>O último backup não foi feito.</b> {backupErrorText(t.last_error)}</p></div>
+    {/if}
+    {#if t.last_problems}<p class="bad">{messages(t.last_problems)} não entraram na cópia: o arquivo sumiu ou foi alterado fora do MailFlow.</p>{/if}
+
+    {#if !t.key_confirmed_at && status.has_key}
+      <div class="attn"><p><b>Guarde a chave de recuperação.</b> Em outro computador, só ela abre a cópia. Nem o MailFlow consegue sem ela.</p>
+        <button class="rb" disabled={busy} onclick={saveKey}>Salvar em arquivo</button>
+        <button class="tb" disabled={busy} aria-expanded={confirming} onclick={() => (confirming = !confirming)}>Já guardei</button></div>
+    {/if}
+    {#if !status.has_key && status.reachable}
+      <div class="attn"><p><b>Falta a chave neste computador.</b> Cole a chave de recuperação para continuar os backups.</p></div>
+    {/if}
+    {#if confirming || (!status.has_key && status.reachable)}
+      <form class="bk-k" onsubmit={(e) => { e.preventDefault(); void confirmKey(); }}>
+        <label class="fl" for="ck">Cole aqui a chave que você guardou</label>
+        <input id="ck" class="fi code" bind:value={typedKey} placeholder="AGE-SECRET-KEY-…" autocomplete="off" spellcheck="false" maxlength="4096" />
+        <div class="acts"><button type="submit" class="rb pri" disabled={busy || !!running || !typedKey.trim()}>Confirmar chave</button></div>
+      </form>
+    {/if}
+
+    <div class="rw"><span class="rl">Pasta</span><span class="rv" title={t.path}>{t.path.replace(/[\\/][0-9a-f-]{36}$/, '')}{#if !status.reachable}<br /><b class="bad">Não está acessível agora.</b>{:else if status.same_disk}<br />Fica no mesmo disco dos e-mails: não protege se ele quebrar.{/if}</span>
+      <button class="tb" disabled={busy || !!running} onclick={setup}>Trocar</button></div>
+    <div class="rw"><span class="rl" id="bk-f">Frequência</span>
+      <div class="seg2 bk-s" role="group" aria-labelledby="bk-f">
+        {#each FREQ as [v, label] (v)}<button aria-pressed={t.frequency === v} disabled={busy} onclick={() => act(() => backupSetFrequency(v))}>{label}</button>{/each}
+      </div></div>
+    <div class="rw"><span class="rl">Conferência</span><span class="rv">{t.last_verified_at ? `${when(t.last_verified_at)}, cópia inteira aberta e conferida` : 'Cada lote é conferido ao copiar. A cópia inteira ainda não foi.'}</span>
+      <button class="tb" disabled={busy || !!running || !t.last_ok_at} onclick={() => act(backupVerify)}>Conferir tudo</button></div>
+    {#if status.has_key}
+      <div class="rw"><span class="rl">Chave</span><span class="rv">{t.key_confirmed_at ? 'Você confirmou que a tem guardada.' : 'Só neste computador, por enquanto.'}</span>
+        <button class="tb" disabled={busy} aria-expanded={!!shownKey} onclick={showKey}>{shownKey ? 'Esconder' : 'Mostrar'}</button></div>
+      {#if shownKey}
+        <div class="re"><textarea class="fi code" rows="3" readonly aria-label="Chave de recuperação" onfocus={(e) => e.currentTarget.select()}>{shownKey}</textarea>
+          <p class="help">Quem tiver esta chave e a pasta do backup lê todos os seus e-mails.</p>
+          <div class="acts"><button class="rb" disabled={busy} onclick={saveKey}>Salvar em arquivo</button></div></div>
+      {/if}
+    {/if}
+    {#if status.can_restore}
+      <div class="rw"><span class="rl">Restaurar</span><span class="rv">Volta os e-mails para um dia anterior, sem apagar os de agora.</span>
+        <span><button class="tb" disabled={busy || !!running || !status.reachable} onclick={() => openPoints(false)}>Escolher dia</button><button class="tb" disabled={busy || !!running} onclick={() => openPoints(true)}>Outra pasta</button></span></div>
+      {#if !running}{@render restoreBox()}{/if}
+    {/if}
+    <div class="rw"><span class="rl">Parar</span><span class="rv">{leaving ? 'Parar os backups nesta pasta? As cópias ficam lá.' : 'Deixa de copiar. As cópias já feitas não são apagadas.'}</span>
+      {#if leaving}<span><button class="tb danger" disabled={busy} onclick={() => act(async () => { await backupForget(); leaving = false; })}>Parar</button><button class="tb" onclick={() => (leaving = false)}>Voltar</button></span>
+      {:else}<button class="tb" disabled={busy || !!running} onclick={() => (leaving = true)}>Parar de usar</button>{/if}</div>
+  {/if}
+
+  {#if status.previous}
+    <div class="rw"><span class="rl">Perfil anterior</span><span class="rv">Estes e-mails vieram de uma restauração. Os de antes estão em {status.previous}</span>
+      <button class="tb" disabled={busy || !!running} onclick={() => act(async () => { await backupRestoreUndo(); msg = { ok: true, text: 'Na próxima abertura o MailFlow volta aos e-mails de antes da restauração.' }; })}>Voltar a ele</button></div>
+  {/if}
+{/if}

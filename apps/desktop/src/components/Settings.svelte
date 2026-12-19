@@ -4,12 +4,14 @@
   import {
     MAIL_CHANGE_EVENTS,
     appInfo,
+    backupStatus,
     errorMessage,
     storageResetLocation,
     storageSetLocation,
     storageStatus,
     vaultStatus,
     type AppInfo,
+    type BackupStatus,
     type Density,
     type LocationIssue,
     type RecoveryReport,
@@ -19,7 +21,9 @@
     type VaultStatus,
   } from '../lib/api';
   import { fileSize, initials, tint } from '../lib/format';
+  import { when } from '../lib/backup';
   import Accounts from './Accounts.svelte';
+  import Backup from './Backup.svelte';
   import Icon, { type IconName } from '../lib/Icon.svelte';
 
   let {
@@ -77,7 +81,13 @@
   const report = $derived(recovery ?? storage?.last_recovery ?? null);
   const canChangePath = $derived(storage?.mode === 'standard' || storage?.mode === 'custom');
 
-  type Section = 'accounts' | 'look' | 'storage' | 'privacy' | 'about';
+  let backup = $state<BackupStatus | null>(null);
+  const backupAttention = $derived(!!backup?.target && (!!backup.target.last_error || !backup.target.key_confirmed_at || !backup.has_key));
+  const backupState = $derived(
+    !backup ? 'Cópia criptografada' : backup.running ? 'Em andamento' : !backup.target ? 'Ainda não configurado' : backupAttention ? 'Precisa de você' : backup.target.last_ok_at ? `Último: ${when(backup.target.last_ok_at).toLowerCase()}` : 'Ainda sem cópia',
+  );
+
+  type Section = 'accounts' | 'look' | 'storage' | 'backup' | 'privacy' | 'about';
   let section = $state<Section>('accounts');
   let body = $state<HTMLDivElement>();
   let changing = $state(false);
@@ -87,6 +97,7 @@
     ['accounts', 'mail', 'Contas', accounts === 0 ? 'Nenhuma conta conectada' : attention ? 'Uma conta precisa de você' : accounts === 1 ? '1 conta, tudo em dia' : `${accounts} contas, tudo em dia`],
     ['look', 'theme', 'Aparência', `${THEMES.find(([v]) => v === settings.theme)![1]}, espaço ${DENSITIES.find(([v]) => v === settings.density)![1].toLowerCase()}`],
     ['storage', 'disk', 'Armazenamento', storage ? `${fileSize(used)} neste computador` : 'Pasta de dados'],
+    ['backup', 'shield', 'Backup', backupState],
     ['privacy', 'lock', 'Privacidade', 'Senhas no cofre do sistema'],
     ['about', 'info', 'Sobre', info ? `Versão ${info.version}` : 'MailFlow'],
   ]);
@@ -130,6 +141,14 @@
       storageError = null;
     } catch (e) {
       storageError = errorMessage(e);
+    }
+  }
+
+  async function loadBackup() {
+    try {
+      backup = await backupStatus();
+    } catch (e) {
+      console.error(errorMessage(e));
     }
   }
 
@@ -178,6 +197,7 @@
 
   onMount(() => {
     void loadStorage();
+    void loadBackup();
     loadInfo();
     // Sincronizar, enviar ou mudar contas altera contagens de .eml e o resumo.
     const un = MAIL_CHANGE_EVENTS.map((ev) =>
@@ -186,6 +206,7 @@
         loadInfo();
       }),
     );
+    un.push(listen('backup_done', () => void loadBackup()));
     return () => un.forEach((p) => p.then((f) => f()));
   });
 </script>
@@ -211,7 +232,7 @@
     {#each menu as [v, icon, name, state] (v)}
       <button aria-current={section === v ? 'true' : undefined} onclick={() => go(v)}>
         <Icon name={icon} size={20} /><span><b>{name}</b><small>{state}</small></span>
-        {#if v === 'accounts' && attention}<i class="dot" role="img" aria-label="Precisa de atenção"></i>{/if}
+        {#if (v === 'accounts' && attention) || (v === 'backup' && backupAttention)}<i class="dot" role="img" aria-label="Precisa de atenção"></i>{/if}
       </button>
     {/each}
   </nav>
@@ -277,6 +298,8 @@
       {:else}
         <p class="help">Carregando…</p>
       {/if}
+    {:else if section === 'backup'}
+      <Backup status={backup} onchange={loadBackup} />
     {:else if section === 'privacy'}
       <header class="sh"><div><h2>Privacidade</h2><p>O que o MailFlow guarda e o que ele nunca faz.</p></div></header>
       <div class="rw"><span class="rl">Senhas</span>

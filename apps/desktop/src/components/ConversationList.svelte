@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { folderTree, isInside } from '../lib/folders';
   import { tick, untrack } from 'svelte';
   import Icon from '../lib/Icon.svelte';
   import { fixedRange } from '../lib/virtual';
@@ -108,7 +109,7 @@
 
   /** Uma conversa mudou (fixada, movida): atualiza a linha sem recarregar a lista. */
   export function patch(c: ConversationSummary) {
-    const inFolder = folderId === null || c.folder_id === folderId || folders.find((f) => f.id === c.folder_id)?.parent_id === folderId;
+    const inFolder = folderId === null || isInside(folders, c.folder_id, folderId);
     const stays = inFolder && (filter !== 'pinned' || c.pinned) && (filter !== 'follow_up' || c.follow_up);
     const i = items.findIndex((x) => x.id === c.id);
     if (i >= 0) {
@@ -336,8 +337,8 @@
     </label>
     <div class="fchips" aria-label="Pastas">
       <button class="chip" class:on={folderId === null} onclick={() => onfolder(null)}>Todas</button>
-      {#each folders as f (f.id)}
-        <button class="chip" class:on={folderId === f.id} onclick={() => onfolder(f.id)}>{f.name}</button>
+      {#each folderTree(folders) as { folder: f, path } (f.id)}
+        <button class="chip" class:on={folderId === f.id} onclick={() => onfolder(f.id)}>{path}</button>
       {/each}
     </div>
     {#if hits !== null && mailbox}

@@ -296,6 +296,7 @@ export const search = (query: {
   tz_offset_min: number;
   limit: number;
 }) => invoke<SearchPage>('search', { query });
+export const unreadConversations = () => invoke<number>('unread_conversations');
 export const invitesRange = (from: number, to: number) => invoke<Invite[]>('invites_range', { from, to });
 export const inviteRespond = (inviteId: number, response: InviteResponse) =>
   invoke<InviteAnswer>('invite_respond', { inviteId, response });
@@ -571,3 +572,78 @@ export function mailErrorText(code: string | null | undefined): string {
       return `Erro (${code}).`;
   }
 }
+
+// Backup e restauração (ADR 0017). Pastas são escolhidas em diálogos do backend.
+export type BackupFrequency = 'off' | 'daily' | 'weekly';
+
+export interface BackupTarget {
+  id: string;
+  path: string;
+  frequency: BackupFrequency;
+  created_at: number;
+  key_confirmed_at: number | null;
+  last_ok_at: number | null;
+  last_attempt_at: number | null;
+  last_error: string | null;
+  last_problems: number;
+  last_verified_at: number | null;
+}
+
+export interface BackupRunning {
+  kind: 'backup' | 'verify' | 'restore';
+  done: number;
+  total: number;
+}
+
+export interface BackupStatus {
+  target: BackupTarget | null;
+  reachable: boolean;
+  same_disk: boolean;
+  has_key: boolean;
+  running: BackupRunning | null;
+  restored: string | null;
+  previous: string | null;
+  can_restore: boolean;
+}
+
+export interface BackupDone {
+  kind: BackupRunning['kind'];
+  error: string | null;
+  message: string | null;
+  messages: number;
+  added: number;
+  problems: number;
+}
+
+export interface RestorePoint {
+  backup: number;
+  snapshot: string;
+  has_key: boolean;
+}
+
+export interface RestorePreview {
+  snapshot: string;
+  created_at: number;
+  messages: number;
+  bytes: number;
+  problems: number;
+  target: string;
+  free_bytes: number | null;
+}
+
+export const backupStatus = () => invoke<BackupStatus>('backup_status');
+export const backupSetup = () => invoke<boolean>('backup_setup');
+export const backupRun = () => invoke<void>('backup_run');
+export const backupVerify = () => invoke<void>('backup_verify');
+export const backupCancel = () => invoke<void>('backup_cancel');
+export const backupSetFrequency = (frequency: BackupFrequency) => invoke<void>('backup_set_frequency', { frequency });
+export const backupForget = () => invoke<void>('backup_forget');
+export const backupKeyShow = () => invoke<string>('backup_key_show');
+export const backupKeySave = () => invoke<boolean>('backup_key_save');
+export const backupKeyConfirm = (text: string) => invoke<void>('backup_key_confirm', { text });
+export const backupRestorePoints = (pick: boolean) => invoke<RestorePoint[] | null>('backup_restore_points', { pick });
+export const backupRestorePreview = (backup: number, snapshot: string, key: string | null) =>
+  invoke<RestorePreview>('backup_restore_preview', { backup, snapshot, key });
+export const backupRestoreRun = (backup: number, snapshot: string) => invoke<void>('backup_restore_run', { backup, snapshot });
+export const backupRestoreAdopt = () => invoke<void>('backup_restore_adopt');
+export const backupRestoreUndo = () => invoke<void>('backup_restore_undo');
