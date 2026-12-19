@@ -10,6 +10,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - Chave de recuperação guardada no cofre do sistema e com o usuário, com confirmação; "Conferir tudo" abre a cópia inteira.
 - Restauração para um dia anterior ou em outro computador, sempre numa pasta nova, com volta ao perfil anterior.
 - Contador de conversas não lidas na barra lateral.
+- Filtros da lista num botão dentro da busca, com contagens; pastas e subpastas no menu do título. A última escolha volta ao reabrir, e a busca respeita o filtro em uso.
+- Importação de EML, MBOX, Maildir e perfis do Thunderbird em Configurações → Importar, para uma conta ou um arquivo separado, sem repetir o que já existe (migration 0012, ADR 0018).
 - Subpastas: "+" em cada pasta, até cinco níveis; abrir uma pasta mostra também o que está nas de dentro.
 
 ### Fase 3: Conversas

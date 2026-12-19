@@ -68,6 +68,12 @@ Chaves estrangeiras para `eml_objects` usam `ON UPDATE CASCADE`: quando um gême
 - `backup_targets(id, kind, path, frequency, key_confirmed_at, last_ok_at, last_attempt_at, last_error, last_problems, last_verified_at, removed_at…)`: destino em uso; parar de usar só preenche `removed_at`. Nenhuma chave no banco.
 - `backup_packs(target_id, name, size, raw_size)`, `backup_objects(target_id, sha256, pack)` e `backup_snapshots(target_id, name, created_at, objects)`: o que já está no destino. Não vão na cópia do banco; a restauração os refaz a partir do manifesto.
 
+## Esquema v12 (Fase 4, migration `0012_import.sql`)
+
+- `mail_accounts.local`: 1 na conta sem servidor que guarda importados. `mail_accounts()` não a devolve: ela não sincroniza nem envia.
+- `imported_messages`: mensagens vindas de arquivo, com a pasta de origem e a pasta do MailFlow pedida (`NULL` depois de aplicada). Contam como lidas. Ver [ADR 0018](adr/0018-importacao-de-arquivos.md).
+- `settings` (`ui`) guarda também o filtro, a conta e as pastas em uso na lista; o que não existe mais é ignorado na leitura.
+
 ## Esquema alvo (Fases 2–5, proposta)
 identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts. Convites: feitos no esquema v9.
 

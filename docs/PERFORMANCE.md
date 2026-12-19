@@ -145,6 +145,8 @@ Numa cópia de um banco real com 14.595 mensagens: migration 0010 em 0,01 s; atu
 
 Motor em release, sem a interface, com 14.602 mensagens reais (3,9 GB): primeira cópia 138,3 s; segunda 1,6 s; conferência completa 7,4 s; restauração 41,0 s; pico de 31 MB de memória privada. Uma execução de cada. Detalhes no [ADR 0017](adr/0017-backup-local-criptografado.md). Contagem de não lidas no mesmo banco (9.435 conversas): cerca de 13 ms. Aplicativo em release com 2.000 mensagens sintéticas, todos os processos: 87,9 e 94,0 MB de memória privada residente em duas execuções (78,7 MB no fim da Fase 3); a memória durante um backup pela interface não foi medida.
 
+Com os filtros novos e a importação, mesmo cenário (2.000 mensagens sintéticas, três leituras por execução, 2026-12-19): 104,5 a 106,5 MB, 95,7 a 100,8 MB e 115,5 a 117,2 MB em três execuções. O executável de 2026-12-18, medido alternadamente na mesma hora, deu 93,3 a 106,8 MB e 83,5 MB em duas. A variação entre execuções é grande; a alta é provável, sem causa isolada, e fica abaixo da meta de 150 MB. Memória durante uma importação pela interface: não medida.
+
 ## Consultas SQLite
 
 [`mailflow-sqlbench`](../crates/mailflow-storage/src/bin/mailflow-sqlbench.rs), em release, 50 execuções por consulta depois de um aquecimento. Saídas completas: [50k](../benchmarks/results/sqlbench-50k-20261218.txt) e [100k](../benchmarks/results/sqlbench-100k-20261218.txt).
