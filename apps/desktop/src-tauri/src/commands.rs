@@ -34,6 +34,14 @@ impl CmdError {
         CmdError { code, message }
     }
 
+    pub(crate) fn code(&self) -> &'static str {
+        self.code
+    }
+
+    pub(crate) fn message(&self) -> &str {
+        &self.message
+    }
+
     pub(crate) fn from_core(e: &CoreError) -> Self {
         // Detalhes internos de armazenamento não vão para a UI.
         let message = match e {
@@ -55,7 +63,7 @@ impl From<CoreError> for CmdError {
 
 type Res<T> = Result<T, CmdError>;
 
-fn unix_now() -> i64 {
+pub(crate) fn unix_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -503,6 +511,11 @@ pub async fn search(state: State<'_, AppState>, query: SearchQuery) -> Res<Searc
     })
     .await
     .map_err(|_| CmdError::new("internal", "Leitura interrompida.".into()))
+}
+
+#[tauri::command]
+pub async fn unread_conversations(state: State<'_, AppState>) -> Res<u32> {
+    with_store(&state, |s| s.unread_conversations())
 }
 
 #[tauri::command]

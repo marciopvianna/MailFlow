@@ -91,8 +91,8 @@ fn migrations_are_idempotent() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("m.sqlite3");
     let _ = std::fs::remove_file(&path);
-    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 10);
-    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 10);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 11);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 11);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -361,4 +361,65 @@ fn conversation_actions_are_local_and_undoable() {
     assert!(s.conversation_update(1, &into(9_999)).is_err());
     assert!(s.conversation_update(9_999_999, &into(target)).is_err());
     assert_eq!(s.conversation_get(1).unwrap().folder_id, None);
+}
+
+#[test]
+fn unread_badge_matches_the_unread_filter() {
+    let s = seeded(3_000);
+    let (mut n, mut cursor) = (0, None);
+    loop {
+        let p = s
+            .conversations_list(&ConversationQuery {
+                cursor,
+                limit: 100,
+                filter: ConversationFilter::Unread,
+                ..Default::default()
+            })
+            .unwrap();
+        n += p.items.len() as u32;
+        match p.next_cursor {
+            Some(c) => cursor = Some(c),
+            None => break,
+        }
+    }
+    assert!(n > 0);
+    assert_eq!(s.unread_conversations().unwrap(), n);
+}
+
+#[test]
+fn nested_folders_show_what_is_below() {
+    let s = seeded(3_000);
+    let mut parent = None;
+    let ids: Vec<i64> = (1..=5)
+        .map(|n| {
+            let f = s.folder_create(&format!("Nível {n}"), parent).unwrap();
+            parent = Some(f.id);
+            f.id
+        })
+        .collect();
+    assert!(s.folder_create("Nível 6", parent).is_err(), "limite");
+    s.conversation_update(
+        1,
+        &ConversationPatch {
+            folder_id: Some(Some(ids[3])),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let list = |folder: i64| -> Vec<i64> {
+        s.conversations_list(&ConversationQuery {
+            folder_id: Some(folder),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap()
+        .items
+        .iter()
+        .map(|c| c.id)
+        .collect()
+    };
+    for id in &ids[..4] {
+        assert_eq!(list(*id), vec![1]);
+    }
+    assert!(list(ids[4]).is_empty());
 }

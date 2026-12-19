@@ -405,10 +405,11 @@ impl Store {
             }
         }
         if let Some(folder) = q.folder_id {
-            sql.push_str(
-                " AND c.folder_id IN (SELECT id FROM folders WHERE id = ? OR parent_id = ?)",
-            );
-            args.extend([Value::Integer(folder), Value::Integer(folder)]);
+            sql.push_str(&format!(
+                " AND c.folder_id IN ({})",
+                crate::queries::FOLDER_AND_BELOW
+            ));
+            args.push(Value::Integer(folder));
         }
         if let Some(account) = q.account_id {
             sql.push_str(" AND c.account_id = ?");

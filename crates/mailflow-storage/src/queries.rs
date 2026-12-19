@@ -9,6 +9,13 @@ use rusqlite::{OptionalExtension, Row, params, params_from_iter};
 
 use crate::{Store, db_err};
 
+/// A pasta inclui as subpastas, em qualquer nível (ex.: Projetos > Aurora).
+pub(crate) const FOLDER_AND_BELOW: &str = "WITH RECURSIVE below(id) AS (SELECT ? UNION
+     SELECT f.id FROM folders f JOIN below ON f.parent_id = below.id) SELECT id FROM below";
+
+/// Níveis de pasta, contando a raiz.
+pub const MAX_FOLDER_DEPTH: u32 = 5;
+
 pub(crate) const CONV_COLS: &str = "id, account_id, title, participants, last_preview, last_at, unread, pinned, \
                          follow_up, has_attachment, folder_id, msg_count";
 
@@ -95,6 +102,15 @@ impl Store {
     }
 
     /// Lista de conversas por atividade recente, paginada por cursor.
+    /// Conversas com algo não lido, iguais às do filtro "Não lidas" em todas
+    /// as contas (Spam e Lixeira ficam de fora).
+    pub fn unread_conversations(&self) -> Result<u32, CoreError> {
+        self.conn
+            .prepare_cached("SELECT count(*) FROM conversations WHERE hidden = 0 AND unread > 0")
+            .and_then(|mut s| s.query_row([], |r| r.get(0)))
+            .map_err(db_err)
+    }
+
     pub fn conversations_list(
         &self,
         q: &ConversationQuery,
@@ -132,11 +148,7 @@ impl Store {
             }
         }
         if let Some(folder) = q.folder_id {
-            // A pasta inclui as subpastas diretas (ex.: Projetos > Aurora).
-            sql.push_str(
-                " AND folder_id IN (SELECT id FROM folders WHERE id = ? OR parent_id = ?)",
-            );
-            args.push(Value::Integer(folder));
+            sql.push_str(&format!(" AND folder_id IN ({FOLDER_AND_BELOW})"));
             args.push(Value::Integer(folder));
         }
         if let Some(account) = q.account_id {
@@ -363,16 +375,24 @@ impl Store {
     pub fn folder_create(&self, name: &str, parent_id: Option<i64>) -> Result<Folder, CoreError> {
         let name = validate_folder_name(name)?;
         if let Some(p) = parent_id {
-            let exists: bool = self
+            let depth: u32 = self
                 .conn
                 .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM folders WHERE id = ?1)",
+                    "WITH RECURSIVE up(id, parent_id) AS (
+                         SELECT id, parent_id FROM folders WHERE id = ?1 UNION
+                         SELECT f.id, f.parent_id FROM folders f JOIN up ON f.id = up.parent_id)
+                     SELECT count(*) FROM up",
                     [p],
                     |r| r.get(0),
                 )
                 .map_err(db_err)?;
-            if !exists {
+            if depth == 0 {
                 return Err(CoreError::NotFound);
+            }
+            if depth >= MAX_FOLDER_DEPTH {
+                return Err(CoreError::InvalidInput(format!(
+                    "as pastas vão até {MAX_FOLDER_DEPTH} níveis"
+                )));
             }
         }
         if self.sibling_name_taken(parent_id, &name, None)? {

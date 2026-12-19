@@ -22,6 +22,8 @@ pub const MAX_SECRET_BYTES: usize = 8 * 1024;
 pub enum SecretKind {
     Password,
     OAuthRefresh,
+    /// Chave de recuperação do backup; o UUID é o do backup.
+    BackupKey,
 }
 
 impl SecretKind {
@@ -29,6 +31,7 @@ impl SecretKind {
         match self {
             SecretKind::Password => "password",
             SecretKind::OAuthRefresh => "oauth-refresh",
+            SecretKind::BackupKey => "backup-key",
         }
     }
 }

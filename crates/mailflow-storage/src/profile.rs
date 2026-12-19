@@ -361,6 +361,53 @@ pub fn set_custom_root(standard_root: &Path, target: &Path) -> Result<(), CoreEr
     .map_err(io_err)
 }
 
+/// Anotação deixada num perfil restaurado: de onde ele veio.
+const RESTORED_NOTE: &str = "restored-from.txt";
+
+/// Passa a usar um perfil restaurado no próximo início. O perfil atual fica
+/// intacto e anotado, para que seja possível voltar a ele.
+pub fn adopt_restored_root(current: &DataLocation, target: &Path) -> Result<(), CoreError> {
+    let target = validate_root(target)?;
+    if !target.join("database").join("mailflow.sqlite3").is_file() {
+        return Err(CoreError::NotFound);
+    }
+    crate::eml::write_durable(
+        &target.join("config").join(RESTORED_NOTE),
+        current.root.to_string_lossy().as_bytes(),
+    )
+    .map_err(io_err)?;
+    point_to(&current.standard_root, &target)
+}
+
+/// Perfil que estava em uso antes da restauração, se este veio de uma e o
+/// anterior ainda existe.
+pub fn previous_root(current: &DataLocation) -> Option<PathBuf> {
+    let raw = fs::read_to_string(current.root.join("config").join(RESTORED_NOTE)).ok()?;
+    let p = validate_root(Path::new(raw.trim())).ok()?;
+    p.join("database")
+        .join("mailflow.sqlite3")
+        .is_file()
+        .then_some(p)
+}
+
+/// Volta, no próximo início, ao perfil anterior à restauração.
+pub fn return_to_previous(current: &DataLocation) -> Result<(), CoreError> {
+    let prev = previous_root(current).ok_or(CoreError::NotFound)?;
+    point_to(&current.standard_root, &prev)
+}
+
+fn point_to(standard_root: &Path, target: &Path) -> Result<(), CoreError> {
+    if target == standard_root {
+        return clear_custom_root(standard_root);
+    }
+    fs::create_dir_all(standard_root).map_err(io_err)?;
+    crate::eml::write_durable(
+        &standard_root.join(LOCATION_POINTER),
+        target.to_string_lossy().as_bytes(),
+    )
+    .map_err(io_err)
+}
+
 /// Remove o ponteiro e volta à pasta padrão no próximo início.
 pub fn clear_custom_root(standard_root: &Path) -> Result<(), CoreError> {
     match fs::remove_file(standard_root.join(LOCATION_POINTER)) {
@@ -552,6 +599,36 @@ mod tests {
         fs::remove_file(exe.join(PORTABLE_MARKER)).unwrap();
         clear_custom_root(&std_loc.standard_root).unwrap();
         assert_eq!(resolve(&inputs).unwrap().mode, DataMode::Standard);
+    }
+
+    #[test]
+    fn restored_profile_is_adopted_and_can_be_left() {
+        let base = tmp("restored");
+        let loc = |root: PathBuf| DataLocation {
+            root,
+            mode: DataMode::Standard,
+            standard_root: base.join("std"),
+        };
+        let old = loc(base.join("std"));
+        let new = loc(base.join("novo"));
+        for l in [&old, &new] {
+            fs::create_dir_all(l.root.join("config")).unwrap();
+            fs::create_dir_all(l.root.join("database")).unwrap();
+        }
+        fs::write(old.database_path(), b"x").unwrap();
+        assert!(adopt_restored_root(&old, &new.root).is_err(), "sem banco");
+        fs::write(new.database_path(), b"x").unwrap();
+        assert_eq!(previous_root(&old), None);
+        adopt_restored_root(&old, &new.root).unwrap();
+        let pointer = old.root.join(LOCATION_POINTER);
+        assert_eq!(
+            fs::read_to_string(&pointer).unwrap(),
+            new.root.to_string_lossy()
+        );
+        assert_eq!(previous_root(&new), Some(old.root.clone()));
+        return_to_previous(&new).unwrap();
+        assert!(!pointer.exists(), "a pasta padrão dispensa ponteiro");
+        assert!(new.database_path().is_file() && old.database_path().is_file());
     }
 
     #[test]

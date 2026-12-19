@@ -1,0 +1,15 @@
+BACKUP DO MAILFLOW
+
+Estes arquivos são a cópia criptografada dos seus e-mails. Não renomeie nem
+apague nada aqui: o MailFlow cuida da pasta.
+
+Para restaurar: abra o MailFlow, vá em Configurações > Backup e escolha
+"Restaurar de um backup". Você vai precisar da chave de recuperação, que NÃO
+está nesta pasta. Sem ela ninguém consegue abrir a cópia, nem o MailFlow.
+
+Sem o MailFlow: os arquivos usam o formato aberto age (age-encryption.org,
+versão 1.3 ou mais nova) e zstd. Com a chave salva em chave.txt:
+
+  age -d -i chave.txt packs/ARQUIVO.tar.zst.age | zstd -d | tar -x
+
+Cada .eml extraído abre em qualquer programa de e-mail.

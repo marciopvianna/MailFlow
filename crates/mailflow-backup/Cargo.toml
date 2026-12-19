@@ -1,0 +1,29 @@
+[package]
+name = "mailflow-backup"
+description = "Backup incremental criptografado e restauração do MailFlow"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mailflow-core.workspace = true
+mailflow-storage.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.11"
+hmac = "0.13"
+hkdf = "0.13"
+# Formato aberto age-encryption.org/v1: o backup abre também com a ferramenta `age`.
+age = { version = "0.13", default-features = false }
+zstd = { version = "0.14", default-features = false }
+tar = { version = "0.4", default-features = false }
+
+[dev-dependencies]
+rusqlite.workspace = true
+
+[lints]
+workspace = true

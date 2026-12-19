@@ -1,5 +1,6 @@
 //! Camada Tauri: estado da aplicação, início do perfil e registro dos commands.
 
+mod backup_cmds;
 mod commands;
 mod compose_cmds;
 mod mail_cmds;
@@ -18,7 +19,7 @@ use tauri::{Emitter, Manager, RunEvent};
 
 /// Marca de execução: se existir ao abrir, o último encerramento não foi limpo
 /// e a recuperação faz a varredura completa dos `.eml`.
-const RUNNING_MARKER: &str = ".running";
+pub(crate) const RUNNING_MARKER: &str = ".running";
 
 /// Sem rede no WebView: todo tráfego vai para um proxy inexistente, sem
 /// exceção para loopback. A UI só usa protocolos interceptados (ipc, asset,
@@ -73,6 +74,7 @@ pub struct AppState {
     pub signature_preview: Mutex<String>,
     /// Anexos escolhidos no diálogo, por identificador (caminhos ficam aqui).
     pub picked: compose_cmds::Picked,
+    pub backup: backup_cmds::BackupState,
 }
 
 /// Grava o resultado do autoteste em `logs/` e encerra o processo.
@@ -166,6 +168,7 @@ pub fn run() {
         selftest: selftest::SelfTest::from_env().map(Arc::new),
         signature_preview: Mutex::new(String::new()),
         picked: compose_cmds::Picked::default(),
+        backup: backup_cmds::BackupState::default(),
     };
 
     let app = tauri::Builder::default()
@@ -208,6 +211,7 @@ pub fn run() {
             }
             if app.state::<AppState>().selftest.is_none() {
                 mail_cmds::start_background(app.handle());
+                backup_cmds::start_background(app.handle());
             }
             // Recuperação fora da thread da janela; o resultado vira evento.
             let st = app.state::<AppState>();
@@ -268,6 +272,7 @@ pub fn run() {
             commands::folder_create,
             commands::folder_rename,
             commands::search,
+            commands::unread_conversations,
             commands::invites_range,
             commands::invite_respond,
             commands::settings_get,
@@ -288,6 +293,21 @@ pub fn run() {
             mail_cmds::mail_send,
             mail_cmds::mail_outgoing,
             mail_cmds::mail_outgoing_decide,
+            backup_cmds::backup_status,
+            backup_cmds::backup_setup,
+            backup_cmds::backup_run,
+            backup_cmds::backup_verify,
+            backup_cmds::backup_cancel,
+            backup_cmds::backup_set_frequency,
+            backup_cmds::backup_forget,
+            backup_cmds::backup_key_show,
+            backup_cmds::backup_key_save,
+            backup_cmds::backup_key_confirm,
+            backup_cmds::backup_restore_points,
+            backup_cmds::backup_restore_preview,
+            backup_cmds::backup_restore_run,
+            backup_cmds::backup_restore_adopt,
+            backup_cmds::backup_restore_undo,
             commands::selftest_info,
             commands::selftest_canary,
             commands::selftest_finish,
