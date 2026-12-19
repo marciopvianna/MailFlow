@@ -128,6 +128,19 @@ CPU ociosa ≤ 0,07 %. Picos por fase em `small`: conversa de 500 mensagens 110,
 Leitura: +1,5 a +3 MB na mediana, dentro da variação entre execuções, mas o cenário `small` passou da meta de 120 MB na mediana. Não oculto: a meta de 1 conta / 1.000 e-mails está **estourada por 1,7 MB** nesta medição. A redução sem mexer na interface continua sendo `--disable-gpu` (cerca de −18 MB, medido na Fase 0; custo de CPU e fluidez não medido). Decisão do usuário pendente.
 
 **Medição pontual com conta real de teste** (GreenMail, release, depois de cadastrar, sincronizar 12 mensagens, enviar e desconectar pela UI; sem o roteiro do benchmark): 7 processos, **107 MB** de working set privado somado, mesmo método do script. Conta Gmail real (build de desenvolvimento, durante a primeira sincronização de cerca de 14,5 mil mensagens, amostras a cada 5–8 s): cerca de **129 MB** em regime, pico observado **149 MB** (núcleo Rust 12–41 MB). Medição pontual, sem o script; repetir no release.
+## Fase 3: medição de fechamento (2026-12-19)
+
+Release com tudo da Fase 3, Windows 10, 2.000 mensagens sintéticas, sem conta conectada, uma execução com três leituras:
+
+| Medida | Resultado |
+|---|---|
+| Working set privado, 7 processos (incluindo o WebView) | 78,7 MB |
+| Private bytes | 200,9 MB |
+
+As três leituras saíram iguais, com o app ocioso; não há mediana de várias execuções nem pico em uso. Isolamento do visualizador: 0 requisições, 0 pré-conexões e 0 chamadas IPC no modo de produção.
+
+Numa cópia de um banco real com 14.595 mensagens: migration 0010 em 0,01 s; atualização dos contatos 63 ms (mediana); sugestão de endereço 0,3 ms. Sincronização do Gmail sem novidades: 12,1 s e 11,9 s.
+
 ## Consultas SQLite
 
 [`mailflow-sqlbench`](../crates/mailflow-storage/src/bin/mailflow-sqlbench.rs), em release, 50 execuções por consulta depois de um aquecimento. Saídas completas: [50k](../benchmarks/results/sqlbench-50k-20261218.txt) e [100k](../benchmarks/results/sqlbench-100k-20261218.txt).
