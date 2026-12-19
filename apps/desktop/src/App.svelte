@@ -20,6 +20,7 @@
   import { listen } from '@tauri-apps/api/event';
   import { mark, runBench } from './lib/bench';
   import {
+    ALL_CONVERSATIONS,
     accountsList,
     benchEnabled,
     conversationGet,
@@ -50,6 +51,7 @@
     type ConversationSummary,
     type DatasetInfo,
     type Folder,
+    type ListView,
     type Settings as AppSettings,
     type SyncProgress,
     type IndexProgress,
@@ -61,7 +63,7 @@
   let ready = $state(false);
   let fatal = $state<string | null>(null);
   let dataset = $state<DatasetInfo | null>(null);
-  let settings = $state<AppSettings>({ theme: 'system', density: 'normal', rail_collapsed: false, context_open: false, list_width: 0 });
+  let settings = $state<AppSettings>({ theme: 'system', density: 'normal', rail_collapsed: false, context_open: false, list_width: 0, list: ALL_CONVERSATIONS });
   let resizing = $state(false);
   let folders = $state<Folder[]>([]);
   let accounts = $state<Account[]>([]);
@@ -73,7 +75,7 @@
   $effect(() => {
     if (!resizing && settings.list_width !== LIST_COMPACT) fullWidth = settings.list_width;
   });
-  let folderId = $state<number | null>(null);
+  const folderId = $derived(settings.list.folder_id);
   let wide = $state(false);
   let agendaMode = $state<'list' | 'month'>('list');
   let conversation = $state<ConversationSummary | null>(null);
@@ -218,11 +220,17 @@
     else root.dataset.theme = settings.theme;
   });
 
+  let settingsSeq = 0;
+  const setList = (patch: Partial<ListView>) => patchSettings({ list: { ...settings.list, ...patch } });
+
   async function patchSettings(patch: Partial<AppSettings>) {
     const next = { ...settings, ...patch };
+    const n = ++settingsSeq;
     settings = next;
     try {
-      settings = await settingsUpdate(next);
+      const saved = await settingsUpdate(next);
+      // Uma escolha mais nova já está na tela: a resposta desta não a desfaz.
+      if (n === settingsSeq) settings = saved;
     } catch (e) {
       console.error(errorMessage(e));
     }
@@ -271,8 +279,13 @@
   }
 
   function nav(v: View, f: number | null) {
+    // Voltar de outra tela mantém o que a lista mostrava. Dentro de Conversas,
+    // o botão volta a todas as pastas; o filtro continua.
+    if (v === 'conv' && (f !== null || view === 'conv')) {
+      listRef?.leaveDrafts();
+      if (settings.list.folder_id !== f || settings.list.mailbox_id !== null) void setList({ folder_id: f, mailbox_id: null });
+    }
     view = v;
-    folderId = f;
     if (v === 'conv') wide = false;
   }
 
@@ -436,13 +449,13 @@
           bind:this={listRef}
           {accounts}
           {folders}
-          {folderId}
+          view={settings.list}
+          onview={setList}
           density={settings.density}
           compact={listCompact}
           onexpand={() => patchSettings({ list_width: fullWidth })}
           selectedId={conversation?.id ?? null}
           onopen={openConversation}
-          onfolder={(id) => nav('conv', id)}
           ondraft={openDraft}
           menuFor={conversationMenu}
           onmove={moveConversation}

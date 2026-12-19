@@ -8,16 +8,20 @@
   import { draftsChanged } from '../lib/drafts.svelte';
   import { startDrag } from '../lib/drag.svelte';
   import {
+    ALL_CONVERSATIONS,
     conversationsList,
     draftDelete,
     draftsList,
     errorMessage,
+    filterCounts,
     search,
     serverFolders,
     type Account,
     type ConversationFilter,
     type ConversationSummary,
     type Density,
+    type FilterCounts,
+    type ListView,
     type DraftSummary,
     type Folder,
     type SearchHit,
@@ -27,27 +31,28 @@
   let {
     accounts,
     folders,
-    folderId,
+    view,
+    onview,
     density,
     compact,
     onexpand,
     selectedId,
     onopen,
-    onfolder,
     ondraft,
     menuFor,
     onmove,
   }: {
     accounts: Account[];
     folders: Folder[];
-    folderId: number | null;
+    /** Filtro, conta e pastas em uso; quem guarda é o App. */
+    view: ListView;
+    onview: (patch: Partial<ListView>) => Promise<void> | void;
     density: Density;
     /** Encolhida: só iniciais, horário e não lidas. */
     compact: boolean;
     onexpand: () => Promise<void> | void;
     selectedId: number | null;
     onopen: (id: number, messageId?: number) => void;
-    onfolder: (id: number | null) => void;
     ondraft: (d: DraftSummary) => void;
     /** Ações de uma conversa (fixar, acompanhar, mover). */
     menuFor: (c: ConversationSummary) => MenuItem[];
@@ -64,8 +69,10 @@
     ['attachment', 'Com anexos'],
   ];
 
-  let filter = $state<ConversationFilter>('all');
-  let accountId = $state<number | null>(null);
+  const filter = $derived(view.filter);
+  const accountId = $derived(view.account_id);
+  const folderId = $derived(view.folder_id);
+  const mailboxId = $derived(view.mailbox_id);
   let items = $state<ConversationSummary[]>([]);
   let cursor: string | null = null;
   let done = $state(false);
@@ -76,10 +83,10 @@
   let scroller = $state<HTMLDivElement>();
   let scrollTop = $state(0);
   let viewport = $state(600);
-  let menuOpen = $state(false);
-  let mailbox = $state<ServerFolder | null>(null);
-  let boxes = $state<ServerFolder[] | null>(null);
-  let boxesError = $state<string | null>(null);
+  let menu = $state.raw<{ kind: 'filter' | 'folder' | 'server'; anchor: HTMLElement } | null>(null);
+  let boxes = $state.raw<ServerFolder[]>([]);
+  let counts = $state.raw<FilterCounts | null>(null);
+  const mailbox = $derived(boxes.find((b) => b.id === mailboxId) ?? null);
 
   /** "Rascunhos" escolhido no menu: a lista mostra os rascunhos. */
   let showDrafts = $state(false);
@@ -135,10 +142,10 @@
   const range = $derived(fixedRange(scrollTop, viewport, rowH, items.length));
   const visible = $derived(items.slice(range.start, range.end));
   const title = $derived(
-    showDrafts ? 'Rascunhos' : mailbox?.label ?? (folderId === null ? 'Conversas' : (folders.find((f) => f.id === folderId)?.name ?? 'Pasta')),
+    showDrafts ? 'Rascunhos' : mailboxId !== null ? (mailbox?.label ?? 'Pasta do servidor') : (folderId === null ? 'Conversas' : (folders.find((f) => f.id === folderId)?.name ?? 'Pasta')),
   );
-  const narrowed = $derived(filter !== 'all' || accountId !== null || mailbox !== null || folderId !== null || hits !== null || showDrafts);
-  const scoped = $derived(mailbox !== null || folderId !== null);
+  const narrowed = $derived(filter !== 'all' || accountId !== null || mailboxId !== null || folderId !== null || hits !== null || showDrafts);
+  const scoped = $derived(mailboxId !== null || folderId !== null);
   const acctById = $derived(new Map(accounts.map((a) => [a.id, a])));
 
   async function loadMore() {
@@ -146,7 +153,7 @@
     loading = true;
     const gen = generation;
     try {
-      const page = await conversationsList({ cursor, filter, folder_id: folderId, account_id: accountId, mailbox_id: mailbox?.id ?? null, limit: PAGE });
+      const page = await conversationsList({ cursor, filter, folder_id: folderId, account_id: accountId, mailbox_id: mailboxId, limit: PAGE });
       if (gen !== generation) return;
       items = items.concat(page.items);
       cursor = page.next_cursor;
@@ -177,7 +184,7 @@
     void filter;
     void folderId;
     void accountId;
-    void mailbox;
+    void mailboxId;
     untrack(() => {
       showDrafts = false;
       reload();
@@ -186,22 +193,89 @@
     });
   });
 
-  // Pastas do servidor: recarregadas a cada abertura do menu (contagens mudam com a sincronização).
-  async function toggleMenu() {
-    menuOpen = !menuOpen;
-    if (!menuOpen) return;
+  const filterLabel = $derived(FILTERS.find(([v]) => v === filter)![1]);
+  const filtered = $derived(filter !== 'all' && !showDrafts);
+
+  /** Nome e contagem das pastas do servidor (mudam com a sincronização). */
+  async function loadBoxes() {
     try {
       boxes = await serverFolders();
-      boxesError = null;
+      // A pasta guardada não existe mais.
+      if (mailboxId !== null && !boxes.some((b) => b.id === mailboxId)) void onview({ mailbox_id: null });
     } catch (e) {
-      boxesError = errorMessage(e);
+      error = errorMessage(e);
     }
   }
+  $effect(() => {
+    if (mailboxId !== null) untrack(() => !mailbox && void loadBoxes());
+  });
 
-  function pickMailbox(b: ServerFolder | null) {
+  function openFilters(anchor: HTMLElement) {
+    if (menu) return void (menu = null);
+    menu = { kind: 'filter', anchor };
+    counts = null;
+    filterCounts(view)
+      .then((c) => (counts = c))
+      .catch((e) => (error = errorMessage(e)));
+  }
+
+  function openFolders(anchor: HTMLElement) {
+    menu = menu ? null : { kind: 'folder', anchor };
+  }
+
+  async function openServerFolders(anchor: HTMLElement) {
+    await loadBoxes();
+    menu = { kind: 'server', anchor };
+  }
+
+  /** Sai dos rascunhos; o resto da escolha fica como estava. */
+  export function leaveDrafts() {
     showDrafts = false;
-    mailbox = b;
-    menuOpen = false;
+  }
+
+  function choose(patch: Partial<ListView>) {
+    showDrafts = false;
+    void onview(patch);
+  }
+
+  const num = (n: number) => (n > 0 ? n.toLocaleString('pt-BR') : undefined);
+
+  function menuItems(kind: 'filter' | 'folder' | 'server', anchor: HTMLElement): MenuItem[] {
+    if (kind === 'folder')
+      return [
+        { label: 'Todas as conversas', checked: !showDrafts && !scoped, run: () => choose({ folder_id: null, mailbox_id: null }) },
+        ...folderTree(folders).map(({ folder: f, depth }): MenuItem => ({
+          label: f.name,
+          indent: depth - 1,
+          // A pasta mostra também o que está nas de dentro.
+          hint: num(folders.reduce((n, x) => n + (isInside(folders, x.id, f.id) ? x.conversation_count : 0), 0)),
+          checked: !showDrafts && folderId === f.id,
+          run: () => choose({ folder_id: f.id, mailbox_id: null }),
+        })),
+      ];
+    if (kind === 'server')
+      return boxes.length === 0
+        ? [{ label: 'Nenhuma pasta sincronizada ainda', run: () => {} }]
+        : [
+            { label: 'Todas as conversas', checked: !showDrafts && mailboxId === null, run: () => choose({ mailbox_id: null }) },
+            ...boxes.map((b, i): MenuItem => ({
+              group: i === 0 || boxes[i - 1].account_id !== b.account_id ? (accounts.length > 1 ? (acctById.get(b.account_id)?.address ?? 'Conta') : '') : undefined,
+              label: b.label,
+              hint: b.unread > 0 ? `${num(b.unread)} ${b.unread === 1 ? 'não lida' : 'não lidas'}` : num(b.conversations),
+              checked: !showDrafts && mailboxId === b.id,
+              run: () => choose({ mailbox_id: b.id, folder_id: null }),
+            })),
+          ];
+    return [
+      ...FILTERS.map(([v, label]): MenuItem => ({
+        label,
+        hint: v === 'all' || !counts ? undefined : num(counts[v]),
+        checked: !showDrafts && filter === v,
+        run: () => choose({ filter: v }),
+      })),
+      { group: '', label: 'Rascunhos', hint: num(drafts.length), checked: showDrafts, run: () => { clearSearch(); showDrafts = true; } },
+      { label: 'Pastas do servidor…', hint: mailbox?.label, run: () => void openServerFolders(anchor) },
+    ];
   }
 
   function onscroll() {
@@ -247,7 +321,8 @@
         cursor: more ? hitsCursor : null,
         account_id: accountId,
         folder_id: folderId,
-        mailbox_id: mailbox?.id ?? null,
+        mailbox_id: mailboxId,
+        filter,
         tz_offset_min: -new Date().getTimezoneOffset(),
         limit: 50,
       });
@@ -313,15 +388,21 @@
   {:else}
   <div class="lh">
     <div class="lt">
-      <h2>{title}</h2>
+      <h2>
+        {#if folders.length > 0}
+          <button class="pick" title="Escolher pasta" aria-haspopup="menu" aria-expanded={menu?.kind === 'folder'} onclick={(e) => openFolders(e.currentTarget)}>
+            <span>{title}</span><Icon name="down" size={17} />
+          </button>
+        {:else}{title}{/if}
+      </h2>
       {#if accounts.length > 1}
-        <select class="acct" aria-label="Conta" bind:value={accountId}>
-          <option value={null}>Todas as contas</option>
+        <select class="acct" aria-label="Conta" value={accountId} onchange={(e) => choose({ account_id: e.currentTarget.value ? Number(e.currentTarget.value) : null })}>
+          <option value="">Todas as contas</option>
           {#each accounts as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
         </select>
       {/if}
     </div>
-    <label class="search">
+    <div class="search">
       <Icon name="search" size={17} />
       <input placeholder={scoped ? `Buscar em ${title}` : 'Buscar em todas as mensagens'}
         aria-label="Buscar"
@@ -334,65 +415,11 @@
       {#if q}
         <button class="ib" title="Limpar busca" onclick={clearSearch}><Icon name="x" size={15} /></button>
       {/if}
-    </label>
-    <div class="fchips" aria-label="Pastas">
-      <button class="chip" class:on={folderId === null} onclick={() => onfolder(null)}>Todas</button>
-      {#each folderTree(folders) as { folder: f, path } (f.id)}
-        <button class="chip" class:on={folderId === f.id} onclick={() => onfolder(f.id)}>{path}</button>
-      {/each}
+      <button class="fbtn" class:on={filtered} title={filtered ? `Filtro: ${filterLabel}` : 'Filtrar'} aria-label={filtered ? `Filtro: ${filterLabel}` : 'Filtrar'}
+        aria-haspopup="menu" aria-expanded={menu?.kind === 'filter'} onclick={(e) => openFilters(e.currentTarget)}>
+        <Icon name="filter" size={17} />{#if filtered}<span>{filterLabel}</span>{/if}
+      </button>
     </div>
-    {#if hits !== null && mailbox}
-      <div class="chips">
-        <button class="chip on" onclick={() => pickMailbox(null)} aria-label="Buscar fora de {mailbox.label}">
-          Em {mailbox.label} <Icon name="x" size={13} />
-        </button>
-      </div>
-    {/if}
-    {#if hits === null}
-      <div class="chips" role="toolbar" aria-label="Filtros">
-        {#each FILTERS as [v, label] (v)}
-          <button class="chip" class:on={filter === v && !showDrafts} aria-pressed={filter === v && !showDrafts}
-            onclick={() => { filter = v; showDrafts = false; }}>{label}</button>
-        {/each}
-        <button class="chip" class:on={mailbox !== null || showDrafts} aria-expanded={menuOpen} aria-haspopup="menu" onclick={toggleMenu}>
-          {showDrafts ? 'Rascunhos' : mailbox ? mailbox.label : 'Mais'}
-        </button>
-        {#if mailbox || showDrafts}
-          <button class="chip clear" title="Voltar às conversas" aria-label="Voltar às conversas" onclick={() => pickMailbox(null)}>
-            <Icon name="x" size={13} />
-          </button>
-        {/if}
-        {#if menuOpen}
-          <div class="menu boxes" role="menu">
-            <button role="menuitemradio" aria-checked={showDrafts} class:on={showDrafts} onclick={() => { mailbox = null; menuOpen = false; void tick().then(() => (showDrafts = true)); }}>
-              <span>Rascunhos</span><small>{drafts.length}</small>
-            </button>
-            <hr />
-            <p>Pastas do servidor</p>
-            {#if boxesError}
-              <p role="alert">{boxesError}</p>
-            {:else if boxes === null}
-              <p>Carregando…</p>
-            {:else if boxes.length === 0}
-              <p>Nenhuma pasta sincronizada ainda.</p>
-            {:else}
-              <button role="menuitemradio" aria-checked={mailbox === null} class:on={mailbox === null} onclick={() => pickMailbox(null)}>
-                <span>Todas as conversas</span>
-              </button>
-              {#each boxes as b, i (b.id)}
-                {#if accounts.length > 1 && (i === 0 || boxes[i - 1].account_id !== b.account_id)}
-                  <hr /><p>{acctById.get(b.account_id)?.address ?? 'Conta'}</p>
-                {/if}
-                <button role="menuitemradio" aria-checked={mailbox?.id === b.id} class:on={mailbox?.id === b.id} onclick={() => pickMailbox(b)}>
-                  <span>{b.label}</span>
-                  <small>{b.unread > 0 ? `${b.unread} não lidas · ` : ''}{b.conversations}</small>
-                </button>
-              {/each}
-            {/if}
-          </div>
-        {/if}
-      </div>
-    {/if}
   </div>
   {/if}
 
@@ -405,7 +432,7 @@
       {/if}
       {#if hits.length === 0 && !searching}
         <div class="empty">
-          <p>Nenhuma mensagem encontrada para “{q.trim()}”{scoped ? ` em ${title}` : ''}.</p>
+          <p>Nenhuma mensagem encontrada para “{q.trim()}”{scoped ? ` em ${title}` : ''}{filtered ? `, só em “${filterLabel}”` : ''}.</p>
           <p>Para refinar: <code>de:ana</code> <code>para:bia</code> <code>assunto:proposta</code> <code>anexo:nota</code>
             <code>tem:anexo</code> <code>depois:01/2026</code> <code>antes:31/12/2026</code> <code>"frase exata"</code></p>
         </div>
@@ -478,9 +505,17 @@
         {/if}
       </div>
       {#if done && items.length === 0}
-        <div class="empty">Nenhuma conversa aqui. Troque o filtro ou a pasta.</div>
+        <div class="empty">
+          <p>Nenhuma conversa aqui{filtered ? ` com o filtro “${filterLabel}”` : ''}.</p>
+          {#if narrowed}<button class="more-btn" onclick={() => choose(ALL_CONVERSATIONS)}>Mostrar todas</button>{/if}
+        </div>
       {/if}
     </div>
+  {/if}
+  {#if menu}
+    {#key menu}
+      <MessageMenu anchor={menu.anchor} items={menuItems(menu.kind, menu.anchor)} width={260} alignEnd={menu.kind !== 'folder'} label={menu.kind === 'filter' ? 'Filtros' : 'Pastas'} onclose={() => (menu = null)} />
+    {/key}
   {/if}
   {#if rowMenu}
     {#key rowMenu}

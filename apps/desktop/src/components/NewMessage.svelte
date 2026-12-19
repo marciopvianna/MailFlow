@@ -155,7 +155,7 @@
   }
 
   function close() {
-    if (saved) onnotice('Rascunho guardado. Ele fica em Mais, Rascunhos.');
+    if (saved) onnotice('Rascunho guardado. Ele fica no filtro da lista, em Rascunhos.');
     onclose();
   }
 
@@ -179,7 +179,7 @@
 <section class="conv nm-pane" aria-label="Nova mensagem" {onkeydown}>
   <header class="th">
     <div class="grow"><h3>Nova mensagem</h3><p>{from ? `De ${from.settings.email}` : ' '}</p></div>
-    <button class="tb" title="O rascunho fica guardado em Mais, Rascunhos" onclick={close}>Fechar</button>
+    <button class="tb" title="O rascunho fica guardado no filtro da lista, em Rascunhos" onclick={close}>Fechar</button>
   </header>
   <div class="cmp-fields">
     {#if accounts && accounts.length > 1}

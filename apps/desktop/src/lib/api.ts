@@ -120,7 +120,17 @@ export interface Settings {
   context_open: boolean;
   /** Largura da lista em pixels; 0 = padrão. */
   list_width: number;
+  list: ListView;
 }
+
+/** O que a lista mostra; guardado para reabrir como estava. */
+export interface ListView {
+  filter: ConversationFilter;
+  account_id: number | null;
+  folder_id: number | null;
+  mailbox_id: number | null;
+}
+export const ALL_CONVERSATIONS: ListView = { filter: 'all', account_id: null, folder_id: null, mailbox_id: null };
 
 export interface DatasetInfo {
   synthetic: boolean;
@@ -152,6 +162,8 @@ export const conversationsList = (query: {
   mailbox_id?: number | null;
   limit: number;
 }) => invoke<Page<ConversationSummary>>('conversations_list', { query });
+export type FilterCounts = Record<Exclude<ConversationFilter, 'all'>, number>;
+export const filterCounts = (view: ListView) => invoke<FilterCounts>('filter_counts', { query: { ...view, limit: 1 } });
 /** Pasta ou marcador do servidor (filtro da lista; não é pasta da barra lateral). */
 export interface ServerFolder {
   id: number;
@@ -293,6 +305,7 @@ export const search = (query: {
   account_id: number | null;
   folder_id: number | null;
   mailbox_id: number | null;
+  filter: ConversationFilter;
   tz_offset_min: number;
   limit: number;
 }) => invoke<SearchPage>('search', { query });
@@ -614,6 +627,45 @@ export interface BackupDone {
   added: number;
   problems: number;
 }
+
+export type ImportOrigin = 'thunderbird' | 'files' | 'folder';
+export interface ImportRunning {
+  stage: 'scan' | 'import';
+  done: number;
+  total: number;
+}
+/** Pasta de origem com mensagens. */
+export interface ImportGroup {
+  name: string;
+  messages: number;
+  bytes: number;
+  skip: boolean;
+}
+export interface ImportStatus {
+  running: ImportRunning | null;
+  groups: ImportGroup[];
+  thunderbird: boolean;
+}
+export interface ImportReport {
+  added: number;
+  existing: number;
+  deleted: number;
+  invalid: number;
+  unreadable_files: number;
+  cancelled: boolean;
+}
+export interface ImportDone {
+  stage: ImportRunning['stage'];
+  error: string | null;
+  message: string | null;
+  report: ImportReport | null;
+}
+export const importStatus = () => invoke<ImportStatus>('import_status');
+export const importPick = (origin: ImportOrigin) => invoke<boolean>('import_pick', { origin });
+export const importRun = (chosen: number[], accountId: string | null, email: string, folderId: number | null) =>
+  invoke<void>('import_run', { chosen, accountId, email, folderId });
+export const importCancel = () => invoke<void>('import_cancel');
+export const importClear = () => invoke<void>('import_clear');
 
 export interface RestorePoint {
   backup: number;

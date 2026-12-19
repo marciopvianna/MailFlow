@@ -3,6 +3,7 @@
 mod backup_cmds;
 mod commands;
 mod compose_cmds;
+mod import_cmds;
 mod mail_cmds;
 mod selftest;
 mod viewer;
@@ -75,6 +76,7 @@ pub struct AppState {
     /// Anexos escolhidos no diálogo, por identificador (caminhos ficam aqui).
     pub picked: compose_cmds::Picked,
     pub backup: backup_cmds::BackupState,
+    pub import: import_cmds::ImportState,
 }
 
 /// Grava o resultado do autoteste em `logs/` e encerra o processo.
@@ -169,6 +171,7 @@ pub fn run() {
         signature_preview: Mutex::new(String::new()),
         picked: compose_cmds::Picked::default(),
         backup: backup_cmds::BackupState::default(),
+        import: import_cmds::ImportState::default(),
     };
 
     let app = tauri::Builder::default()
@@ -273,6 +276,7 @@ pub fn run() {
             commands::folder_rename,
             commands::search,
             commands::unread_conversations,
+            commands::filter_counts,
             commands::invites_range,
             commands::invite_respond,
             commands::settings_get,
@@ -308,6 +312,11 @@ pub fn run() {
             backup_cmds::backup_restore_run,
             backup_cmds::backup_restore_adopt,
             backup_cmds::backup_restore_undo,
+            import_cmds::import_status,
+            import_cmds::import_pick,
+            import_cmds::import_run,
+            import_cmds::import_cancel,
+            import_cmds::import_clear,
             commands::selftest_info,
             commands::selftest_canary,
             commands::selftest_finish,

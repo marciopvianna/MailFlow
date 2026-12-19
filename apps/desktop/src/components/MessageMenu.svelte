@@ -6,8 +6,10 @@
     hint?: string;
     /** Opção em uso; quando definido, o menu é de escolha única. */
     checked?: boolean;
-    /** Título antes deste item (começa um grupo). */
+    /** Começa um grupo: linha antes do item, com título se não for vazio. */
     group?: string;
+    /** Recuo de subpasta, a partir de 0. */
+    indent?: number;
     run: () => void;
   }
 </script>
@@ -23,6 +25,8 @@
     at = null,
     items,
     label = 'Opções da mensagem',
+    width = 220,
+    alignEnd = false,
     onclose,
   }: {
     anchor: HTMLElement;
@@ -30,6 +34,9 @@
     at?: { x: number; y: number } | null;
     items: MenuItem[];
     label?: string;
+    width?: number;
+    /** Alinha à direita do botão, abrindo para a esquerda. */
+    alignEnd?: boolean;
     onclose: () => void;
   } = $props();
 
@@ -42,7 +49,7 @@
     const w = menu!.offsetWidth;
     const h = menu!.offsetHeight;
     const up = a.bottom + GAP + h > window.innerHeight - GAP;
-    const toLeft = a.left + w > window.innerWidth - GAP;
+    const toLeft = alignEnd || a.left + w > window.innerWidth - GAP;
     pos = {
       left: Math.max(GAP, toLeft ? a.right - w : a.left),
       top: Math.max(GAP, up ? a.top - GAP - h : a.bottom + GAP),
@@ -99,6 +106,7 @@
   tabindex="-1"
   aria-label={label}
   bind:this={menu}
+  style:width="{width}px"
   style:left="{pos.left}px"
   style:top="{pos.top}px"
   style:transform-origin={pos.origin}
@@ -106,12 +114,13 @@
   transition:pop|global
 >
   {#each items as it, i (i)}
-    {#if it.group}<hr /><p>{it.group}</p>{/if}
+    {#if it.group !== undefined}<hr />{#if it.group}<p>{it.group}</p>{/if}{/if}
     <button
       role={it.checked === undefined ? 'menuitem' : 'menuitemradio'}
       aria-checked={it.checked}
       tabindex="-1"
       title={it.title}
+      style:padding-left={it.indent ? `${10 + it.indent * 18}px` : null}
       onclick={() => pick(it)}
     >
       <span>{it.label}</span>{#if it.hint}<small>{it.hint}</small>{/if}

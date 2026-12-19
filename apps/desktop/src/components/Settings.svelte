@@ -24,6 +24,7 @@
   import { when } from '../lib/backup';
   import Accounts from './Accounts.svelte';
   import Backup from './Backup.svelte';
+  import Import from './Import.svelte';
   import Icon, { type IconName } from '../lib/Icon.svelte';
 
   let {
@@ -87,7 +88,7 @@
     !backup ? 'Cópia criptografada' : backup.running ? 'Em andamento' : !backup.target ? 'Ainda não configurado' : backupAttention ? 'Precisa de você' : backup.target.last_ok_at ? `Último: ${when(backup.target.last_ok_at).toLowerCase()}` : 'Ainda sem cópia',
   );
 
-  type Section = 'accounts' | 'look' | 'storage' | 'backup' | 'privacy' | 'about';
+  type Section = 'accounts' | 'look' | 'storage' | 'backup' | 'import' | 'privacy' | 'about';
   let section = $state<Section>('accounts');
   let body = $state<HTMLDivElement>();
   let changing = $state(false);
@@ -98,6 +99,7 @@
     ['look', 'theme', 'Aparência', `${THEMES.find(([v]) => v === settings.theme)![1]}, espaço ${DENSITIES.find(([v]) => v === settings.density)![1].toLowerCase()}`],
     ['storage', 'disk', 'Armazenamento', storage ? `${fileSize(used)} neste computador` : 'Pasta de dados'],
     ['backup', 'shield', 'Backup', backupState],
+    ['import', 'save', 'Importar', 'EML, MBOX e Thunderbird'],
     ['privacy', 'lock', 'Privacidade', 'Senhas no cofre do sistema'],
     ['about', 'info', 'Sobre', info ? `Versão ${info.version}` : 'MailFlow'],
   ]);
@@ -300,6 +302,8 @@
       {/if}
     {:else if section === 'backup'}
       <Backup status={backup} onchange={loadBackup} />
+    {:else if section === 'import'}
+      <Import />
     {:else if section === 'privacy'}
       <header class="sh"><div><h2>Privacidade</h2><p>O que o MailFlow guarda e o que ele nunca faz.</p></div></header>
       <div class="rw"><span class="rl">Senhas</span>

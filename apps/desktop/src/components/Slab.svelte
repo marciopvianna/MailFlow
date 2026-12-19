@@ -242,7 +242,7 @@
     {/if}
   </button>
   {#if collapsed}
-    <button class="nav" class:on={folderId !== null} title="Pastas" onclick={ontoggle}><Icon name="fold" /></button>
+    <button class="nav" class:on={view === 'conv' && folderId !== null} title="Pastas" onclick={ontoggle}><Icon name="fold" /></button>
   {/if}
 
   <div class="grp">

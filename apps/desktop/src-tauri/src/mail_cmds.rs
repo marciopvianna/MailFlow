@@ -509,8 +509,8 @@ pub fn start_background(app: &AppHandle) {
     );
     // Conversas de mensagens já guardadas (ex.: baixadas antes da Fase 3).
     if let Ok(s) = store.lock() {
-        for a in s.mail_accounts().unwrap_or_default() {
-            spawn_index(&handle, &engine, &busy, &a.account.id);
+        for id in s.indexable_accounts().unwrap_or_default() {
+            spawn_index(&handle, &engine, &busy, &id);
         }
     }
     tauri::async_runtime::spawn(async move {

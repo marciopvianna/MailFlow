@@ -130,6 +130,14 @@ pub async fn conversations_list(
     with_store(&state, |s| s.conversations_list(&query))
 }
 
+#[tauri::command]
+pub async fn filter_counts(
+    state: State<'_, AppState>,
+    query: ConversationQuery,
+) -> Res<mailflow_core::FilterCounts> {
+    with_store(&state, |s| s.filter_counts(&query))
+}
+
 fn folder_dto(r: mailflow_storage::threads::ServerFolderRow) -> ServerFolder {
     let m = r.mailbox;
     ServerFolder {
