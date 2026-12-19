@@ -252,6 +252,7 @@ svg { flex: none; }
 
 .inv {
   display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; min-width: 320px; max-width: 440px;
+  margin-top: 6px;
   background: var(--mf-received); border: 1px solid var(--mf-line); border-radius: 12px; padding: 12px;
 }
 .leaf { width: 48px; border-radius: 8px; overflow: hidden; text-align: center; border: 1px solid var(--mf-line); align-self: start; background: var(--mf-paper); }
@@ -261,6 +262,9 @@ svg { flex: none; }
 .ii b { font-size: 15px; font-weight: 800; }
 .ii span { font-size: 14px; }
 .ii small { font-size: 12.5px; color: var(--mf-ink-2); margin-top: 3px; }
+.inv.off .ii b, .inv.off .when, .cut { text-decoration: line-through; }
+.inv .hint { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.why { font-size: 13px; color: var(--mf-ink-2); }
 .rsvp { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--mf-line); padding-top: 10px; }
 .rb { border: 1px solid var(--mf-line); background: none; border-radius: 8px; padding: 6px 14px; font-weight: 700; font-size: 14px; min-height: 36px; }
 .rb:hover { background: var(--mf-hover); }
@@ -268,9 +272,10 @@ svg { flex: none; }
 .done { display: flex; gap: 6px; align-items: center; font-weight: 700; font-size: 14px; }
 .lnk { border: 0; background: none; color: var(--mf-ink-2); text-decoration: underline; text-underline-offset: 3px; font-size: 13px; margin-left: auto; min-height: 32px; }
 .ev {
-  align-self: center; display: flex; gap: 8px; align-items: center; margin-top: 6px;
+  display: flex; gap: 8px; align-items: center;
   font-size: 13px; color: var(--mf-ink-2); background: var(--mf-paper); border: 1px solid var(--mf-line); border-radius: 999px; padding: 3px 12px;
 }
+.ev .lnk { min-height: 24px; }
 
 .hint { font-size: 12px; color: var(--mf-ink-2); padding: 2px 4px 0; }
 .hint.bad { color: var(--mf-danger); }
@@ -330,6 +335,7 @@ span.cmp-note:not([role="status"]) { overflow: hidden; text-overflow: ellipsis; 
 .agi.on { background: var(--mf-selected); }
 .agi.past { opacity: .6; }
 .agi time { font-weight: 800; }
+.agi time.ad { font-size: 12px; line-height: 1.2; }
 .agi b { display: block; font-weight: 700; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agi span { color: var(--mf-ink-2); font-size: 13px; }
 .stt { font-style: normal; font-size: 12px; font-weight: 700; border-radius: 6px; padding: 2px 7px; border: 1px solid var(--mf-line); white-space: nowrap; }

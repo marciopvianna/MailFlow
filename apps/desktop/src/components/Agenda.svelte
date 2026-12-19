@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from '../lib/Icon.svelte';
   import { agendaDay, MONTHS, startOfDay, timeHM } from '../lib/format';
-  import { addMonths, dayInMonth, monthCells, monthOf, monthRange, type MonthRef } from '../lib/calendar';
+  import { addMonths, dayInMonth, isPending, monthCells, monthOf, monthRange, type MonthRef } from '../lib/calendar';
   import { errorMessage, invitesRange, type Invite } from '../lib/api';
 
   let {
@@ -86,9 +86,11 @@
 
 {#snippet item(inv: Invite)}
   <button class="agi" class:on={inv.conversation_id === selectedConversation} class:past={inv.ends_at < now} onclick={() => open(inv)}>
-    <time>{timeHM(inv.starts_at)}</time>
-    <span><b>{inv.title}</b><span>{inv.organizer}{inv.location ? `, ${inv.location}` : ''}</span></span>
-    {#if inv.my_response}<i class="stt">{STATUS[inv.my_response]}</i>{:else}<i class="stt pend">Responder</i>{/if}
+    <time class:ad={inv.all_day}>{inv.all_day ? 'Dia inteiro' : timeHM(inv.starts_at)}</time>
+    <span><b class:cut={inv.cancelled}>{inv.title}</b><span>{inv.organizer}{inv.location ? `, ${inv.location}` : ''}</span></span>
+    {#if inv.cancelled}<i class="stt">Cancelada</i>
+    {:else if inv.my_response}<i class="stt">{STATUS[inv.my_response]}</i>
+    {:else if isPending(inv, now)}<i class="stt pend">Responder</i>{/if}
   </button>
 {/snippet}
 
@@ -111,7 +113,7 @@
 
   <div class="agscroll">
     {#if mode === 'list'}
-      <p class="agh">Reuniões recebidas por e-mail em convites .ics, de 7 dias atrás até os próximos 60 dias.</p>
+      <p class="agh">Reuniões recebidas por e-mail em convites .ics, de 7 dias atrás até os próximos 60 dias. Reuniões que se repetem mostram só a próxima data.</p>
       {#each byDay as g (g.day.getTime())}
         <div class="agd">{agendaDay(g.day)}</div>
         {#each g.items as inv (inv.id)}{@render item(inv)}{/each}
@@ -148,11 +150,11 @@
               >
                 <span>{d}</span>
                 {#if evs.length}
-                  <span class="dots">{#each evs.slice(0, 4) as ev (ev.id)}<i class:p={!ev.my_response}></i>{/each}</span>
+                  <span class="dots">{#each evs.slice(0, 4) as ev (ev.id)}<i class:p={isPending(ev, now)}></i>{/each}</span>
                 {/if}
                 {#each evs as ev (ev.id)}
-                  <button class="ch" class:p={!ev.my_response} title={ev.title} tabindex={wide ? 0 : -1}
-                    onclick={(e) => { e.stopPropagation(); open(ev); }}>{timeHM(ev.starts_at)} {ev.title}</button>
+                  <button class="ch" class:p={isPending(ev, now)} class:cut={ev.cancelled} title={ev.title} tabindex={wide ? 0 : -1}
+                    onclick={(e) => { e.stopPropagation(); open(ev); }}>{ev.all_day ? '' : timeHM(ev.starts_at)} {ev.title}</button>
                 {/each}
               </div>
             {/if}

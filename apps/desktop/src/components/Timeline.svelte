@@ -89,6 +89,15 @@
     return items;
   }
 
+  const ANSWER = { accepted: 'aceitou o convite', tentative: 'respondeu talvez ao convite', declined: 'recusou o convite' } as const;
+  function answerLine(m: MessageItem): string {
+    const r = m.invite_reply!;
+    return `${m.is_sent ? 'Você' : r.name} ${r.response ? ANSWER[r.response] : 'respondeu ao convite'}`;
+  }
+  /** Com convite no cartão, o próprio convite.ics não se repete como anexo. */
+  const showAttachment = (m: MessageItem) =>
+    m.attachment && !((m.invite || m.invite_reply) && /\.ics$/i.test(m.attachment.name));
+
   const list = new VarList(84);
   let version = $state(0);
   let el = $state<HTMLDivElement>();
@@ -303,19 +312,31 @@
                 {#if !m.is_sent}<b>{m.sender}</b>{/if}<time>{timeHM(m.sent_at)}</time>
               </div>
             {/if}
-            {#if m.body}
+            {#if m.invite_reply}
+              <div class="bw">
+                <div class="ev">
+                  <Icon name={m.invite_reply.response === 'declined' ? 'x' : 'check'} size={14} />{answerLine(m)}
+                  {#if full[m.id] !== undefined}
+                    <button class="lnk" onclick={() => toggleFull(m)}>Ocultar mensagem</button>
+                  {:else if m.body}
+                    <button class="lnk" onclick={() => toggleFull(m)}>Ver mensagem</button>
+                  {/if}
+                </div>{@render options(m)}
+              </div>
+              {#if full[m.id] !== undefined}<div class="bw"><div class="bb">{full[m.id]}</div></div>{/if}
+            {:else if m.body}
               <div class="bw"><div class="bb">{full[m.id] ?? m.body}</div>{@render options(m)}</div>
             {/if}
-            {#if m.attachment && !m.invite}
+            {#if m.attachment && showAttachment(m)}
               <div class="bw">
                 <div class="att">
                   <span class="doc"><Icon name="file" size={26} /></span>
                   <div><b>{m.attachment.name}</b><small>{fileSize(m.attachment.size)}</small></div>
                   <button class="ib" title="Abrir anexo (disponível na Fase 2)" disabled><Icon name="down" /></button>
                 </div>
-                {#if !m.body}{@render options(m)}{/if}
+                {#if !m.body && !m.invite_reply}{@render options(m)}{/if}
               </div>
-            {:else if !m.body}
+            {:else if !m.body && !m.invite_reply}
               <div class="bw">{@render options(m)}</div>
             {/if}
           </div>

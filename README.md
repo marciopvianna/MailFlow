@@ -10,7 +10,7 @@ Cliente de e-mail desktop leve, com cara de conversa. Cada troca de e-mails vira
 
 - Interface com faixa de navegação recolhível, lista de conversas virtualizada e linha do tempo virtualizada (até 500 mensagens numa conversa, carregadas sob demanda).
 - Pastas personalizadas (criar e renomear), filtros e busca de texto completo (SQLite FTS5, sem acentos e sem diferença de maiúsculas).
-- Agenda de convites `.ics` em lista e em grade mensal, com modo ampliado, e cartão de convite na conversa (respostas só mudam o estado local nesta fase).
+- Agenda de convites `.ics` em lista e em grade mensal, com modo ampliado, e cartão de convite na conversa (a resposta vai por e-mail ao organizador).
 - Tema claro, escuro ou do sistema e três densidades, salvos localmente.
 - Tela Configurações com aparência, armazenamento (pasta, espaço, integridade dos arquivos) e teste do cofre do sistema.
 - Armazenamento de `.eml` à prova de queda: cada mensagem é gravada inteira ou não é gravada, e a verificação no início corrige o que um travamento deixar para trás ([ADR 0007](docs/adr/0007-armazenamento-eml-duravel.md)).

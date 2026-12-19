@@ -49,6 +49,24 @@ export interface Invite {
   organizer: string;
   attendees: Attendee[];
   my_response: InviteResponse | null;
+  /** Falso: outra mensagem traz uma versão mais nova deste convite. */
+  is_current: boolean;
+  cancelled: boolean;
+  all_day: boolean;
+  /** Regra de repetição em texto; as datas são as da próxima ocorrência. */
+  recurrence: string | null;
+  /** O convite não definiu o fuso: o horário supõe o deste computador. */
+  zone_assumed: boolean;
+  /** Para onde vai a resposta; nulo se não há o que responder. */
+  reply_to: string | null;
+  /** Dados de demonstração: nada é enviado. */
+  synthetic: boolean;
+}
+
+/** Resultado de responder a um convite; `state` nulo = convite sintético. */
+export interface InviteAnswer {
+  invite: Invite;
+  state: 'queued' | 'sending' | 'accepted' | 'uncertain' | null;
 }
 
 export interface MessageItem {
@@ -64,6 +82,8 @@ export interface MessageItem {
   has_original: boolean;
   attachment: { name: string; size: number } | null;
   invite: Invite | null;
+  /** A mensagem é a resposta de alguém a um convite. */
+  invite_reply: Attendee | null;
 }
 
 export interface Folder {
@@ -211,8 +231,8 @@ export const search = (query: {
   limit: number;
 }) => invoke<SearchPage>('search', { query });
 export const invitesRange = (from: number, to: number) => invoke<Invite[]>('invites_range', { from, to });
-export const inviteRespond = (inviteId: number, response: InviteResponse | null) =>
-  invoke<Invite>('invite_respond', { inviteId, response });
+export const inviteRespond = (inviteId: number, response: InviteResponse) =>
+  invoke<InviteAnswer>('invite_respond', { inviteId, response });
 export const settingsGet = () => invoke<Settings>('settings_get');
 export const settingsUpdate = (settings: Settings) => invoke<Settings>('settings_update', { settings });
 export const benchEnabled = () => invoke<boolean>('bench_enabled');

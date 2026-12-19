@@ -39,6 +39,10 @@ Status: **implementado na Fase 2** (ADR 0010), medido contra GreenMail 2.1.8. Co
 - Derivado do `.eml` original no backend: destinatários, assunto `Re:`/`Enc:`, `In-Reply-To`/`References` (até 20, com a raiz), citação em texto (`> `) e em HTML (`<blockquote>`, HTML limpo). Encaminhar não encadeia e pode levar os anexos do original.
 - Cc no envelope SMTP; anexos até 25 MiB no total; `multipart/mixed` quando há anexos.
 
+### Convites (Fase 3, ADR 0014)
+- Lidos de `text/calendar` ou de anexo `.ics`: REQUEST, CANCEL, REPLY e PUBLISH.
+- Resposta iTIP REPLY (RFC 5546/6047) com `PARTSTAT` ACCEPTED, TENTATIVE ou DECLINED, só para o organizador, pela fila SMTP e só depois do clique do usuário.
+
 ## Transporte e autenticação
 - Senha ou senha de app, guardada só no cofre do SO (chave `<uuid da conta>:password`, sem endereço).
 - OAuth 2.0 + PKCE: **adiado** (decisão do usuário). Contas Microsoft não funcionam sem ele.

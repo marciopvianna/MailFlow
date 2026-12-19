@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { VarList, fixedRange } from './virtual';
 import { agendaDay, dayLabel, fileSize, initials, listTime } from './format';
-import { addMonths, dayInMonth, monthCells, monthRange } from './calendar';
+import { addMonths, attendeeSummary, canRespond, dayInMonth, inviteWhen, isPending, monthCells, monthRange } from './calendar';
+import type { Invite } from './api';
 
 const ts = (d: Date) => Math.floor(d.getTime() / 1000);
 
@@ -85,5 +86,46 @@ describe('calendar', () => {
     expect((to - from) / 86_400).toBe(28);
     expect(dayInMonth(ts(new Date(2026, 1, 14, 10)), { year: 2026, month: 1 })).toBe(14);
     expect(dayInMonth(ts(new Date(2026, 2, 1, 10)), { year: 2026, month: 1 })).toBeNull();
+  });
+});
+
+describe('convites', () => {
+  const at = (d: number, h: number, m = 0) => ts(new Date(2026, 11, d, h, m));
+  const inv = (o: Partial<Invite> = {}): Invite => ({
+    id: 1, conversation_id: 1, message_id: 1, title: 'Reunião', location: '', organizer: 'Ana', attendees: [],
+    starts_at: at(21, 10), ends_at: at(21, 11), my_response: null, is_current: true, cancelled: false,
+    all_day: false, recurrence: null, zone_assumed: false, reply_to: 'ana@x.org', synthetic: false, ...o,
+  });
+
+  it('só pede resposta quando há o que responder', () => {
+    const now = at(20, 9);
+    expect(isPending(inv(), now)).toBe(true);
+    expect(isPending(inv({ my_response: 'accepted' }), now)).toBe(false);
+    expect(canRespond(inv({ my_response: 'accepted' }), now)).toBe(true);
+    for (const o of [{ reply_to: null }, { cancelled: true }, { is_current: false }, { ends_at: now }]) {
+      expect(canRespond(inv(o), now)).toBe(false);
+    }
+    expect(canRespond(inv({ reply_to: null, synthetic: true }), now)).toBe(true);
+  });
+
+  it('descreve o horário, inclusive dia inteiro e mais de um dia', () => {
+    const y = new Date().getFullYear() === 2026 ? '' : ' de 2026';
+    expect(inviteWhen(inv())).toBe(`Segunda, 21 de dezembro${y}, 10:00 às 11:00`);
+    expect(inviteWhen(inv({ all_day: true, starts_at: at(21, 0), ends_at: at(22, 0) }))).toBe(
+      `Segunda, 21 de dezembro${y}, dia inteiro`,
+    );
+    expect(inviteWhen(inv({ all_day: true, starts_at: at(21, 0), ends_at: at(24, 0) }))).toBe(
+      `Segunda, 21 de dezembro${y} até Quarta, 23 de dezembro${y}`,
+    );
+    expect(inviteWhen(inv({ ends_at: at(22, 1) }))).toContain('até Terça, 22');
+  });
+
+  it('resume as respostas dos convidados', () => {
+    const a = (response: 'accepted' | 'tentative' | 'declined' | null) => ({ name: 'x', response });
+    expect(attendeeSummary([])).toBe('');
+    expect(attendeeSummary([a(null), a(null)])).toBe('');
+    expect(attendeeSummary([a('accepted'), a('accepted'), a('tentative'), a('declined'), a(null)])).toBe(
+      '2 aceitaram, 1 talvez, 1 recusou, 1 sem resposta',
+    );
   });
 });

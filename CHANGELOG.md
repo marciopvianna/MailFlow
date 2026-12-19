@@ -23,6 +23,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - A lista de conversas pode ser encolhida até um quadro só com iniciais, horário e não lidas; a lupa no topo expande de novo.
 - A resposta da conversa vai a todos por padrão. O botão "⋯" ao lado do anexo troca para Responder ou Encaminhar, e o rascunho guarda modo e destinatários ao trocar de conversa.
 - Sincronização sem novidades no Gmail usa 1 comando em vez de 4, e "Todos os e-mails" deixa de ser reaberta sempre (ADR 0010).
+- Convites `.ics` reais na conversa e na Agenda: versões novas, cancelamentos, dia inteiro, fuso e repetição. Aceitar, Talvez e Recusar enviam a resposta por e-mail ao organizador e mostram o resultado do envio (migration 0009, ADR 0014).
 - Testes de integração do motor não colidem mais quando começam no mesmo instante (pasta temporária e usuário por UUID).
 
 ### Fase 2: Mail Core (gate aprovado em 2026-12-18)

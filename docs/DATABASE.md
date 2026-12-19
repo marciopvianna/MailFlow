@@ -9,7 +9,7 @@ Configuração: `journal_mode=WAL`, `foreign_keys=ON`, `synchronous=NORMAL`, `bu
 | `folders` | id, parent_id, name, kind (`local`/`imap`), position | hierarquia |
 | `conversations` | id, account_id, title, last_at, last_preview, unread, pinned, follow_up, has_attachment, folder_id, msg_count | projeção para a lista |
 | `messages` | id, conversation_id, account_id, sender, is_sent, sent_at, body_text, has_attachment, attachment_name, attachment_size | `body_text` só na Fase 0 (texto sintético). Na Fase 1 o corpo vem do `.eml` e só o texto indexável fica no FTS |
-| `invites` | id, conversation_id, message_id, title, starts_at, ends_at, location, organizer, attendees, my_response | sintético; vira `calendar_events` na Fase 3 |
+| `invites` | id, conversation_id, message_id, title, starts_at, ends_at, location, organizer, attendees, my_response | projeção dos convites; ver esquema v9 |
 | `settings` | key, value | tema, densidade, faixa recolhida |
 | `messages_fts` | FTS5(subject, sender, body) `content=''`… | ver abaixo |
 
@@ -55,7 +55,12 @@ Chaves estrangeiras para `eml_objects` usam `ON UPDATE CASCADE`: quando um gême
 - `messages_fts(title, sender, recipients, files, body)`, sem cópia do conteúdo (`content = ''`, `contentless_delete = 1`). `title` = assunto da própria mensagem; `sender` e `recipients` = nomes e endereços; `files` = nomes de até 100 anexos; `body` = até 64 KiB de texto.
 - A migration descarta e recria só o índice, que é derivado dos `.eml`. As mensagens reais voltam a `indexed = 0` e são reindexadas na abertura do app.
 
+## Esquema v9 (Fase 3, migration `0009_calendar.sql`)
+- `calendar_parts(eml_id PK, account_id, method, uid, event_json, reply_name, reply_status)`: o calendário de cada `.eml`, reprocessável. `reply_*` só em respostas.
+- `invites` passa a ser projeção, uma linha por mensagem com convite, com `is_current`, `cancelled`, `all_day`, `recurrence`, `zone_assumed` e `reply_to`. A Agenda lê só `is_current = 1`. Regras no ADR 0014.
+- `mail_messages` com versão de extração menor que 3 é relida uma vez a partir dos `.eml`.
+
 ## Esquema alvo (Fases 2–5, proposta)
-identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts, **calendar_events** (uid, sequence, method, organizer, dtstart, dtend, tzid, rrule_text, location, status, my_partstat, attendees_json, message_id, conversation_id; único em (account_id, uid)).
+identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts. Convites: feitos no esquema v9.
 
 Recuperação do índice a partir dos `.eml` e restauração via SQLite Backup API: Fase 1/4.

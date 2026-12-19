@@ -11,13 +11,15 @@ use mailflow_core::{
 };
 use mailflow_mail::mime;
 use mailflow_storage::eml::{EmlRef, EmlStats, RecoveryReport};
+use mailflow_storage::mail::OutgoingState;
 use mailflow_storage::profile::{self, DataMode, LocationIssue};
 use mailflow_storage::{SeedConfig, Store, synthetic};
 use mailflow_vault::{Vault, VaultStatus, unavailable_status};
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 use crate::AppState;
+use crate::mail_cmds::spawn_index_soon;
 
 #[derive(Debug, Serialize)]
 pub struct CmdError {
@@ -50,6 +52,13 @@ impl From<CoreError> for CmdError {
 }
 
 type Res<T> = Result<T, CmdError>;
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
 
 fn with_store<T>(
     state: &State<'_, AppState>,
@@ -442,14 +451,53 @@ pub async fn invites_range(state: State<'_, AppState>, from: i64, to: i64) -> Re
     with_store(&state, |s| s.invites_range(from, to))
 }
 
-/// Fase 0: só grava o estado local sintético. Nenhum e-mail é enviado.
+#[derive(Debug, Serialize)]
+pub struct InviteAnswer {
+    invite: Invite,
+    /// Estado do envio; `None` em convite sintético (nada é enviado).
+    state: Option<OutgoingState>,
+}
+
+/// Responde ao convite por e-mail (iTIP REPLY, ADR 0014). Convite sintético só
+/// muda o estado local.
 #[tauri::command]
 pub async fn invite_respond(
+    app: AppHandle,
     state: State<'_, AppState>,
     invite_id: i64,
-    response: Option<InviteResponse>,
-) -> Res<Invite> {
-    with_store(&state, |s| s.invite_respond(invite_id, response))
+    response: InviteResponse,
+) -> Res<InviteAnswer> {
+    if !with_store(&state, |s| s.invite_is_real(invite_id))? {
+        let invite = with_store(&state, |s| s.invite_respond(invite_id, Some(response)))?;
+        return Ok(InviteAnswer {
+            invite,
+            state: None,
+        });
+    }
+    let engine = state.engine.clone();
+    let (account, queue_id) = engine.invite_reply(invite_id, response, unix_now())?;
+    // Um erro aqui (ex.: senha fora do cofre) deixa a resposta na fila: o que
+    // vale para a tela é o estado dela, não o resultado da rodada.
+    if let Ok(report) = engine.process_queue(&account, unix_now()).await {
+        let _ = app.emit("mail_queue_done", (&account, &report));
+    }
+    let sent = engine
+        .outgoing(&account, 50)?
+        .into_iter()
+        .find(|o| o.id == queue_id)
+        .map_or(OutgoingState::Queued, |o| o.state);
+    if matches!(sent, OutgoingState::Failed | OutgoingState::Cancelled) {
+        return Err(CmdError::new(
+            "send_refused",
+            "O servidor recusou o envio da resposta. Detalhes em Configurações → Contas.".into(),
+        ));
+    }
+    let invite = engine.invite_record(invite_id, response)?;
+    spawn_index_soon(&app, &engine, &state.mail_busy, &account);
+    Ok(InviteAnswer {
+        invite,
+        state: Some(sent),
+    })
 }
 
 #[tauri::command]

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isPending } from './lib/calendar';
   import { onMount, tick } from 'svelte';
   import Slab from './components/Slab.svelte';
   import ConversationList from './components/ConversationList.svelte';
@@ -152,7 +153,7 @@
   async function refreshPending() {
     const now = Math.floor(Date.now() / 1000);
     const list = await invitesRange(now, now + 60 * 86400);
-    pendingInvites = list.filter((i) => i.my_response === null).length;
+    pendingInvites = list.filter((i) => isPending(i, now)).length;
   }
 
   async function openConversation(id: number, messageId?: number) {
@@ -226,6 +227,7 @@
           conversation = null;
         }
       }
+      inviteVersion++;
       await refreshPending();
       await listRef?.reload();
     } catch (e) {
