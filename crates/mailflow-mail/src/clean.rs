@@ -287,6 +287,51 @@ fn is_contact_line(line: &str) -> bool {
         || l.contains("whatsapp")
 }
 
+/// Textos alternativos dos ícones de campo de um gerador de assinaturas
+/// comum. Sozinhos numa linha, com esta grafia, não são texto de pessoa.
+const TEMPLATE_FIELDS: [&str; 2] = ["mobilePhone", "emailAddress"];
+const SOCIAL: [&str; 9] = [
+    "linkedin",
+    "facebook",
+    "instagram",
+    "whatsapp",
+    "twitter",
+    "youtube",
+    "telegram",
+    "tiktok",
+    "pinterest",
+];
+
+/// Linha feita só de nomes de rede social, mesmo colados (`linkedinfacebook`).
+fn is_social_line(line: &str) -> bool {
+    let l = bare(line);
+    let mut rest = l.as_str();
+    while let Some(next) = SOCIAL.iter().find_map(|s| rest.strip_prefix(s)) {
+        rest = next.trim_start();
+    }
+    !l.is_empty() && rest.is_empty()
+}
+
+/// Início da assinatura de gerador: o primeiro campo (`mobilePhone`…) ou os
+/// ícones de rede social logo acima, com só linhas curtas (nome, cargo) entre
+/// eles. Nome e cargo sem ícones acima ficam: não há como separá-los do texto.
+fn template_signature_at(lines: &[&str]) -> Option<usize> {
+    const NEAR: usize = 16;
+    let field = lines
+        .iter()
+        .position(|l| TEMPLATE_FIELDS.contains(&l.trim()))?;
+    let mut start = field;
+    for i in (field.saturating_sub(NEAR)..field).rev() {
+        let t = lines[i].trim();
+        if is_social_line(t) {
+            start = i;
+        } else if t.chars().count() > 60 || t.ends_with(['.', '!', '?', ':', ',', ';']) {
+            break;
+        }
+    }
+    Some(start)
+}
+
 /// Corta a assinatura. Só corta se sobrar algum texto antes.
 fn cut_signature(lines: &mut Vec<&str>) -> bool {
     let has_text_before =
@@ -305,6 +350,9 @@ fn cut_signature(lines: &mut Vec<&str>) -> bool {
             cut = Some(i);
             break;
         }
+    }
+    if let Some(i) = template_signature_at(lines).filter(|&i| has_text_before(lines, i)) {
+        cut = Some(cut.map_or(i, |c: usize| c.min(i)));
     }
     let mut trimmed = false;
     if let Some(i) = cut {
@@ -519,5 +567,29 @@ mod tests {
     fn disclaimer_at_the_end_is_cut() {
         let s = "Recebido, obrigado.\n\nFulano\n\nEsta mensagem pode conter informação confidencial e é destinada apenas ao destinatário.";
         assert_eq!(clean(s), "Recebido, obrigado.\n\nFulano");
+    }
+
+    #[test]
+    fn signature_generator_with_icon_names_is_cut() {
+        let sig = "linkedinfacebook\ninstagram\nwhatsapp\n\n    FulanoTal\n\nDesenvolvimento\n\n\
+                   Empresa Exemplo\n\nmobilePhone\n\n\t(48) 3000-0000 <tel:(48) 3000-0000>\n\
+                   emailAddress\n\n\tfulano@exemplo.com.br\nwebsite\n\n\
+                   \twww.exemplo.com.br <www.exemplo.com.br>\naddress\n\n\tCidade - SC\n\n\
+                   Leia os nossos conteúdos no Blog\n";
+        let c = conversational(&format!("Respondendo algo.\n\n{sig}"));
+        assert_eq!(c.text, "Respondendo algo.");
+        assert!(c.trimmed);
+        // Sem ponto final o texto da pessoa também fica.
+        assert_eq!(clean(&format!("email 2\n\n{sig}")), "email 2");
+        // Só a assinatura: volta inteira.
+        assert!(clean(sig).contains("FulanoTal"));
+    }
+
+    #[test]
+    fn social_names_and_field_words_written_by_a_person_are_kept() {
+        let s = "Faltam os links:\n\ninstagram\nwhatsapp\n\nConsegue mandar hoje?";
+        assert_eq!(clean(s), s);
+        let t = "O campo mobilePhone veio vazio.\n\nPode ver o emailAddress também?";
+        assert_eq!(clean(t), t);
     }
 }

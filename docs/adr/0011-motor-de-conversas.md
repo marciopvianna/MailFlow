@@ -51,6 +51,8 @@ Pedido do usuário: na conversa, só o texto que a pessoa escreveu, sem assinatu
   - restos detectados: cabeçalho De/Para 0,9%, "escreveu/wrote" 0,2%, linha `>` 0,1%, link 0,1%, despedida nas 3 últimas linhas 1,1% e telefone nas 3 últimas linhas 2,9%;
   - nenhuma mensagem ficou vazia.
 
+**Correção (2026-12-24): assinatura de gerador com ícones.** Na versão em texto, os ícones viram o nome deles (`linkedinfacebook`, `mobilePhone`, `emailAddress`), e a assinatura aparecia como texto da conversa. O corte agora começa no primeiro `mobilePhone`/`emailAddress` sozinho numa linha, ou nos nomes de redes sociais logo acima. Limite: se o modelo não tiver ícones acima do nome, nome e cargo continuam visíveis, porque não há como distingui-los do texto da pessoa. `EXTRACT_V` 4 refaz as prévias. Evidência: testes unitários com dados fictícios.
+
 ## Adendo 2 (2026-12-18): pastas e marcadores do servidor como filtros (backlog 3.3)
 Regra 4 do projeto: Caixa de entrada, Enviados, Spam, Lixeira etc. não vão para a barra lateral; ficam em filtros.
 
