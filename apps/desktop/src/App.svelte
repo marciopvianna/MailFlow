@@ -69,7 +69,7 @@
   let ready = $state(false);
   let fatal = $state<string | null>(null);
   let dataset = $state<DatasetInfo | null>(null);
-  let settings = $state<AppSettings>({ theme: 'system', density: 'normal', rail_collapsed: false, context_open: false, list_width: 0, list: ALL_CONVERSATIONS });
+  let settings = $state<AppSettings>({ theme: 'system', palette: 'cobalt', density: 'normal', rail_collapsed: false, context_open: false, list_width: 0, list: ALL_CONVERSATIONS });
   let resizing = $state(false);
   let folders = $state<Folder[]>([]);
   let accounts = $state<Account[]>([]);
@@ -301,6 +301,7 @@
     const root = document.documentElement;
     if (settings.theme === 'system') delete root.dataset.theme;
     else root.dataset.theme = settings.theme;
+    root.dataset.palette = settings.palette;
   });
 
   let settingsSeq = 0;

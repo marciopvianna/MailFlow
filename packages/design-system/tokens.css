@@ -1,9 +1,12 @@
-/* MailFlow design tokens: paleta "Cobalto e limão" (ADR 0002, docs/DESIGN_SYSTEM.md).
-   Tema: atributo data-theme="light" | "dark" no <html>; sem atributo = segue o sistema. */
+/* MailFlow design tokens (ADR 0002 e 0020, docs/DESIGN_SYSTEM.md).
+   Tema: atributo data-theme="light" | "dark" no <html>; sem atributo = segue o sistema.
+   Cores: data-palette="graphite" | "pine" no <html>; sem atributo = Cobalto e limão.
+   data-palette também vale num elemento só (miniaturas das configurações). */
 
-:root {
-  color-scheme: light dark;
+:root { color-scheme: light dark; }
 
+/* Cobalto e limão (padrão) */
+:root, [data-palette="cobalt"] {
   --mf-slab: light-dark(#1E3A8A, #172B66);
   --mf-sent: light-dark(#1E3A8A, #3557C4);
   --mf-accent: #D4EC5A;
@@ -20,7 +23,49 @@
   --mf-hover: light-dark(#EFEDF5, #252135);
   --mf-selected: color-mix(in srgb, var(--mf-sent) 14%, var(--mf-paper));
   --mf-danger: light-dark(#B3261E, #FF8A80);
+}
 
+/* Grafite e gelo */
+[data-palette="graphite"] {
+  --mf-slab: light-dark(#2C333D, #20262E);
+  --mf-sent: light-dark(#3B4857, #4A5C70);
+  --mf-accent: light-dark(#C3D5E6, #B5CADF);
+  --mf-on-accent: #1A1F26;
+  --mf-accent-ink: light-dark(#4A6B8C, #B5CADF);
+  --mf-ink: light-dark(#1C2127, #E8EBEF);
+  --mf-ink-2: light-dark(#575F69, #A3ABB5);
+  --mf-paper: light-dark(#FAFBFC, #1A1D22);
+  --mf-desk: light-dark(#EFF1F3, #131518);
+  --mf-received: light-dark(#FFFFFF, #24282F);
+  --mf-line: light-dark(#DADEE3, #2E333B);
+  --mf-control-line: light-dark(#7C858F, #747D88);
+  --mf-hover: light-dark(#ECEFF2, #22262C);
+  --mf-danger: light-dark(#A32A22, #FF8F85);
+  --mf-selected: color-mix(in srgb, var(--mf-sent) 14%, var(--mf-paper));
+  --mf-avatar: light-dark(#DBDEE2, #303945);
+}
+
+/* Pinho e latão */
+[data-palette="pine"] {
+  --mf-slab: light-dark(#1F3D37, #17302B);
+  --mf-sent: light-dark(#28594F, #2F665B);
+  --mf-accent: light-dark(#DCC48A, #D8C08A);
+  --mf-on-accent: #1D211C;
+  --mf-accent-ink: light-dark(#86692A, #D8C08A);
+  --mf-ink: light-dark(#1B2320, #E8EDEA);
+  --mf-ink-2: light-dark(#56615C, #A0ACA6);
+  --mf-paper: light-dark(#FAFBF9, #181D1B);
+  --mf-desk: light-dark(#EEF1EE, #111514);
+  --mf-received: light-dark(#FFFFFF, #222927);
+  --mf-line: light-dark(#D9DFDA, #2C3532);
+  --mf-control-line: light-dark(#7B8781, #728079);
+  --mf-hover: light-dark(#EBEFEB, #202624);
+  --mf-danger: light-dark(#A32A22, #FF8F85);
+  --mf-selected: color-mix(in srgb, var(--mf-sent) 14%, var(--mf-paper));
+  --mf-avatar: light-dark(#D8E1DE, #223E38);
+}
+
+:root {
   --mf-font: "Atkinson Hyperlegible Next", "Segoe UI", system-ui, sans-serif;
   --mf-radius-s: 7px;
   --mf-radius: 9px;

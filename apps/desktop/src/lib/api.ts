@@ -9,6 +9,7 @@ export interface Page<T> {
 export type ConversationFilter = 'all' | 'unread' | 'pinned' | 'follow_up' | 'attachment' | 'archived';
 export type InviteResponse = 'accepted' | 'tentative' | 'declined';
 export type Theme = 'system' | 'light' | 'dark';
+export type Palette = 'cobalt' | 'graphite' | 'pine';
 export type Density = 'compact' | 'normal' | 'comfortable';
 
 export interface Account {
@@ -115,6 +116,7 @@ export interface SearchPage extends Page<SearchHit> {
 
 export interface Settings {
   theme: Theme;
+  palette: Palette;
   density: Density;
   rail_collapsed: boolean;
   context_open: boolean;

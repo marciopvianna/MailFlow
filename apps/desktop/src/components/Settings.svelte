@@ -14,6 +14,7 @@
     type BackupStatus,
     type Density,
     type LocationIssue,
+    type Palette,
     type RecoveryReport,
     type Settings,
     type StorageStatus,
@@ -47,6 +48,11 @@
     ['system', 'Igual ao sistema'],
     ['light', 'Claro'],
     ['dark', 'Escuro'],
+  ];
+  const PALETTES: [Palette, string][] = [
+    ['cobalt', 'Cobalto e limão'],
+    ['graphite', 'Grafite e gelo'],
+    ['pine', 'Pinho e latão'],
   ];
   const DENSITIES: [Density, string][] = [
     ['compact', 'Compacto'],
@@ -96,7 +102,7 @@
   const used = $derived(storage ? storage.eml.bytes + storage.database_bytes : 0);
   const menu = $derived<[Section, IconName, string, string][]>([
     ['accounts', 'mail', 'Contas', accounts === 0 ? 'Nenhuma conta conectada' : attention ? 'Uma conta precisa de você' : accounts === 1 ? '1 conta, tudo em dia' : `${accounts} contas, tudo em dia`],
-    ['look', 'theme', 'Aparência', `${THEMES.find(([v]) => v === settings.theme)![1]}, espaço ${DENSITIES.find(([v]) => v === settings.density)![1].toLowerCase()}`],
+    ['look', 'theme', 'Aparência', `${PALETTES.find(([v]) => v === settings.palette)![1]}, ${THEMES.find(([v]) => v === settings.theme)![1].toLowerCase()}`],
     ['storage', 'disk', 'Armazenamento', storage ? `${fileSize(used)} neste computador` : 'Pasta de dados'],
     ['backup', 'shield', 'Backup', backupState],
     ['import', 'save', 'Importar', 'EML, MBOX e Thunderbird'],
@@ -213,16 +219,16 @@
   });
 </script>
 
-{#snippet thumb(v: Theme)}
-  <!-- Miniatura fixa de cada tema: não acompanha o tema em uso. -->
+{#snippet thumb(v: Theme, palette: Palette)}
+  <!-- Miniatura com os tokens reais do tema e das cores indicados. -->
   <svg viewBox="0 0 200 96" aria-hidden="true">
     {#each v === 'system' ? ['light', 'dark'] : [v] as t (t)}
-      <g data-t={t} class:half={v === 'system' && t === 'dark'}>
+      <g data-t={t} data-palette={palette} class:half={v === 'system' && t === 'dark'}>
         <rect class="p" width="200" height="96" /><rect class="s" width="38" height="96" /><rect class="l" x="8" y="12" width="22" height="7" rx="3" />
         <rect class="p" x="8" y="28" width="30" height="10" />
         <rect class="i" x="48" y="14" width="42" height="5" rx="2" /><rect class="q" x="48" y="24" width="30" height="4" rx="2" />
         <rect class="i" x="48" y="42" width="42" height="5" rx="2" /><rect class="q" x="48" y="52" width="34" height="4" rx="2" />
-        <rect class="q" x="108" y="16" width="52" height="18" rx="6" /><rect class="s" x="136" y="46" width="54" height="18" rx="6" />
+        <rect class="q" x="108" y="16" width="52" height="18" rx="6" /><rect class="m" x="136" y="46" width="54" height="18" rx="6" />
       </g>
     {/each}
   </svg>
@@ -248,7 +254,13 @@
       <h3 id="l-tema">Tema</h3>
       <div class="tiles" role="group" aria-labelledby="l-tema">
         {#each THEMES as [v, label] (v)}
-          <button class="tile" aria-pressed={settings.theme === v} onclick={() => onsettings({ theme: v })}>{@render thumb(v)}{label}</button>
+          <button class="tile" aria-pressed={settings.theme === v} onclick={() => onsettings({ theme: v })}>{@render thumb(v, settings.palette)}{label}</button>
+        {/each}
+      </div>
+      <h3 id="l-cores">Cores</h3>
+      <div class="tiles" role="group" aria-labelledby="l-cores">
+        {#each PALETTES as [v, label] (v)}
+          <button class="tile" aria-pressed={settings.palette === v} onclick={() => onsettings({ palette: v })}>{@render thumb(settings.theme, v)}{label}</button>
         {/each}
       </div>
       <div class="hr"><h3 id="l-dens">Espaço na lista</h3>

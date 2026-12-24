@@ -3,7 +3,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use mailflow_core::{
     ConversationFilter, ConversationPatch, ConversationQuery, Density, InviteResponse, ListView,
-    Settings, Theme,
+    Palette, Settings, Theme,
 };
 use mailflow_storage::synthetic::seed;
 use mailflow_storage::{SeedConfig, Store};
@@ -283,6 +283,7 @@ fn settings_roundtrip() {
     assert_eq!(s.settings_get().unwrap(), Settings::default());
     let want = Settings {
         theme: Theme::Dark,
+        palette: Palette::Pine,
         density: Density::Compact,
         rail_collapsed: true,
         context_open: true,

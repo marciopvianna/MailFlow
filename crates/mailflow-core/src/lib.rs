@@ -356,6 +356,16 @@ pub enum Theme {
     Dark,
 }
 
+/// Cores da interface; valem no claro e no escuro.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Palette {
+    #[default]
+    Cobalt,
+    Graphite,
+    Pine,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Density {
@@ -368,6 +378,8 @@ pub enum Density {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct Settings {
     pub theme: Theme,
+    #[serde(default)]
+    pub palette: Palette,
     pub density: Density,
     pub rail_collapsed: bool,
     pub context_open: bool,

@@ -42,7 +42,18 @@ Contraste WCAG 2.x (calculado em 2026-12-18 pela fórmula de luminância relativ
 | #D4EC5A / #1E3A8A (limão na faixa) | 7,86 | ok |
 | #6B8500 / #FBFBF9 (limão escuro) | 4,07 | **só gráfico (≥ 3:1)** |
 
-Teste automatizado: [contrast.test.ts](../apps/desktop/src/lib/contrast.test.ts) lê o `tokens.css` real e verifica 29 pares por tema (texto 4,5:1; componentes, foco e gráficos 3:1), inclusive o branco translúcido da faixa e `--mf-selected`. Anel de foco: `--mf-accent-ink` nas superfícies e `--mf-accent` dentro da faixa cobalto (o traço escuro do limão some sobre o cobalto).
+Teste automatizado: [contrast.test.ts](../apps/desktop/src/lib/contrast.test.ts) lê o `tokens.css` real e verifica 29 pares por tema e paleta (texto 4,5:1; componentes, foco e gráficos 3:1), inclusive o branco translúcido da faixa e `--mf-selected`. Anel de foco: `--mf-accent-ink` nas superfícies e `--mf-accent` dentro da faixa cobalto (o traço escuro do limão some sobre o cobalto).
+
+### Outras paletas (ADR 0020)
+Escolhidas em Configurações > Aparência > Cores, por `data-palette` no elemento raiz. Todos os valores estão no `tokens.css`.
+
+| Paleta | Faixa (claro / escuro) | Enviadas | Destaque |
+|---|---|---|---|
+| Cobalto e limão (padrão) | #1E3A8A / #172B66 | #1E3A8A / #3557C4 | #D4EC5A |
+| Grafite e gelo (`graphite`) | #2C333D / #20262E | #3B4857 / #4A5C70 | #C3D5E6 / #B5CADF |
+| Pinho e latão (`pine`) | #1F3D37 / #17302B | #28594F / #2F665B | #DCC48A / #D8C08A |
+
+O destaque segue a mesma regra do limão: só no que pede atenção. Nas duas paletas sóbrias, os quadros com iniciais usam uma só tinta (`--mf-avatar`).
 
 Temas: `light`, `dark`, `system` via `color-scheme` + `light-dark()` no elemento raiz; troca em tempo real, preferência persistida no banco local.
 

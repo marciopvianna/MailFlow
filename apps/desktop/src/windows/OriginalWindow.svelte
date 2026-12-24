@@ -53,6 +53,7 @@
     settingsGet()
       .then((s) => {
         if (s.theme !== 'system') document.documentElement.dataset.theme = s.theme;
+        document.documentElement.dataset.palette = s.palette;
       })
       .catch(() => {});
     try {

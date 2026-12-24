@@ -2,7 +2,7 @@ use mailflow_core::{
     Account, Attachment, Attendee, ConversationFilter, ConversationPatch, ConversationQuery,
     ConversationSummary, CoreError, Cursor, DatasetInfo, Density, FilterCounts, Folder, FolderKind,
     Invite, InviteResponse, LIST_WIDTH_COMPACT, LIST_WIDTH_RANGE, MAX_AGENDA_RANGE_SECS, MAX_PAGE,
-    MessageItem, Page, Settings, Theme, clamp_limit, validate_folder_name,
+    MessageItem, Page, Palette, Settings, Theme, clamp_limit, validate_folder_name,
 };
 use rusqlite::types::Value;
 use rusqlite::{OptionalExtension, Row, params, params_from_iter};
@@ -590,6 +590,9 @@ impl Store {
                     Some(("theme", "light")) => s.theme = Theme::Light,
                     Some(("theme", "dark")) => s.theme = Theme::Dark,
                     Some(("theme", _)) => s.theme = Theme::System,
+                    Some(("palette", "graphite")) => s.palette = Palette::Graphite,
+                    Some(("palette", "pine")) => s.palette = Palette::Pine,
+                    Some(("palette", _)) => s.palette = Palette::Cobalt,
                     Some(("density", "compact")) => s.density = Density::Compact,
                     Some(("density", "comfortable")) => s.density = Density::Comfortable,
                     Some(("density", _)) => s.density = Density::Normal,
@@ -634,6 +637,11 @@ impl Store {
             Theme::Light => "light",
             Theme::Dark => "dark",
         };
+        let palette = match s.palette {
+            Palette::Cobalt => "cobalt",
+            Palette::Graphite => "graphite",
+            Palette::Pine => "pine",
+        };
         let density = match s.density {
             Density::Compact => "compact",
             Density::Normal => "normal",
@@ -641,7 +649,7 @@ impl Store {
         };
         let id = |v: Option<i64>| v.map(|v| v.to_string()).unwrap_or_default();
         let raw = format!(
-            "theme={theme};density={density};rail={};context={};list={};filter={};account={};folder={};mailbox={}",
+            "theme={theme};palette={palette};density={density};rail={};context={};list={};filter={};account={};folder={};mailbox={}",
             u8::from(s.rail_collapsed),
             u8::from(s.context_open),
             clamp_list_width(s.list_width),

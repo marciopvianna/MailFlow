@@ -1,6 +1,6 @@
 /// <reference types="node" />
 // Contraste WCAG 2.x dos tokens reais (packages/design-system/tokens.css),
-// nos temas claro e escuro. Texto: 4,5:1 (AA). Componentes e gráficos: 3:1
+// em cada paleta, nos temas claro e escuro. Texto: 4,5:1 (AA). Componentes e gráficos: 3:1
 // (critério 1.4.11). Falha se alguém mudar um token e quebrar um par.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -14,9 +14,18 @@ const css = readFileSync(
   'utf8',
 );
 
-/** Valor bruto de cada custom property do :root. */
-const raw = new Map<string, string>();
-for (const m of css.matchAll(/(--mf-[\w-]+)\s*:\s*([^;]+);/g)) raw.set(m[1], m[2].trim());
+const PALETTES = ['cobalt', 'graphite', 'pine'] as const;
+type Palette = (typeof PALETTES)[number];
+
+/** Valor bruto de cada custom property, por paleta. */
+const tokens = new Map<Palette, Map<string, string>>(PALETTES.map((p) => [p, new Map()]));
+for (const block of css.matchAll(/^([^\n{}]*)\{([^}]*--mf-slab[^}]*)\}/gm)) {
+  const palette = PALETTES.find((p) => block[1].includes(`"${p}"`));
+  if (!palette) throw new Error(`bloco de cores sem paleta: ${block[1]}`);
+  for (const m of block[2].matchAll(/(--mf-[\w-]+)\s*:\s*([^;]+);/g)) tokens.get(palette)!.set(m[1], m[2].trim());
+}
+/** Paleta em teste; trocada antes de cada grupo. */
+let palette: Palette = 'cobalt';
 
 function hex(h: string): RGB {
   const s = h.replace('#', '');
@@ -43,8 +52,8 @@ function resolve(value: string, theme: Theme): RGB {
 }
 
 function token(name: string, theme: Theme): RGB {
-  const v = raw.get(name);
-  if (!v) throw new Error(`token ausente: ${name}`);
+  const v = tokens.get(palette)!.get(name);
+  if (!v) throw new Error(`token ausente em ${palette}: ${name}`);
   return resolve(v, theme);
 }
 
@@ -122,8 +131,21 @@ describe('contraste dos tokens', () => {
     expect(ratio(WHITE, hex('#1E3A8A'))).toBeCloseTo(10.36, 1);
   });
 
-  for (const theme of ['light', 'dark'] as const) {
-    it.each(PAIRS)(`${theme}: $label`, ({ fg, bg, min }) => {
+  it('toda paleta define os mesmos tokens', () => {
+    const names = (p: Palette) => [...tokens.get(p)!.keys()].filter((n) => n !== '--mf-avatar').sort();
+    for (const p of PALETTES) expect(names(p), p).toEqual(names('cobalt'));
+  });
+
+  it.each(['graphite', 'pine'] as const)('%s: iniciais no quadro da pessoa', (p) => {
+    palette = p;
+    for (const theme of ['light', 'dark'] as const) {
+      expect(ratio(token('--mf-ink', theme), token('--mf-avatar', theme))).toBeGreaterThanOrEqual(TEXT);
+    }
+  });
+
+  for (const p of PALETTES) for (const theme of ['light', 'dark'] as const) {
+    it.each(PAIRS)(`${p}, ${theme}: $label`, ({ fg, bg, min }) => {
+      palette = p;
       const r = ratio(fg(theme), bg(theme));
       expect(r, `${r.toFixed(2)}:1 < ${min}:1`).toBeGreaterThanOrEqual(min);
     });

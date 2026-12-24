@@ -171,6 +171,8 @@ svg { flex: none; }
 }
 .cv:hover { background: var(--mf-hover); }
 .cv.on { background: var(--mf-selected); }
+/* Nas cores sóbrias os quadros usam uma só tinta; !important vence a tinta por pessoa, que é inline. */
+:root:is([data-palette="graphite"], [data-palette="pine"]) .av { background: var(--mf-avatar) !important; color: var(--mf-ink) !important; }
 .av { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; font-size: 14px; grid-row: span 2; }
 .cv b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cv.un b { font-weight: 800; }
@@ -469,10 +471,10 @@ textarea.fi { resize: vertical; }
 .tile.txt { padding: 14px 16px; text-align: left; }
 .tile.txt b { display: block; font-weight: 700; }
 .tile.txt small { color: var(--mf-ink-2); font-size: 13.5px; font-weight: 400; }
-.tile g { --p: #FBFBF9; --q: #CFCCDA; --s: #1E3A8A; --i: #1B1A2E; }
-.tile g[data-t="dark"] { --p: #1D1A2A; --q: #4A4462; --s: #2A46A0; --i: #EEEBF7; }
+.tile g[data-t="light"] { color-scheme: light; }
+.tile g[data-t="dark"] { color-scheme: dark; }
 .tile g.half { clip-path: inset(0 0 0 50%); }
-.tile .p { fill: var(--p); } .tile .q { fill: var(--q); } .tile .s { fill: var(--s); } .tile .i { fill: var(--i); } .tile .l { fill: var(--mf-accent); }
+.tile .p { fill: var(--mf-paper); } .tile .q { fill: color-mix(in srgb, var(--mf-ink) 24%, var(--mf-paper)); } .tile .s { fill: var(--mf-slab); } .tile .m { fill: var(--mf-sent); } .tile .i { fill: var(--mf-ink); } .tile .l { fill: var(--mf-accent); }
 .hr { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .hr h3 { flex: 1; margin: 0; }
 .demo { border: 1px solid var(--mf-line); border-radius: 12px; overflow: hidden; }

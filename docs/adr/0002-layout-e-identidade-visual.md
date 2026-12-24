@@ -1,6 +1,6 @@
 # ADR 0002 — Layout desktop e identidade visual
 
-- **Status:** aceita (usuário, 2026-12-18)
+- **Status:** aceita (usuário, 2026-12-18). O [ADR 0020](0020-paletas-de-cores.md) acrescenta duas paletas opcionais; esta continua o padrão.
 
 ## Contexto
 A spec §4.1 propõe três painéis com barra lateral e roxo #8054DC como destaque. O usuário pediu um mockup para decidir antes de implementar.
