@@ -312,6 +312,12 @@ fn is_social_line(line: &str) -> bool {
     !l.is_empty() && rest.is_empty()
 }
 
+/// Ícones colados numa palavra só (`linkedinfacebook`): ninguém escreve assim.
+fn is_glued_social(line: &str) -> bool {
+    let l = bare(line);
+    is_social_line(line) && !l.contains(' ') && !SOCIAL.contains(&l.as_str())
+}
+
 /// Início da assinatura de gerador: o primeiro campo (`mobilePhone`…) ou os
 /// ícones de rede social logo acima, com só linhas curtas (nome, cargo) entre
 /// eles. Nome e cargo sem ícones acima ficam: não há como separá-los do texto.
@@ -379,6 +385,16 @@ fn cut_signature(lines: &mut Vec<&str>) -> bool {
             lines.truncate(blank);
             trimmed = true;
         }
+    }
+    // Depois de tirar os contatos, o texto termina nos ícones colados.
+    if let Some(i) = lines.iter().position(|l| is_glued_social(l))
+        && lines[i..]
+            .iter()
+            .all(|l| l.trim().is_empty() || is_social_line(l))
+        && has_text_before(lines, i)
+    {
+        lines.truncate(i);
+        trimmed = true;
     }
     trimmed
 }
@@ -581,6 +597,11 @@ mod tests {
         assert!(c.trimmed);
         // Sem ponto final o texto da pessoa também fica.
         assert_eq!(clean(&format!("email 2\n\n{sig}")), "email 2");
+        // Só os ícones no fim, sem os campos.
+        assert_eq!(
+            clean("Pode ser.\n\nlinkedinfacebook\ninstagram\nwhatsapp\n(48) 3000-0000\n"),
+            "Pode ser."
+        );
         // Só a assinatura: volta inteira.
         assert!(clean(sig).contains("FulanoTal"));
     }
