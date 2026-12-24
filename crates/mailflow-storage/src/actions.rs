@@ -61,6 +61,9 @@ pub struct ActionRow {
     pub uid: u32,
     pub eml_id: String,
     pub op: ActionOp,
+    /// Origem é "Todos os e-mails" do Gmail: a mensagem nunca sai de lá.
+    pub from_all: bool,
+    pub to_trash: bool,
     /// (id, nome bruto) do destino.
     pub destination: Option<(i64, String)>,
     pub attempts: u32,
@@ -69,12 +72,14 @@ pub struct ActionRow {
 const MAX_BACKOFF: i64 = 3600;
 
 impl Store {
-    /// Alvos exatos da ação, sem gravar nada. `None`: a conversa não é de uma
+    /// Alvos exatos da ação, sem gravar nada; `message` limita a uma mensagem
+    /// da conversa. `None`: a conversa não é de uma
     /// conta de e-mail ativa (importada, sintética ou desconectada).
     pub fn action_plan(
         &self,
         conversation_id: i64,
         action: ConversationAction,
+        message: Option<i64>,
     ) -> Result<Option<ActionPlan>, CoreError> {
         let account: Option<String> = self
             .conn
@@ -124,6 +129,7 @@ impl Store {
                 "WITH chosen AS (
                      SELECT eml_id FROM messages
                       WHERE conversation_id = ?1 AND eml_id IS NOT NULL AND (NOT ?3 OR is_sent = 0)
+                        AND (?4 IS NULL OR id = ?4)
                       ORDER BY sent_at DESC, id DESC LIMIT CASE WHEN ?3 THEN 1 ELSE -1 END),
                  twins AS (
                      SELECT eml_id FROM chosen
@@ -146,7 +152,8 @@ impl Store {
                 params![
                     conversation_id,
                     account_id,
-                    action == ConversationAction::Unread
+                    action == ConversationAction::Unread,
+                    message
                 ],
                 |r| {
                     Ok((
@@ -163,17 +170,24 @@ impl Store {
                 },
             )
             .map_err(db_err)?;
+        let rows: Vec<_> = rows.collect::<Result<_, _>>().map_err(db_err)?;
+        let any = |roles: &[&str]| rows.iter().any(|r| roles.contains(&r.1.as_str()));
+        // Restaurar tira da Lixeira ou do Spam; sem isso, desarquiva.
+        let thrown = any(&["trash", "junk"]);
+        let in_inbox = any(&["inbox"]);
         let mut seen_gm = std::collections::HashSet::new();
         let mut targets = Vec::new();
-        for row in rows {
-            let (t, role, gm, seen) = row.map_err(db_err)?;
+        for (t, role, gm, seen) in rows {
             let wanted = role != "drafts"
                 && match action {
                     ConversationAction::Read => !seen,
                     ConversationAction::Unread => seen,
                     ConversationAction::Archive => role == "inbox",
                     ConversationAction::Trash => role != "trash",
-                    ConversationAction::Restore => role == "trash" || role == "junk",
+                    ConversationAction::Restore if thrown => role == "trash" || role == "junk",
+                    ConversationAction::Restore => {
+                        !in_inbox && (role == "archive" || (role == "all" && gm.is_some()))
+                    }
                 };
             // No Gmail lida e Lixeira valem para a mensagem, não para o marcador.
             if wanted && gm.is_none_or(|g| seen_gm.insert(g)) {
@@ -244,7 +258,13 @@ impl Store {
             ConversationAction::Unread => {
                 "UPDATE conversations SET unread = max(unread, 1) WHERE id = ?1"
             }
-            ConversationAction::Trash => "UPDATE conversations SET hidden = 1 WHERE id = ?1",
+            // Some se não sobrou mensagem fora deste lote.
+            ConversationAction::Trash => {
+                "UPDATE conversations SET hidden = 1 WHERE id = ?1
+                    AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = ?1
+                        AND m.eml_id NOT IN (SELECT eml_id FROM server_actions
+                                              WHERE op = 'move' AND state = 'pending'))"
+            }
             _ => "",
         };
         if !quick.is_empty() {
@@ -252,6 +272,31 @@ impl Store {
         }
         tx.commit().map_err(db_err)?;
         Ok(batch)
+    }
+
+    /// Arquiva só na lista (até a atividade atual) ou desarquiva. Devolve se
+    /// algo mudou.
+    pub fn conversation_archive(&self, id: i64, on: bool) -> Result<bool, CoreError> {
+        self.conn
+            .execute(
+                "UPDATE conversations SET archived_through = CASE WHEN ?2 THEN last_at END
+                  WHERE id = ?1 AND (?2 OR archived_through IS NOT NULL)",
+                params![id, on],
+            )
+            .map(|n| n > 0)
+            .map_err(db_err)
+    }
+
+    pub fn message_conversation(&self, message_id: i64) -> Result<i64, CoreError> {
+        self.conn
+            .query_row(
+                "SELECT conversation_id FROM messages WHERE id = ?1",
+                [message_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(db_err)?
+            .ok_or(CoreError::NotFound)
     }
 
     /// Desfaz o que ainda não foi ao servidor. Devolve quantas ações saíram da
@@ -300,7 +345,8 @@ impl Store {
             let mut q = tx
                 .prepare(
                     "SELECT s.id, s.mailbox_id, b.name, s.uid_validity, s.uid, s.eml_id, s.op,
-                            t.id, t.name, s.attempts
+                            t.id, t.name, s.attempts, coalesce(b.role, '') = 'all',
+                            coalesce(t.role, '') = 'trash'
                        FROM server_actions s
                        JOIN mailboxes b ON b.id = s.mailbox_id
                        LEFT JOIN mailboxes t ON t.id = s.target_mailbox_id
@@ -321,6 +367,8 @@ impl Store {
                     op: ActionOp::parse(&r.get::<_, String>(6)?),
                     destination: id.zip(name),
                     attempts: r.get(9)?,
+                    from_all: r.get(10)?,
+                    to_trash: r.get(11)?,
                 })
             })
             .map_err(db_err)?
@@ -351,7 +399,7 @@ impl Store {
                 params![r.id, at],
             )
             .map_err(db_err)?;
-            if r.op != ActionOp::Move {
+            if r.op != ActionOp::Move || (r.from_all && !r.to_trash) {
                 continue;
             }
             tx.execute(
@@ -475,7 +523,7 @@ mod tests {
     #[test]
     fn gmail_message_is_acted_on_once_and_archive_goes_to_all_mail() {
         let (mut s, conv, _, dir) = gmail();
-        let plan = |s: &Store, a| s.action_plan(conv, a).unwrap().unwrap();
+        let plan = |s: &Store, a| s.action_plan(conv, a, None).unwrap().unwrap();
         for a in [ConversationAction::Read, ConversationAction::Trash] {
             let p = plan(&s, a);
             assert_eq!(
@@ -506,12 +554,12 @@ mod tests {
     fn newer_decision_replaces_the_pending_one_and_recovery_requeues() {
         let (mut s, conv, _, dir) = gmail();
         let read = s
-            .action_plan(conv, ConversationAction::Read)
+            .action_plan(conv, ConversationAction::Read, None)
             .unwrap()
             .unwrap();
         s.actions_enqueue(&read, 0).unwrap();
         let unread = s
-            .action_plan(conv, ConversationAction::Unread)
+            .action_plan(conv, ConversationAction::Unread, None)
             .unwrap()
             .unwrap();
         s.actions_enqueue(&unread, 0).unwrap();

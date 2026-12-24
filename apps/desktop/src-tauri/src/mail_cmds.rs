@@ -288,12 +288,13 @@ fn log_sync(app: &AppHandle, r: &SyncReport) {
     let full = std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX_LOG);
     let t = &r.timing;
     let line = format!(
-        "{} abertas={} sem_mudanca={} novas={} ligadas={} sumiram={} erros={} a_toa={} ms: total={} conexao={} estado={} abrir={} abrir_max={} buscar={} baixar={}\n",
+        "{} abertas={} sem_mudanca={} novas={} ligadas={} marcas={} sumiram={} erros={} a_toa={} ms: total={} conexao={} estado={} abrir={} abrir_max={} buscar={} baixar={}\n",
         now(),
         r.mailboxes_synced,
         r.mailboxes_unchanged,
         r.new_locations,
         r.linked,
+        r.flags_changed,
         r.gone,
         r.mailbox_errors.len(),
         if r.needless_open.is_empty() {
@@ -495,22 +496,44 @@ pub async fn conversation_action(
     id: i64,
     action: ConversationAction,
 ) -> Res<Queued> {
-    let engine = engine(&state);
-    let worker = engine.clone();
+    let worker = engine(&state);
     let queued =
         tauri::async_runtime::spawn_blocking(move || worker.queue_action(id, action, now()))
             .await
             .map_err(|_| CmdError::from(EngineError::Poisoned))??;
-    let (busy, account, wait) = (
-        state.mail_busy.clone(),
-        queued.account_id.clone(),
-        queued.wait.max(0) as u64,
-    );
+    run_actions_later(&app, &state, &queued);
+    Ok(queued)
+}
+
+/// Exclui uma mensagem da conversa: vai para a Lixeira do servidor.
+#[tauri::command]
+pub async fn message_trash(app: AppHandle, state: State<'_, AppState>, id: i64) -> Res<Queued> {
+    let worker = engine(&state);
+    let queued =
+        tauri::async_runtime::spawn_blocking(move || worker.queue_message_trash(id, now()))
+            .await
+            .map_err(|_| CmdError::from(EngineError::Poisoned))??;
+    if let Some(account) = &queued.account_id {
+        // Tira a mensagem da conversa já, sem esperar o servidor.
+        spawn_index_soon(&app, &engine(&state), &state.mail_busy, account);
+    }
+    run_actions_later(&app, &state, &queued);
+    Ok(queued)
+}
+
+/// Vai ao servidor depois do tempo de desfazer. As marcas esperam um pouco
+/// para que abrir várias conversas seguidas use uma conexão só.
+fn run_actions_later(app: &AppHandle, state: &State<'_, AppState>, queued: &Queued) {
+    const GATHER_SECS: u64 = 3;
+    let Some(account) = queued.account_id.clone() else {
+        return;
+    };
+    let (app, engine, busy) = (app.clone(), engine(state), state.mail_busy.clone());
+    let wait = (queued.wait.max(0) as u64).max(GATHER_SECS);
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(wait)).await;
         run_actions(&app, &engine, &busy, &account).await;
     });
-    Ok(queued)
 }
 
 /// Falso: a ação já foi ao servidor e não dá mais para desfazer por aqui.
@@ -518,14 +541,15 @@ pub async fn conversation_action(
 pub async fn conversation_action_undo(
     app: AppHandle,
     state: State<'_, AppState>,
-    batch: i64,
+    batch: Option<i64>,
+    archived: Option<i64>,
 ) -> Res<bool> {
     let engine = engine(&state);
-    let (n, account) = engine.undo_action(batch)?;
-    if let (true, Some(id)) = (n > 0, account) {
+    let (done, account) = engine.undo_action(batch, archived)?;
+    if let Some(id) = account {
         spawn_index_soon(&app, &engine, &state.mail_busy, &id);
     }
-    Ok(n > 0)
+    Ok(done)
 }
 
 #[derive(Debug, Serialize)]

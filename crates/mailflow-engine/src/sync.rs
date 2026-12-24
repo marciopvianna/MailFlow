@@ -40,6 +40,8 @@ pub struct SyncReport {
     pub new_locations: u32,
     /// Gmail: localizações ligadas a um `.eml` já guardado sem baixar (X-GM-MSGID).
     pub linked: u32,
+    /// Mensagens com marca (lida, estrela…) mudada em outro lugar.
+    pub flags_changed: u32,
     /// Mensagens que não aparecem mais no servidor (nada local removido).
     pub gone: u32,
     pub uidvalidity_resets: u32,
@@ -78,8 +80,11 @@ impl Summary {
     /// que temos guardado também é o mesmo? No Gmail, o resumo de "Todos os
     /// e-mails" nunca bate com a pasta aberta, e [`unchanged`] a reabriria sempre.
     fn still_holds(&self, remote: Option<&MailboxState>, stored: u32) -> bool {
-        remote == Some(&self.state)
-            && self.state.uid_next.is_some()
+        remote.is_some_and(|r| {
+            // Marca mudada não é mensagem nova: tem caminho próprio.
+            let modseq = self.state.modseq;
+            MailboxState { modseq, ..*r } == self.state
+        }) && self.state.uid_next.is_some()
             && stored == self.stored
             && self.at.elapsed() < SUMMARY_TTL
     }
@@ -343,6 +348,7 @@ impl Engine {
                 }
             }
         };
+        let all_targets = targets.clone();
         targets = self.changed_only(targets, &states, gmail, &mut report)?;
         report.timing.check = ms(start);
         // Caixa de entrada primeiro. "Todos os e-mails" por último: os
@@ -380,7 +386,93 @@ impl Engine {
                 Err(e) => return Err(e),
             }
         }
+        match self
+            .sync_flags(session, &all_targets, &states, features)
+            .await
+        {
+            Ok(n) => report.flags_changed = n,
+            // As mensagens já estão guardadas; as marcas ficam para a próxima.
+            Err(EngineError::Mail(e)) => report
+                .mailbox_errors
+                .push(("(marcas)".into(), e.code().to_string())),
+            Err(e) => return Err(e),
+        }
         Ok(report)
+    }
+
+    /// Traz lida, estrela e respondida mudadas em outro aparelho.
+    /// Com CONDSTORE, só o que mudou desde a última vez; no Gmail, só por
+    /// "Todos os e-mails", porque a marca é da mensagem. Sem CONDSTORE,
+    /// confere as mensagens mais novas da Caixa de entrada.
+    async fn sync_flags(
+        &self,
+        session: &mut ImapSession,
+        targets: &[&MailboxRow],
+        states: &HashMap<String, MailboxState>,
+        features: Features,
+    ) -> Result<u32, EngineError> {
+        const CHUNK: usize = 5000;
+        const RECENT: usize = 500;
+        let role = |m: &MailboxRow, r: &str| m.role.as_deref() == Some(r);
+        if features.gmail && !features.condstore {
+            return Ok(0);
+        }
+        let only = if !features.condstore {
+            Some("inbox")
+        } else if features.gmail && targets.iter().any(|m| role(m, "all")) {
+            Some("all")
+        } else {
+            None
+        };
+        let mut changed = 0;
+        for mb in targets.iter().filter(|m| only.is_none_or(|r| role(m, r))) {
+            let remote = states.get(&mb.name);
+            let modseq = remote.and_then(|s| s.modseq);
+            // Pasta baixada agora: as marcas vieram junto com as mensagens.
+            let fresh = mb.uid_next.is_none()
+                || remote.is_some_and(|s| mb.uid_validity != Some(s.uid_validity));
+            if features.condstore {
+                let Some(m) = modseq else { continue };
+                if fresh {
+                    self.db()?.mailbox_set_modseq(mb.id, m)?;
+                    continue;
+                }
+                if mb.modseq == Some(m) {
+                    continue;
+                }
+            } else if fresh {
+                continue;
+            }
+            let state = session.examine(&mb.name).await?;
+            if mb.uid_validity != Some(state.uid_validity) {
+                continue;
+            }
+            let since = mb.modseq.filter(|p| modseq.is_some_and(|m| *p < m));
+            let mut flags = Vec::new();
+            if since.is_some() {
+                flags = session.fetch_flags(None, since).await?;
+            } else {
+                let mut uids: Vec<u32> = self
+                    .db()?
+                    .known_uids(mb.id, state.uid_validity)?
+                    .into_iter()
+                    .collect();
+                uids.sort_unstable();
+                if !features.condstore {
+                    uids.drain(..uids.len().saturating_sub(RECENT));
+                }
+                for c in uids.chunks(CHUNK) {
+                    flags.extend(session.fetch_flags(Some(c), None).await?);
+                }
+            }
+            let mut db = self.db()?;
+            changed += db.flags_apply(mb.id, state.uid_validity, &flags, features.gmail)?;
+            // O valor é de antes da leitura: mudança no meio volta na próxima.
+            if let Some(m) = modseq {
+                db.mailbox_set_modseq(mb.id, m)?;
+            }
+        }
+        Ok(changed)
     }
 
     /// Tira da lista as pastas que o servidor diz não terem mudado.
@@ -665,6 +757,7 @@ mod tests {
     #[test]
     fn virtual_and_unselectable_mailboxes_are_skipped() {
         let row = |role: Option<&str>, selectable: bool| MailboxRow {
+            modseq: None,
             id: 1,
             name: "x".into(),
             delimiter: None,
@@ -691,6 +784,7 @@ mod tests {
     #[test]
     fn only_a_provably_identical_mailbox_is_skipped() {
         let mb = |validity, next| MailboxRow {
+            modseq: None,
             id: 1,
             name: "x".into(),
             delimiter: None,
@@ -703,6 +797,7 @@ mod tests {
             last_sync_at: None,
         };
         let remote = |uid_validity, uid_next, exists| MailboxState {
+            modseq: None,
             uid_validity,
             uid_next,
             exists,

@@ -361,6 +361,7 @@ mod tests {
 
     fn mb(name: &str, role: Option<&str>) -> MailboxRow {
         MailboxRow {
+            modseq: None,
             id: 1,
             name: name.into(),
             delimiter: Some("/".into()),

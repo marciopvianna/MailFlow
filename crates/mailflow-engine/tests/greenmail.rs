@@ -612,6 +612,13 @@ async fn fake_smtp(fault: Fault) -> (u16, String, Arc<AtomicU32>) {
 /// IMAP mínimo no formato do Gmail: LIST-STATUS e X-GM-MSGID, com a mesma
 /// mensagem em três pastas. Guarda os comandos recebidos (sem o LOGIN).
 async fn fake_gmail() -> (u16, String, Arc<Mutex<Vec<String>>>) {
+    fake_gmail_flags(Arc::default()).await
+}
+
+/// `marks` = (HIGHESTMODSEQ, mensagem lida); zero = sem CONDSTORE.
+async fn fake_gmail_flags(
+    marks: Arc<Mutex<(u64, bool)>>,
+) -> (u16, String, Arc<Mutex<Vec<String>>>) {
     const BODY: &str = "From: ana@x.org\r\nSubject: oi\r\n\r\ncorpo\r\n";
     let (acceptor, sha) = fake_tls();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -641,9 +648,17 @@ async fn fake_gmail() -> (u16, String, Arc<Mutex<Vec<String>>>) {
                     ("[Gmail]/Todos os e-mails", " \\All"),
                 ];
                 let mut out = String::new();
+                let (modseq, read) = *marks.lock().unwrap();
+                let flags = if read { "\\Seen" } else { "" };
+                let (cond, high) = if modseq > 0 {
+                    (" CONDSTORE", format!(" HIGHESTMODSEQ {modseq}"))
+                } else {
+                    ("", String::new())
+                };
                 if cmd.starts_with("CAPABILITY") {
-                    out = "* CAPABILITY IMAP4rev1 X-GM-EXT-1 LIST-EXTENDED LIST-STATUS SPECIAL-USE\r\n"
-                        .into();
+                    out = format!(
+                        "* CAPABILITY IMAP4rev1 X-GM-EXT-1 LIST-EXTENDED LIST-STATUS SPECIAL-USE{cond}\r\n"
+                    );
                 } else if cmd.starts_with("LIST") {
                     for (name, attr) in boxes {
                         out += &format!("* LIST (\\HasNoChildren{attr}) \"/\" \"{name}\"\r\n");
@@ -652,7 +667,7 @@ async fn fake_gmail() -> (u16, String, Arc<Mutex<Vec<String>>>) {
                         let total = if attr.is_empty() { 1 } else { 2 };
                         if cmd.contains("STATUS (") {
                             out += &format!(
-                                "* STATUS \"{name}\" (MESSAGES {total} UIDNEXT 6 UIDVALIDITY 9)\r\n"
+                                "* STATUS \"{name}\" (MESSAGES {total} UIDNEXT 6 UIDVALIDITY 9{high})\r\n"
                             );
                         }
                     }
@@ -664,13 +679,13 @@ async fn fake_gmail() -> (u16, String, Arc<Mutex<Vec<String>>>) {
                     out = "* SEARCH 5\r\n".into();
                 } else if cmd.contains("BODY.PEEK") {
                     out = format!(
-                        "* 1 FETCH (UID 5 FLAGS () INTERNALDATE \"18-Dec-2026 10:00:00 +0000\" \
+                        "* 1 FETCH (UID 5 FLAGS ({flags}) INTERNALDATE \"18-Dec-2026 10:00:00 +0000\" \
                          X-GM-MSGID 77 BODY[] {{{}}}\r\n{BODY})\r\n",
                         BODY.len()
                     );
                 } else if cmd.starts_with("UID FETCH") {
                     out = format!(
-                        "* 1 FETCH (UID 5 FLAGS () RFC822.SIZE {} X-GM-MSGID 77)\r\n",
+                        "* 1 FETCH (UID 5 FLAGS ({flags}) RFC822.SIZE {} X-GM-MSGID 77)\r\n",
                         BODY.len()
                     );
                 }
@@ -1415,7 +1430,7 @@ async fn actions_touch_only_the_chosen_message_and_can_be_undone() {
     assert!(conv(&c, "alvo").1, "reindexar não a traz de volta");
     let early = c.engine.run_actions(&id, now()).await.unwrap();
     assert_eq!(early.done, 0, "espera o prazo de desfazer");
-    assert_eq!(c.engine.undo_action(q.batch).unwrap().0, 1);
+    assert!(c.engine.undo_action(q.batch, None).unwrap().0);
     c.engine.index_account(&id, &|_| {}).unwrap();
     assert!(!conv(&c, "alvo").1);
     let later = now() + mailflow_engine::UNDO_SECS + 1;
@@ -1425,7 +1440,10 @@ async fn actions_touch_only_the_chosen_message_and_can_be_undone() {
     let q = c.engine.queue_action(target, A::Trash, now()).unwrap();
     let r = c.engine.run_actions(&id, later + 1).await.unwrap();
     assert_eq!((r.moved, r.failed, r.error), (1, 0, None));
-    assert_eq!(c.engine.undo_action(q.batch).unwrap().0, 0, "tarde demais");
+    assert!(
+        !c.engine.undo_action(q.batch, None).unwrap().0,
+        "tarde demais"
+    );
     c.engine.index_account(&id, &|_| {}).unwrap();
     assert!(conv(&c, "alvo").1, "oculta mesmo antes de sincronizar");
     assert_eq!(
@@ -1514,4 +1532,204 @@ async fn actions_never_guess_the_target() {
     assert!(!c.engine.has_due_actions(&id, now()).unwrap());
     assert_eq!(c.engine.run_actions(&id, later).await.unwrap().done, 1);
     assert_eq!(on_server(&user, "INBOX").await, boxed(&[("vizinha", true)]));
+}
+
+/// Lida em outro aparelho: chega aqui abrindo só "Todos os e-mails", e só
+/// quando o servidor diz que alguma marca mudou.
+#[tokio::test]
+#[ignore]
+async fn gmail_flags_changed_elsewhere_arrive_through_condstore() {
+    let c = ctx();
+    let marks = Arc::new(Mutex::new((100u64, false)));
+    let (port, sha, log) = fake_gmail_flags(marks.clone()).await;
+    let mut s = settings(SENDER, IncomingProtocol::Imap, SentCopy::None).await;
+    s.incoming.port = port;
+    s.incoming.trust = TlsTrust::Pinned { sha256: sha };
+    let a = c.engine.create_account(&s, now()).unwrap();
+    c.secrets
+        .0
+        .lock()
+        .unwrap()
+        .insert(a.id.clone(), "qualquer".into());
+    c.sync(&a.id).await;
+    c.engine.index_account(&a.id, &|_| {}).unwrap();
+    assert_eq!(conv(&c, "oi").2, 1);
+
+    log.lock().unwrap().clear();
+    assert_eq!(c.sync(&a.id).await.flags_changed, 0);
+    assert_eq!(log.lock().unwrap().len(), 2, "sem novidade, nada é aberto");
+
+    *marks.lock().unwrap() = (101, true);
+    log.lock().unwrap().clear();
+    assert_eq!(c.sync(&a.id).await.flags_changed, 1);
+    let cmds = log.lock().unwrap().clone();
+    assert_eq!(cmds.len(), 4, "{cmds:?}");
+    assert!(cmds[1].contains("Todos os e-mails"), "{cmds:?}");
+    assert_eq!(cmds[2], "UID FETCH 1:* (UID FLAGS) (CHANGEDSINCE 100)");
+    c.engine.index_account(&a.id, &|_| {}).unwrap();
+    assert_eq!(conv(&c, "oi").2, 0);
+    assert_eq!(c.sync(&a.id).await.flags_changed, 0);
+
+    // Perfil de antes desta versão: confere tudo uma vez.
+    *marks.lock().unwrap() = (102, false);
+    c.sql("UPDATE mailboxes SET modseq = NULL");
+    log.lock().unwrap().clear();
+    assert_eq!(c.sync(&a.id).await.flags_changed, 1);
+    assert_eq!(log.lock().unwrap()[2], "UID FETCH 5 (UID FLAGS)");
+
+    // Mudança feita aqui e ainda não enviada vence a do servidor.
+    let (id, ..) = conv(&c, "oi");
+    c.engine
+        .queue_action(id, mailflow_core::ConversationAction::Read, now())
+        .unwrap();
+    *marks.lock().unwrap() = (103, false);
+    assert_eq!(c.sync(&a.id).await.flags_changed, 0);
+    c.engine.index_account(&a.id, &|_| {}).unwrap();
+    assert_eq!(conv(&c, "oi").2, 0);
+}
+
+/// Servidor sem CONDSTORE: confere a Caixa de entrada.
+#[tokio::test]
+#[ignore]
+async fn flags_changed_elsewhere_arrive_without_condstore() {
+    let (c, id, user) = action_setup("marks").await;
+    let mut raw = raw_imap(&user, &user).await;
+    raw.select("INBOX").await.unwrap();
+    {
+        use futures_util::TryStreamExt;
+        let s = raw.store("1", "+FLAGS (\\Seen)").await.unwrap();
+        s.try_collect::<Vec<_>>().await.unwrap();
+    }
+    let _ = raw.logout().await;
+    assert_eq!(c.sync(&id).await.flags_changed, 1);
+    c.engine.index_account(&id, &|_| {}).unwrap();
+    assert_eq!((conv(&c, "alvo").2, conv(&c, "vizinha").2), (0, 1));
+    assert_eq!(c.sync(&id).await.flags_changed, 0);
+}
+
+/// Excluir uma mensagem deixa o resto da conversa onde está.
+#[tokio::test]
+#[ignore]
+async fn deleting_one_message_keeps_the_rest_of_the_conversation() {
+    let (c, id, user) = action_setup("one").await;
+    let t = nanos();
+    let mut raw = raw_imap(&user, &user).await;
+    for (tag, extra) in [
+        ("um", String::new()),
+        ("dois", format!("In-Reply-To: <um-{t}@x.org>\r\n")),
+    ] {
+        let m = format!(
+            "Message-ID: <{tag}-{t}@x.org>\r\n{extra}From: Ana <ana@x.org>\r\nTo: {user}\r\n\
+             Subject: papo-{tag}\r\nDate: Mon, 1 Dec 2025 10:00:00 +0000\r\n\r\ncorpo\r\n"
+        );
+        raw.append("INBOX", None, None, m.as_bytes()).await.unwrap();
+    }
+    let _ = raw.logout().await;
+    resync(&c, &id).await;
+    let (papo, ..) = conv(&c, "papo");
+    let db = rusqlite::Connection::open(db_path(&c.root)).unwrap();
+    let messages = || -> Vec<i64> {
+        db.prepare("SELECT id FROM messages WHERE conversation_id = ?1 ORDER BY id")
+            .unwrap()
+            .query_map([papo], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let before = messages();
+    assert_eq!(before.len(), 2);
+    let first: i64 = db
+        .query_row(
+            "SELECT m.id FROM messages m JOIN mail_messages x ON x.eml_id = m.eml_id
+              WHERE x.subject = 'papo-um'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+
+    let q = c.engine.queue_message_trash(first, now()).unwrap();
+    assert_eq!(q.messages, 1);
+    c.engine.index_account(&id, &|_| {}).unwrap();
+    assert_eq!(messages().len(), 1, "some da conversa na hora");
+    assert!(!conv(&c, "papo").1, "a conversa continua na lista");
+    c.engine.undo_action(q.batch, None).unwrap();
+    c.engine.index_account(&id, &|_| {}).unwrap();
+    assert_eq!(messages().len(), 2);
+
+    let first: i64 = messages()
+        .into_iter()
+        .find(|i| {
+            db.query_row(
+                "SELECT x.subject = 'papo-um' FROM messages m JOIN mail_messages x ON x.eml_id = m.eml_id WHERE m.id = ?1",
+                [i],
+                |r| r.get(0),
+            )
+            .unwrap()
+        })
+        .unwrap();
+    c.engine.queue_message_trash(first, now()).unwrap();
+    let r = c.engine.run_actions(&id, now() + 60).await.unwrap();
+    assert_eq!((r.moved, r.failed), (1, 0));
+    resync(&c, &id).await;
+    assert_eq!(messages().len(), 1);
+    assert_eq!(on_server(&user, "Lixeira").await, boxed(&[("papo", false)]));
+    assert_eq!(on_server(&user, "INBOX").await.len(), 3);
+}
+
+/// Arquivar tira da lista mesmo sem pasta de arquivo; mensagem nova devolve.
+#[tokio::test]
+#[ignore]
+async fn archived_conversation_leaves_the_list_until_something_new_arrives() {
+    use mailflow_core::{ConversationAction as A, ConversationFilter as F, ConversationQuery};
+    let (c, id, user) = action_setup("arch").await;
+    let (target, ..) = conv(&c, "alvo");
+    let listed = |filter| {
+        let store = Store::open(&db_path(&c.root)).unwrap();
+        let q = ConversationQuery {
+            filter,
+            limit: 50,
+            ..Default::default()
+        };
+        let page = store.conversations_list(&q).unwrap();
+        (
+            page.items.iter().any(|x| x.id == target),
+            store.filter_counts(&q).unwrap().archived,
+            store.unread_conversations().unwrap(),
+        )
+    };
+    assert_eq!(listed(F::All), (true, 0, 2));
+    let q = c.engine.queue_action(target, A::Archive, now()).unwrap();
+    assert_eq!(q.batch, None, "servidor sem pasta de arquivo");
+    assert_eq!(listed(F::All), (false, 1, 1));
+    assert!(listed(F::Archived).0 && !listed(F::Unread).0);
+    c.engine.undo_action(q.batch, Some(target)).unwrap();
+    assert!(listed(F::All).0);
+
+    // Com pasta de arquivo, sai também da Caixa de entrada.
+    let mut raw = raw_imap(&user, &user).await;
+    raw.create("Arquivo").await.unwrap();
+    let _ = raw.logout().await;
+    let role = "UPDATE mailboxes SET role = 'archive' WHERE name = 'Arquivo'";
+    resync(&c, &id).await;
+    c.sql(role);
+    c.engine.queue_action(target, A::Archive, now()).unwrap();
+    let r = c.engine.run_actions(&id, now() + 60).await.unwrap();
+    assert_eq!((r.moved, r.failed), (1, 0));
+    resync(&c, &id).await;
+    c.sql(role);
+    assert!(!listed(F::All).0, "a sincronização não a devolve");
+    assert_eq!(on_server(&user, "Arquivo").await.len(), 1);
+    assert_eq!(on_server(&user, "INBOX").await.len(), 1);
+
+    // Desarquivar devolve à lista e à Caixa de entrada.
+    c.engine.queue_action(target, A::Restore, now()).unwrap();
+    c.engine.run_actions(&id, now()).await.unwrap();
+    assert!(listed(F::All).0);
+    assert_eq!(on_server(&user, "INBOX").await.len(), 2);
+
+    // Resposta nova traz de volta sozinha.
+    c.engine.queue_action(target, A::Archive, now()).unwrap();
+    assert!(!listed(F::All).0);
+    c.sql("UPDATE conversations SET last_at = last_at + 1");
+    assert!(listed(F::All).0);
 }

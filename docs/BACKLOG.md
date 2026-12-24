@@ -81,8 +81,11 @@ Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-1
 | 4.8 | Remover a conta local de importados pela interface | P2 | P | A fazer |
 | 4.9 | Investigar a alta provável de memória na Fase 4 (até 117 MB com 2.000 mensagens) | P1 | P | A fazer |
 | 4.4 | Backup no Google Drive (OAuth, envio retomável, conferência) | P0 | G | A fazer; precisa de credencial OAuth do Google |
-| 4.5 | Ações no servidor: marcar lida, arquivar, mover, excluir para a Lixeira | P1 | G | Implementado e testado no GreenMail (ADR 0019); falta validar no app e em conta real. Estrela e mover para marcador do servidor: a fazer |
-| 4.10 | Trazer marcas mudadas em outro aparelho (lida, estrela), com CONDSTORE | P1 | M | A fazer |
+| 4.5 | Ações no servidor: marcar lida, arquivar, mover, excluir para a Lixeira | P1 | G | Feito, inclusive excluir uma só mensagem; testado no GreenMail e na janela (ADR 0019). Falta validar em conta real. Estrela e mover para marcador do servidor: a fazer |
+| 4.10 | Trazer marcas mudadas em outro aparelho, com CONDSTORE | P1 | M | Feito para lida e não lida, testado no GreenMail; falta conta real. Estrela: a fazer |
+| 4.11 | Indicar a pasta de Lixeira ou Arquivo quando o servidor não informa | P1 | P | A fazer; hoje a ação é recusada com aviso |
+| 4.12 | Conta removida e adicionada de novo repete as conversas na lista | P2 | M | A fazer; visto no teste de janela com conta fictícia |
+| 4.13 | Duas aparências corporativas, claras e escuras | P2 | P | Cores escolhidas: Grafite e gelo, Pinho e latão; em andamento |
 | 4.6 | Política de retenção: remover do servidor só com backup verificado e chave confirmada (spec §9) | P0 | G | A fazer, depois de 4.4 e 4.5; testes só no GreenMail |
 | 4.7 | Exportar `.eml` em aberto; restaurar só uma conta ou conversa | P2 | M | A fazer |
 

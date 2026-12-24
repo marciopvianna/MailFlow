@@ -15,6 +15,7 @@
     ontogglectx,
     oninvite,
     menuFor,
+    ondelete,
     onnotice,
   }: {
     conversation: ConversationSummary;
@@ -24,6 +25,8 @@
     oninvite?: (inv: Invite) => void;
     /** Ações da conversa (fixar, acompanhar, mover). */
     menuFor: (c: ConversationSummary) => MenuItem[];
+    /** Exclui a mensagem; ausente quando ela já está na Lixeira. */
+    ondelete?: (id: number) => void;
     onnotice: (text: string) => void;
   } = $props();
 
@@ -101,6 +104,14 @@
         title: 'Abrir o e-mail como foi enviado, em outra janela',
         run: () => openOriginal(m.id),
       });
+      if (ondelete) {
+        items.push({
+          group: '',
+          label: 'Excluir mensagem',
+          title: 'Vai para a Lixeira do servidor',
+          run: () => ondelete(m.id),
+        });
+      }
     }
     return items;
   }
@@ -309,7 +320,7 @@
   <header class="th">
     <div class="grow">
       <h3>{conversation.title}</h3>
-      <p>{conversation.participants}, {conversation.msg_count} mensagens</p>
+      <p>{conversation.participants}, {conversation.msg_count} {conversation.msg_count === 1 ? 'mensagem' : 'mensagens'}</p>
     </div>
     <button class="ib" title="Opções da conversa" aria-label="Opções da conversa" aria-haspopup="menu" aria-expanded={convMenu !== null}
       onclick={(e) => (convMenu = convMenu ? null : e.currentTarget)}><Icon name="more" /></button>

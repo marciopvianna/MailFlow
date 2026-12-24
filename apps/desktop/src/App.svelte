@@ -35,6 +35,7 @@
     unreadConversations,
     conversationAction,
     conversationActionUndo,
+    messageTrash,
     mailErrorText,
     type ActionsDone,
     type ConversationAction,
@@ -183,30 +184,61 @@
   const ACTION_NOTICE: Record<ConversationAction, string> = {
     read: 'Marcada como lida.',
     unread: 'Marcada como não lida.',
-    archive: 'Vai sair da Caixa de entrada. Continua em Conversas.',
-    trash: 'Vai para a Lixeira do servidor. A cópia neste computador fica guardada.',
-    restore: 'Vai voltar para a Caixa de entrada.',
+    archive: 'Conversa arquivada. Ela volta quando chegar mensagem nova.',
+    trash: 'Conversa excluída: vai para a Lixeira do servidor.',
+    restore: 'A conversa vai voltar para a lista.',
   };
 
   /** Muda a conversa também no servidor. Mover pode ser desfeito enquanto espera. */
   async function serverAction(c: ConversationSummary, action: ConversationAction) {
     try {
       const q = await conversationAction(c.id, action);
-      if (action === 'trash' && conversation?.id === c.id) conversation = null;
+      if ((action === 'trash' || action === 'archive') && conversation?.id === c.id) conversation = null;
       else if (conversation?.id === c.id) Object.assign(conversation, await conversationGet(c.id));
-      notify(ACTION_NOTICE[action], q.wait > 0 ? () => void undoServerAction(q.batch) : undefined);
+      const undo = action === 'archive' || action === 'trash';
+      notify(ACTION_NOTICE[action], undo ? () => void undoServerAction(q.batch, action === 'archive' ? c.id : null) : undefined);
       await Promise.all([refreshPending(), listRef?.reload()]);
     } catch (e) {
       notify(errorMessage(e));
     }
   }
 
-  async function undoServerAction(batch: number) {
+  async function deleteMessage(id: number) {
     try {
-      notify((await conversationActionUndo(batch)) ? 'Desfeito.' : 'Já foi ao servidor. Para trazer de volta, abra a pasta em "Pastas do servidor".');
+      const q = await messageTrash(id);
+      if (conversation?.msg_count === 1) {
+        conversation = null;
+        void listRef?.reload();
+      }
+      notify('Mensagem excluída: vai para a Lixeira do servidor.', () => void undoServerAction(q.batch, null));
     } catch (e) {
       notify(errorMessage(e));
     }
+  }
+
+  /** Abrir a conversa marca como lida, aqui e no servidor. Sem aviso: conta
+   * POP3 ou mensagem importada não tem o que marcar lá. */
+  async function markRead(c: ConversationSummary) {
+    if (c.unread === 0 || dataset?.synthetic) return;
+    try {
+      await conversationAction(c.id, 'read');
+      const r = await conversationGet(c.id);
+      if (conversation?.id === r.id) Object.assign(conversation, r);
+      listRef?.patch(r, false);
+      unread = await unreadConversations();
+    } catch (e) {
+      console.warn(errorMessage(e));
+    }
+  }
+
+  async function undoServerAction(batch: number | null, archived: number | null) {
+    try {
+      notify((await conversationActionUndo(batch, archived)) ? 'Desfeito.' : 'Já foi ao servidor. Para trazer de volta, abra a pasta em "Pastas do servidor".');
+    } catch (e) {
+      notify(errorMessage(e));
+      return;
+    }
+    if (batch === null) await Promise.all([refreshPending(), listRef?.reload()]);
   }
 
   function moveConversation(c: ConversationSummary, id: number | null) {
@@ -216,18 +248,18 @@
   }
 
   function serverItems(c: ConversationSummary): MenuItem[] {
-    const role = view === 'conv' ? (listRef?.mailboxRole() ?? null) : null;
-    const out = role === 'trash' || role === 'junk';
+    const role = view === 'conv' ? (listRef?.place() ?? null) : null;
+    const out = role === 'trash' || role === 'junk' || role === 'archived';
     const items: MenuItem[] = [
       c.unread > 0
         ? { label: 'Marcar como lida', run: () => void serverAction(c, 'read') }
         : { label: 'Marcar como não lida', run: () => void serverAction(c, 'unread') },
       out
-        ? { label: 'Voltar à Caixa de entrada', run: () => void serverAction(c, 'restore') }
-        : { label: 'Arquivar', title: 'Tira da Caixa de entrada no servidor', run: () => void serverAction(c, 'archive') },
+        ? { label: 'Voltar para a lista', run: () => void serverAction(c, 'restore') }
+        : { label: 'Arquivar', title: 'Tira da lista e da Caixa de entrada do servidor', run: () => void serverAction(c, 'archive') },
     ];
-    if (role !== 'trash') items.push({ label: 'Mover para a Lixeira', run: () => void serverAction(c, 'trash') });
-    items[0].group = 'No servidor';
+    if (role !== 'trash') items.push({ label: 'Excluir conversa', title: 'Vai para a Lixeira do servidor', run: () => void serverAction(c, 'trash') });
+    items[0].group = '';
     return items;
   }
 
@@ -304,6 +336,7 @@
       writing = null;
       conversation = c;
       focusMessageId = messageId ?? null;
+      void markRead(c);
     } catch (e) {
       console.error(errorMessage(e));
     }
@@ -375,7 +408,13 @@
       accounts = a;
       if (conversation) {
         try {
-          conversation = await conversationGet(conversation.id);
+          const c = await conversationGet(conversation.id);
+          const grew = c.last_at > conversation.last_at;
+          // Só marcas ou título: atualiza no lugar, sem recarregar a leitura.
+          if (!grew && c.msg_count === conversation.msg_count) Object.assign(conversation, c);
+          else conversation = c;
+          // Chegou com a conversa aberta e a janela em uso: já foi vista.
+          if (grew && document.hasFocus()) void markRead(c);
         } catch {
           conversation = null;
         }
@@ -563,6 +602,7 @@
           {focusMessageId}
           contextOpen={settings.context_open}
           menuFor={conversationMenu}
+          ondelete={dataset?.synthetic || listRef?.place() === 'trash' ? undefined : deleteMessage}
           onnotice={notify}
           ontogglectx={() => patchSettings({ context_open: !settings.context_open })}
           oninvite={() => {

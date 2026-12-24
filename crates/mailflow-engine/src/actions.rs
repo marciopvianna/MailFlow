@@ -17,8 +17,9 @@ pub const UNDO_SECS: i64 = 10;
 /// O que ficou na fila depois de um clique.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Queued {
-    pub batch: i64,
-    pub account_id: String,
+    /// `None`: só mudou a lista daqui, nada vai ao servidor.
+    pub batch: Option<i64>,
+    pub account_id: Option<String>,
     pub messages: u32,
     /// Segundos até ir ao servidor.
     pub wait: i64,
@@ -48,9 +49,54 @@ impl Engine {
         action: ConversationAction,
         now: i64,
     ) -> Result<Queued, EngineError> {
+        let server = self.queue_on_server(conversation_id, action, None, now);
+        // Arquivar vale também para o que não está na Caixa de entrada, em
+        // conta POP3 ou importado: aí muda só a lista.
+        let local = match action {
+            ConversationAction::Archive => {
+                self.db()?.conversation_archive(conversation_id, true)?
+            }
+            ConversationAction::Restore => {
+                self.db()?.conversation_archive(conversation_id, false)?
+            }
+            _ => false,
+        };
+        match server {
+            Err(EngineError::NotOnServer | EngineError::NotImap | EngineError::NoServerFolder)
+                if local =>
+            {
+                Ok(Queued {
+                    batch: None,
+                    account_id: None,
+                    messages: 0,
+                    wait: 0,
+                })
+            }
+            other => other,
+        }
+    }
+
+    /// Exclui uma mensagem só: vai para a Lixeira do servidor.
+    pub fn queue_message_trash(&self, message_id: i64, now: i64) -> Result<Queued, EngineError> {
+        let conversation = self.db()?.message_conversation(message_id)?;
+        self.queue_on_server(
+            conversation,
+            ConversationAction::Trash,
+            Some(message_id),
+            now,
+        )
+    }
+
+    fn queue_on_server(
+        &self,
+        conversation_id: i64,
+        action: ConversationAction,
+        message: Option<i64>,
+        now: i64,
+    ) -> Result<Queued, EngineError> {
         let plan = self
             .db()?
-            .action_plan(conversation_id, action)?
+            .action_plan(conversation_id, action, message)?
             .ok_or(EngineError::NotOnServer)?;
         if self.account(&plan.account_id)?.settings.incoming_protocol != IncomingProtocol::Imap {
             return Err(EngineError::NotImap);
@@ -70,23 +116,43 @@ impl Engine {
                     .map_err(|_| EngineError::LocalCopy)?;
             }
         }
-        let wait = if plan.op == ActionOp::Move {
+        // Desfazer só existe para o que tira algo do lugar.
+        let wait = if matches!(
+            action,
+            ConversationAction::Trash | ConversationAction::Archive
+        ) {
             UNDO_SECS
         } else {
             0
         };
         let batch = self.db()?.actions_enqueue(&plan, now + wait)?;
         Ok(Queued {
-            batch,
-            account_id: plan.account_id,
+            batch: Some(batch),
+            account_id: Some(plan.account_id),
             messages: plan.targets.len() as u32,
             wait,
         })
     }
 
-    /// (quantas saíram da fila, conta). Zero: já foi ao servidor.
-    pub fn undo_action(&self, batch: i64) -> Result<(u32, Option<String>), EngineError> {
-        Ok(self.db()?.actions_cancel(batch)?)
+    /// (desfeita, conta a reorganizar). Falso: já foi ao servidor.
+    /// `archived`: a conversa a devolver à lista, ao desfazer "Arquivar".
+    pub fn undo_action(
+        &self,
+        batch: Option<i64>,
+        archived: Option<i64>,
+    ) -> Result<(bool, Option<String>), EngineError> {
+        let db = self.db()?;
+        let (n, account) = match batch {
+            Some(b) => db.actions_cancel(b)?,
+            None => (1, None),
+        };
+        if n == 0 {
+            return Ok((false, None));
+        }
+        if let Some(id) = archived {
+            db.conversation_archive(id, false)?;
+        }
+        Ok((true, account))
     }
 
     pub fn has_due_actions(&self, account_id: &str, now: i64) -> Result<bool, EngineError> {
@@ -180,6 +246,10 @@ async fn apply(
     match (first.op, &first.destination) {
         (ActionOp::Seen, _) => session.set_seen(&uids, true).await,
         (ActionOp::Unseen, _) => session.set_seen(&uids, false).await,
+        // Sair de "Todos os e-mails" para um marcador é só acrescentá-lo.
+        (ActionOp::Move, Some((_, name))) if first.from_all && !first.to_trash => {
+            session.add_label(&uids, name).await
+        }
         (ActionOp::Move, Some((_, name))) => session.move_to(&uids, name).await,
         (ActionOp::Move, None) => Err(MailError::MailboxNotFound),
     }

@@ -95,6 +95,8 @@ pub enum ConversationFilter {
     Pinned,
     FollowUp,
     Attachment,
+    /// Tiradas da lista com "Arquivar"; nos outros filtros não aparecem.
+    Archived,
 }
 
 impl ConversationFilter {
@@ -105,6 +107,7 @@ impl ConversationFilter {
             ConversationFilter::Pinned => "pinned",
             ConversationFilter::FollowUp => "follow_up",
             ConversationFilter::Attachment => "attachment",
+            ConversationFilter::Archived => "archived",
         }
     }
 
@@ -115,6 +118,7 @@ impl ConversationFilter {
             ConversationFilter::Pinned,
             ConversationFilter::FollowUp,
             ConversationFilter::Attachment,
+            ConversationFilter::Archived,
         ]
         .into_iter()
         .find(|f| f.as_str() == s)
@@ -392,6 +396,7 @@ pub struct FilterCounts {
     pub pinned: u32,
     pub follow_up: u32,
     pub attachment: u32,
+    pub archived: u32,
 }
 
 /// Limites da largura da lista escolhida pelo usuário.

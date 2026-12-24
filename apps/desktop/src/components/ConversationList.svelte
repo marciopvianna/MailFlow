@@ -67,6 +67,7 @@
     ['pinned', 'Fixadas'],
     ['follow_up', 'Acompanhar'],
     ['attachment', 'Com anexos'],
+    ['archived', 'Arquivadas'],
   ];
 
   const filter = $derived(view.filter);
@@ -115,14 +116,14 @@
   }
 
   /** Uma conversa mudou (fixada, movida): atualiza a linha sem recarregar a lista. */
-  export function patch(c: ConversationSummary) {
+  export function patch(c: ConversationSummary, insert = true) {
     const inFolder = folderId === null || isInside(folders, c.folder_id, folderId);
     const stays = inFolder && (filter !== 'pinned' || c.pinned) && (filter !== 'follow_up' || c.follow_up);
     const i = items.findIndex((x) => x.id === c.id);
     if (i >= 0) {
       if (stays) items[i] = c;
       else items.splice(i, 1);
-    } else if (stays) void reload();
+    } else if (stays && insert) void reload();
   }
 
   function openRowMenu(c: ConversationSummary, anchor: HTMLElement, at: { x: number; y: number } | null) {
@@ -196,9 +197,11 @@
   const filterLabel = $derived(FILTERS.find(([v]) => v === filter)![1]);
   const filtered = $derived(filter !== 'all' && !showDrafts);
 
-  /** Papel da pasta do servidor em exibição (`trash`, `junk`…), para as ações. */
-  export function mailboxRole(): string | null {
-    return mailboxId === null ? null : (mailbox?.role ?? null);
+  /** De onde vêm as conversas em exibição, para as ações: papel da pasta do
+   * servidor (`trash`, `junk`…) ou `archived`. */
+  export function place(): string | null {
+    if (mailboxId !== null) return mailbox?.role ?? null;
+    return filter === 'archived' ? 'archived' : null;
   }
 
   /** Nome e contagem das pastas do servidor (mudam com a sincronização). */

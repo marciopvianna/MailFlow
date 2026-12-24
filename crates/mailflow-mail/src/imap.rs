@@ -85,6 +85,8 @@ pub struct MailboxState {
     pub uid_validity: u32,
     pub uid_next: Option<u32>,
     pub exists: u32,
+    /// HIGHESTMODSEQ (RFC 7162): muda quando qualquer marca da pasta muda.
+    pub modseq: Option<u64>,
 }
 
 /// Extensões do servidor que mudam a sincronização.
@@ -98,9 +100,17 @@ pub struct Features {
     pub special_use: bool,
     /// RFC 6851: MOVE, sem o qual nada é movido.
     pub mv: bool,
+    /// RFC 7162: o servidor diz quais marcas mudaram.
+    pub condstore: bool,
 }
 
-const STATUS_ITEMS: &str = "MESSAGES UIDNEXT UIDVALIDITY";
+fn status_items(condstore: bool) -> &'static str {
+    if condstore {
+        "MESSAGES UIDNEXT UIDVALIDITY HIGHESTMODSEQ"
+    } else {
+        "MESSAGES UIDNEXT UIDVALIDITY"
+    }
+}
 
 /// Flags de sistema como máscara de bits (palavras-chave ficam para depois).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -343,6 +353,7 @@ impl ImapSession {
             uid_validity,
             uid_next: mb.uid_next,
             exists: mb.exists,
+            modseq: mb.highest_modseq.filter(|m| *m > 0),
         })
     }
 
@@ -360,6 +371,7 @@ impl ImapSession {
                 .ok_or(MailError::Protocol("imap: sem UIDVALIDITY"))?,
             uid_next: mb.uid_next,
             exists: mb.exists,
+            modseq: mb.highest_modseq.filter(|m| *m > 0),
         })
     }
 
@@ -389,6 +401,11 @@ impl ImapSession {
         timed(self.inner.uid_mv(uid_set(uids), mailbox)).await
     }
 
+    /// No Gmail, copiar de "Todos os e-mails" só acrescenta o marcador.
+    pub async fn add_label(&mut self, uids: &[u32], mailbox: &str) -> Result<(), MailError> {
+        timed(self.inner.uid_copy(uid_set(uids), mailbox)).await
+    }
+
     /// Todos os UIDs com valor >= `from` na pasta aberta, em ordem crescente.
     pub async fn uids_from(&mut self, from: u32) -> Result<Vec<u32>, MailError> {
         let from = from.max(1);
@@ -411,6 +428,7 @@ impl ImapSession {
             list_status: caps.has_str("LIST-STATUS"),
             special_use: caps.has_str("SPECIAL-USE"),
             mv: caps.has_str("MOVE"),
+            condstore: caps.has_str("CONDSTORE"),
         })
     }
 
@@ -424,13 +442,18 @@ impl ImapSession {
         features: Features,
     ) -> Result<HashMap<String, MailboxState>, MailError> {
         if features.list_status
-            && let Some((_, all)) = timed(self.list_status("")).await?
+            && let Some((_, all)) = timed(self.list_status("", features.condstore)).await?
         {
             return Ok(all);
         }
         let mut out = HashMap::new();
         for name in names {
-            match timed(self.inner.status(name, format!("({STATUS_ITEMS})"))).await {
+            match timed(
+                self.inner
+                    .status(name, format!("({})", status_items(features.condstore))),
+            )
+            .await
+            {
                 Ok(m) => {
                     if let (Some(uid_validity), Some(uid_next)) = (m.uid_validity, m.uid_next) {
                         out.insert(
@@ -439,6 +462,7 @@ impl ImapSession {
                                 uid_validity,
                                 uid_next: Some(uid_next),
                                 exists: m.exists,
+                                modseq: m.highest_modseq.filter(|m| *m > 0),
                             },
                         );
                     }
@@ -461,7 +485,9 @@ impl ImapSession {
         if !(features.list_status && features.special_use) {
             return Ok(None);
         }
-        let Some((mut boxes, states)) = timed(self.list_status("SPECIAL-USE ")).await? else {
+        let Some((mut boxes, states)) =
+            timed(self.list_status("SPECIAL-USE ", features.condstore)).await?
+        else {
             return Ok(None);
         };
         if !boxes
@@ -478,12 +504,14 @@ impl ImapSession {
     async fn list_status(
         &mut self,
         also: &str,
+        condstore: bool,
     ) -> Result<Option<ListedState>, async_imap::error::Error> {
         use async_imap::imap_proto::{MailboxDatum, Response, Status, StatusAttribute};
         let id = self
             .inner
             .run_command(format!(
-                "LIST \"\" \"*\" RETURN ({also}STATUS ({STATUS_ITEMS}))"
+                "LIST \"\" \"*\" RETURN ({also}STATUS ({}))",
+                status_items(condstore)
             ))
             .await?;
         let mut boxes = Vec::new();
@@ -504,12 +532,13 @@ impl ImapSession {
                     ));
                 }
                 Response::MailboxData(MailboxDatum::Status { mailbox, status }) => {
-                    let (mut validity, mut next, mut exists) = (None, None, None);
+                    let (mut validity, mut next, mut exists, mut modseq) = (None, None, None, None);
                     for a in status {
                         match a {
                             StatusAttribute::UidValidity(v) => validity = Some(*v),
                             StatusAttribute::UidNext(v) => next = Some(*v),
                             StatusAttribute::Messages(v) => exists = Some(*v),
+                            StatusAttribute::HighestModSeq(v) => modseq = Some(*v),
                             _ => {}
                         }
                     }
@@ -520,6 +549,7 @@ impl ImapSession {
                                 uid_validity,
                                 uid_next: next,
                                 exists,
+                                modseq: modseq.filter(|m| *m > 0),
                             },
                         );
                     }
@@ -562,6 +592,32 @@ impl ImapSession {
             .collect();
         out.sort_by_key(|m| m.uid);
         Ok(out)
+    }
+
+    /// Só (UID, marcas). Sem `uids`, a pasta inteira a partir de `since`
+    /// (CHANGEDSINCE, só com CONDSTORE).
+    pub async fn fetch_flags(
+        &mut self,
+        uids: Option<&[u32]>,
+        since: Option<u64>,
+    ) -> Result<Vec<(u32, u8)>, MailError> {
+        let set = uids.map_or_else(|| "1:*".to_string(), uid_set);
+        if set.is_empty() {
+            return Ok(Vec::new());
+        }
+        let query = match since {
+            Some(m) => format!("(UID FLAGS) (CHANGEDSINCE {m})"),
+            None => "(UID FLAGS)".to_string(),
+        };
+        let fetches: Vec<_> = timed(async {
+            let s = self.inner.uid_fetch(&set, &query).await?;
+            pin!(s).try_collect::<Vec<_>>().await
+        })
+        .await?;
+        Ok(fetches
+            .iter()
+            .filter_map(|f| Some((f.uid?, Flags::from_iter(f.flags()).0)))
+            .collect())
     }
 
     /// Baixa as mensagens completas sem marcar como lidas. UIDs que sumiram

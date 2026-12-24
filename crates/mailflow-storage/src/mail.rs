@@ -48,6 +48,8 @@ pub struct MailboxRow {
     pub sync_enabled: bool,
     pub uid_validity: Option<u32>,
     pub uid_next: Option<u32>,
+    /// Versão das marcas já trazida (CONDSTORE).
+    pub modseq: Option<u64>,
     pub present: bool,
     pub last_sync_at: Option<i64>,
 }
@@ -395,7 +397,7 @@ impl Store {
             .conn
             .prepare(
                 "SELECT id, name, delimiter, role, selectable, sync_enabled, uid_validity, uid_next,
-                        present, last_sync_at
+                        present, last_sync_at, modseq
                  FROM mailboxes WHERE account_id = ?1 ORDER BY name",
             )
             .map_err(db_err)?;
@@ -411,6 +413,7 @@ impl Store {
                 uid_next: r.get(7)?,
                 present: r.get(8)?,
                 last_sync_at: r.get(9)?,
+                modseq: r.get::<_, Option<i64>>(10)?.map(|m| m as u64),
             })
         })
         .map_err(db_err)?
@@ -431,6 +434,53 @@ impl Store {
             )
             .map_err(db_err)?;
         Ok(())
+    }
+
+    pub fn mailbox_set_modseq(&self, id: i64, modseq: u64) -> Result<(), CoreError> {
+        self.conn
+            .execute(
+                "UPDATE mailboxes SET modseq = ?2 WHERE id = ?1",
+                params![id, modseq as i64],
+            )
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    /// Grava as marcas que o servidor informou. Devolve quantas mensagens
+    /// mudaram. `whole_message`: no Gmail a marca vale para todos os
+    /// marcadores. O que o usuário mudou aqui e ainda não foi enviado vence.
+    pub fn flags_apply(
+        &mut self,
+        mailbox_id: i64,
+        uid_validity: u32,
+        flags: &[(u32, u8)],
+        whole_message: bool,
+    ) -> Result<u32, CoreError> {
+        let tx = self.conn.transaction().map_err(db_err)?;
+        let mut changed = 0;
+        {
+            let mut set = tx
+                .prepare(
+                    "UPDATE message_locations SET flags = ?4
+                      WHERE eml_id = (SELECT eml_id FROM message_locations
+                                       WHERE mailbox_id = ?1 AND uid_validity = ?2 AND uid = ?3)
+                        AND flags <> ?4
+                        AND (?5 OR remote_state = 'gone'
+                             OR (mailbox_id = ?1 AND uid_validity = ?2 AND uid = ?3))
+                        AND NOT EXISTS (SELECT 1 FROM server_actions s
+                                         WHERE s.eml_id = message_locations.eml_id AND s.op <> 'move'
+                                           AND s.state IN ('pending', 'running'))",
+                )
+                .map_err(db_err)?;
+            for (uid, f) in flags {
+                let n = set
+                    .execute(params![mailbox_id, uid_validity, uid, f, whole_message])
+                    .map_err(db_err)?;
+                changed += u32::from(n > 0);
+            }
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(changed)
     }
 
     // ---------- localização IMAP ----------

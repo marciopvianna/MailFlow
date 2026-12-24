@@ -77,6 +77,10 @@ Chaves estrangeiras para `eml_objects` usam `ON UPDATE CASCADE`: quando um gême
 ## Esquema v13 (Fase 4, migration `0013_server_actions.sql`)
 - `server_actions(batch, account_id, mailbox_id, uid_validity, uid, eml_id, op, target_mailbox_id, state, attempts, not_before, last_error…)`: fila de marcar e mover no servidor. Regras no [ADR 0019](adr/0019-acoes-no-servidor.md).
 
+## Esquema v14 (Fase 4, migration `0014_archive_flags.sql`)
+- `conversations.archived_through`: arquivada até essa data; atividade mais nova traz a conversa de volta. Só afeta a lista geral e a contagem de não lidas.
+- `mailboxes.modseq`: último `HIGHESTMODSEQ` lido, para buscar só as marcas que mudaram.
+
 ## Esquema alvo (Fases 2–5, proposta)
 identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts. Convites: feitos no esquema v9.
 

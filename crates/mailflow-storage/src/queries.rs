@@ -79,6 +79,19 @@ pub(crate) fn filter_sql(f: ConversationFilter) -> &'static str {
         ConversationFilter::Pinned => "pinned = 1",
         ConversationFilter::FollowUp => "follow_up = 1",
         ConversationFilter::Attachment => "has_attachment = 1",
+        ConversationFilter::Archived => "coalesce(archived_through >= last_at, 0)",
+    }
+}
+
+/// Arquivada só some da lista geral: a pasta do app, a do servidor e a busca
+/// continuam mostrando. Atividade nova a traz de volta.
+const NOT_ARCHIVED: &str = "(archived_through IS NULL OR archived_through < last_at)";
+
+fn archived_sql(q: &ConversationQuery, f: ConversationFilter) -> &'static str {
+    if f == ConversationFilter::Archived || q.mailbox_id.is_some() || q.folder_id.is_some() {
+        "1 = 1"
+    } else {
+        NOT_ARCHIVED
     }
 }
 
@@ -116,7 +129,7 @@ impl Store {
     /// as contas (Spam e Lixeira ficam de fora).
     pub fn unread_conversations(&self) -> Result<u32, CoreError> {
         self.conn
-            .prepare_cached("SELECT count(*) FROM conversations WHERE hidden = 0 AND unread > 0")
+            .prepare_cached("SELECT count(*) FROM conversations WHERE hidden = 0 AND unread > 0 AND (archived_through IS NULL OR archived_through < last_at)")
             .and_then(|mut s| s.query_row([], |r| r.get(0)))
             .map_err(db_err)
     }
@@ -166,13 +179,20 @@ impl Store {
         use ConversationFilter as F;
         let mut args: Vec<Value> = Vec::new();
         let scope = self.conversation_scope(q, &mut args)?;
-        let n = |f| format!("count(*) FILTER (WHERE {})", filter_sql(f));
+        let n = |f| {
+            format!(
+                "count(*) FILTER (WHERE {} AND {})",
+                filter_sql(f),
+                archived_sql(q, f)
+            )
+        };
         let sql = format!(
-            "SELECT {}, {}, {}, {} FROM conversations WHERE 1 = 1{scope}",
+            "SELECT {}, {}, {}, {}, {} FROM conversations WHERE 1 = 1{scope}",
             n(F::Unread),
             n(F::Pinned),
             n(F::FollowUp),
-            n(F::Attachment)
+            n(F::Attachment),
+            n(F::Archived)
         );
         self.conn
             .prepare_cached(&sql)
@@ -183,6 +203,7 @@ impl Store {
                         pinned: r.get(1)?,
                         follow_up: r.get(2)?,
                         attachment: r.get(3)?,
+                        archived: r.get(4)?,
                     })
                 })
             })
@@ -197,8 +218,9 @@ impl Store {
         let limit = clamp_limit(q.limit, MAX_PAGE);
         let mut args: Vec<Value> = Vec::new();
         let mut sql = format!(
-            "SELECT {CONV_COLS} FROM conversations WHERE {}{}",
+            "SELECT {CONV_COLS} FROM conversations WHERE {} AND {}{}",
             filter_sql(q.filter),
+            archived_sql(q, q.filter),
             self.conversation_scope(q, &mut args)?
         );
         if let Some(raw) = &q.cursor {

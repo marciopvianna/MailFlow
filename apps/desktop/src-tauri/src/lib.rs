@@ -295,6 +295,7 @@ pub fn run() {
             mail_cmds::mail_mailboxes,
             mail_cmds::mail_sync,
             mail_cmds::conversation_action,
+            mail_cmds::message_trash,
             mail_cmds::conversation_action_undo,
             mail_cmds::mail_send,
             mail_cmds::mail_outgoing,

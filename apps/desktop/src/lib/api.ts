@@ -6,7 +6,7 @@ export interface Page<T> {
   next_cursor: string | null;
 }
 
-export type ConversationFilter = 'all' | 'unread' | 'pinned' | 'follow_up' | 'attachment';
+export type ConversationFilter = 'all' | 'unread' | 'pinned' | 'follow_up' | 'attachment' | 'archived';
 export type InviteResponse = 'accepted' | 'tentative' | 'declined';
 export type Theme = 'system' | 'light' | 'dark';
 export type Density = 'compact' | 'normal' | 'comfortable';
@@ -187,8 +187,9 @@ export const conversationUpdate = (id: number, patch: ConversationPatch) =>
 /** Ações no servidor (ADR 0019): entram numa fila; mover espera `wait` segundos. */
 export type ConversationAction = 'read' | 'unread' | 'archive' | 'trash' | 'restore';
 export interface QueuedAction {
-  batch: number;
-  account_id: string;
+  /** Nulo: só a lista daqui mudou. */
+  batch: number | null;
+  account_id: string | null;
   messages: number;
   wait: number;
 }
@@ -199,7 +200,10 @@ export interface ActionsDone {
 }
 export const conversationAction = (id: number, action: ConversationAction) =>
   invoke<QueuedAction>('conversation_action', { id, action });
-export const conversationActionUndo = (batch: number) => invoke<boolean>('conversation_action_undo', { batch });
+export const messageTrash = (id: number) => invoke<QueuedAction>('message_trash', { id });
+/** `archived`: conversa a devolver à lista, ao desfazer "Arquivar". */
+export const conversationActionUndo = (batch: number | null, archived: number | null) =>
+  invoke<boolean>('conversation_action_undo', { batch, archived });
 export const messagesPage = (conversationId: number, cursor: string | null, limit: number) =>
   invoke<Page<MessageItem>>('messages_page', { conversationId, cursor, limit });
 export const messageFullText = (id: number) => invoke<string>('message_full_text', { id });
