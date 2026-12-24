@@ -618,6 +618,8 @@ export type BackupFrequency = 'off' | 'daily' | 'weekly';
 
 export interface BackupTarget {
   id: string;
+  kind: 'local' | 'google_drive';
+  /** Pasta local ou endereço da conta do Google. */
   path: string;
   frequency: BackupFrequency;
   created_at: number;
@@ -630,7 +632,7 @@ export interface BackupTarget {
 }
 
 export interface BackupRunning {
-  kind: 'backup' | 'verify' | 'restore';
+  kind: 'backup' | 'verify' | 'restore' | 'login';
   done: number;
   total: number;
 }
@@ -712,6 +714,11 @@ export interface RestorePreview {
 
 export const backupStatus = () => invoke<BackupStatus>('backup_status');
 export const backupSetup = () => invoke<boolean>('backup_setup');
+/** Escolhe a credencial e entra no Google; o primeiro backup começa em seguida. */
+export const backupDriveSetup = () => invoke<boolean>('backup_drive_setup');
+export const backupDriveReconnect = () => invoke<boolean>('backup_drive_reconnect');
+/** Abre no navegador a página de criar a credencial ou a de ativar a API. */
+export const backupDriveHelp = (page: 'credential' | 'api') => invoke<void>('backup_drive_help', { page });
 export const backupRun = () => invoke<void>('backup_run');
 export const backupVerify = () => invoke<void>('backup_verify');
 export const backupCancel = () => invoke<void>('backup_cancel');
@@ -720,7 +727,8 @@ export const backupForget = () => invoke<void>('backup_forget');
 export const backupKeyShow = () => invoke<string>('backup_key_show');
 export const backupKeySave = () => invoke<boolean>('backup_key_save');
 export const backupKeyConfirm = (text: string) => invoke<void>('backup_key_confirm', { text });
-export const backupRestorePoints = (pick: boolean) => invoke<RestorePoint[] | null>('backup_restore_points', { pick });
+export type RestoreFrom = 'current' | 'folder' | 'drive';
+export const backupRestorePoints = (from: RestoreFrom) => invoke<RestorePoint[] | null>('backup_restore_points', { from });
 export const backupRestorePreview = (backup: number, snapshot: string, key: string | null) =>
   invoke<RestorePreview>('backup_restore_preview', { backup, snapshot, key });
 export const backupRestoreRun = (backup: number, snapshot: string) => invoke<void>('backup_restore_run', { backup, snapshot });

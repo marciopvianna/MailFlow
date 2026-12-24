@@ -14,11 +14,11 @@ use mailflow_storage::backup::{ObjectRow, PackRow, copy_database};
 use mailflow_storage::{Store, eml};
 use serde::Serialize;
 
-use crate::destination::Destination;
+use crate::destination::{Destination, Sent};
 use crate::error::{BackupError, Res, dest_err, local_err};
 use crate::key::BackupKey;
 use crate::manifest::{Blob, FORMAT, Manifest, Marker, ObjectEntry, PackEntry};
-use crate::pack::{PackWriter, Sealed, Source, pack_name, read_pack, unseal};
+use crate::pack::{PackWriter, Sealed, Source, explain, pack_name, read_pack, unseal};
 use crate::{Progress, stamp};
 
 /// Alvo de cada pacote, em bytes de mensagem. Uma mensagem maior vai sozinha.
@@ -205,7 +205,8 @@ fn run_steps(
     Ok(report)
 }
 
-/// Publica, lê de volta do destino, abre com a chave e confere cada mensagem.
+/// Publica, lê de volta (ou, se o destino confirma o hash do que guardou, relê
+/// o arquivo enviado), abre com a chave e confere cada mensagem.
 /// Só então o pacote passa a contar.
 fn publish_pack(
     job: &Job<'_>,
@@ -218,9 +219,18 @@ fn publish_pack(
     let (tmp, row, objects) = pack.close()?;
     let sizes = sizes_in(job, &objects)?;
     dest.put(&pack_name(&row.name), &tmp).map_err(dest_err)?;
-    let _ = fs::remove_file(&tmp);
     let expected: HashMap<&str, u64> = sizes.iter().map(|(s, n)| (s.as_str(), *n)).collect();
-    let source = Source { dest, key, cancel };
+    let file = pack_name(&row.name);
+    let sent = Sent {
+        dest,
+        name: &file,
+        local: &tmp,
+    };
+    let source = Source {
+        dest: if dest.confirms_content() { &sent } else { dest },
+        key,
+        cancel,
+    };
     let mut good = Vec::new();
     let mut checked = read_pack(
         &source,
@@ -238,6 +248,7 @@ fn publish_pack(
         let _ = dest.remove(&pack_name(&row.name));
         return Err(source.explain(e));
     }
+    let _ = fs::remove_file(&tmp);
     lock(job.store)?.backup_pack_add(job.target_id, &row, &objects)?;
     report.added += objects.len() as u64;
     report.written += row.size;
@@ -304,7 +315,7 @@ fn write_snapshot(
         dest.open(&db_name).map_err(dest_err)?,
         size + 1,
     )?);
-    io::copy(&mut back, &mut io::sink()).map_err(|_| BackupError::Damaged)?;
+    io::copy(&mut back, &mut io::sink()).map_err(|_| explain(dest, BackupError::Damaged))?;
     if back.finish().1 != sha256 {
         return Err(BackupError::Damaged);
     }

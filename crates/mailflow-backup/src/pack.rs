@@ -179,11 +179,20 @@ pub(crate) struct Source<'a> {
 impl Source<'_> {
     /// Falha de leitura com o destino fora do ar não é cópia danificada.
     pub fn explain(&self, e: BackupError) -> BackupError {
-        if matches!(e, BackupError::Damaged) && self.dest.open(crate::run::MARKER).is_err() {
-            BackupError::Destination
-        } else {
-            e
-        }
+        explain(self.dest, e)
+    }
+}
+
+pub(crate) fn explain(dest: &dyn Destination, e: BackupError) -> BackupError {
+    if !matches!(e, BackupError::Damaged) {
+        return e;
+    }
+    if let Some(f) = dest.take_read_failure() {
+        return dest_err(f);
+    }
+    match dest.open(crate::run::MARKER) {
+        Ok(_) => e,
+        Err(f) => dest_err(f),
     }
 }
 

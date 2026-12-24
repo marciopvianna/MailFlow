@@ -1,5 +1,5 @@
 //! Onde as cópias ficam. O contrato é pequeno para caber em outros destinos
-//! (Google Drive é o próximo); nomes são sempre gerados pelo MailFlow.
+//! (o Google Drive fica em `mailflow-drive`); nomes são sempre gerados pelo MailFlow.
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -14,6 +14,44 @@ pub trait Destination: Send + Sync {
     fn remove(&self, name: &str) -> io::Result<()>;
     /// Bytes livres, se o destino souber informar.
     fn free_space(&self) -> Option<u64>;
+    /// Verdadeiro se `put` só termina com o destino confirmando o SHA-256 do
+    /// que guardou. Dispensa baixar de novo cada pacote para conferir.
+    fn confirms_content(&self) -> bool {
+        false
+    }
+    /// Última leitura que parou por falha do destino, e não por arquivo
+    /// danificado. Os leitores de cima (tar, zstd, age) escondem o motivo.
+    fn take_read_failure(&self) -> Option<io::Error> {
+        None
+    }
+}
+
+/// Um arquivo do destino lido da cópia local que acabou de ser enviada.
+pub(crate) struct Sent<'a> {
+    pub dest: &'a dyn Destination,
+    pub name: &'a str,
+    pub local: &'a Path,
+}
+
+impl Destination for Sent<'_> {
+    fn put(&self, name: &str, from: &Path) -> io::Result<()> {
+        self.dest.put(name, from)
+    }
+    fn open(&self, name: &str) -> io::Result<Box<dyn Read>> {
+        if name == self.name {
+            return Ok(Box::new(File::open(self.local)?));
+        }
+        self.dest.open(name)
+    }
+    fn list(&self, dir: &str) -> io::Result<Vec<(String, u64)>> {
+        self.dest.list(dir)
+    }
+    fn remove(&self, name: &str) -> io::Result<()> {
+        self.dest.remove(name)
+    }
+    fn free_space(&self) -> Option<u64> {
+        self.dest.free_space()
+    }
 }
 
 /// Pasta neste computador, em disco externo ou na rede.

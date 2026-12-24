@@ -18,6 +18,7 @@ describe('datas do backup', () => {
   });
 
   it('sempre explica o erro', () => {
-    for (const c of ['destination', 'no_space', 'missing_key', 'damaged', 'local_io', 'outro']) expect(backupErrorText(c)).not.toBe('');
+    for (const c of ['destination', 'no_space', 'missing_key', 'damaged', 'local_io', 'sign_in', 'api_disabled', 'offline', 'outro']) expect(backupErrorText(c)).not.toBe('');
+    expect(backupErrorText('destination', true)).not.toBe(backupErrorText('destination'));
   });
 });

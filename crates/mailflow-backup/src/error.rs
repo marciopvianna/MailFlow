@@ -19,6 +19,12 @@ pub enum BackupError {
     Newer,
     #[error("nenhum backup do MailFlow nesta pasta")]
     NotFound,
+    #[error("o acesso ao destino expirou ou foi retirado")]
+    SignIn,
+    #[error("a API do Google Drive não está ativada no projeto da credencial")]
+    ApiDisabled,
+    #[error("sem conexão com o destino")]
+    Offline,
     #[error("cancelado")]
     Cancelled,
     #[error("falha de leitura ou gravação neste computador")]
@@ -37,10 +43,38 @@ impl BackupError {
             BackupError::Damaged => "damaged",
             BackupError::Newer => "newer_format",
             BackupError::NotFound => "not_found",
+            BackupError::SignIn => "sign_in",
+            BackupError::ApiDisabled => "api_disabled",
+            BackupError::Offline => "offline",
             BackupError::Cancelled => "cancelled",
             BackupError::Local => "local_io",
             BackupError::Core(e) => e.code(),
         }
+    }
+}
+
+/// Motivo que um destino remoto informa dentro de um `io::Error`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Fault {
+    #[error("cancelado")]
+    Cancelled,
+    #[error("sem acesso")]
+    SignIn,
+    #[error("API desativada")]
+    ApiDisabled,
+    #[error("sem conexão")]
+    Offline,
+}
+
+impl From<Fault> for io::Error {
+    fn from(f: Fault) -> Self {
+        io::Error::other(f)
+    }
+}
+
+impl Fault {
+    pub fn of(e: &io::Error) -> Option<Fault> {
+        e.get_ref()?.downcast_ref::<Fault>().copied()
     }
 }
 
@@ -54,7 +88,14 @@ fn no_space(e: &io::Error) -> bool {
 }
 
 /// Erro ao falar com o destino.
-pub(crate) fn dest_err(e: io::Error) -> BackupError {
+pub fn dest_err(e: io::Error) -> BackupError {
+    match Fault::of(&e) {
+        Some(Fault::Cancelled) => return BackupError::Cancelled,
+        Some(Fault::SignIn) => return BackupError::SignIn,
+        Some(Fault::ApiDisabled) => return BackupError::ApiDisabled,
+        Some(Fault::Offline) => return BackupError::Offline,
+        None => {}
+    }
     if no_space(&e) {
         BackupError::NoSpace
     } else {

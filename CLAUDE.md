@@ -20,7 +20,7 @@ Especificação oficial: [docs/SPEC_MESTRE.md](docs/SPEC_MESTRE.md). Em caso de 
 
 ## Stack (ADR 0001, status no próprio ADR)
 - Tauri **2.x estável** (não usar 3.x alpha), core Rust independente do Tauri, Svelte 5 + TypeScript + Vite, CSS nativo com tokens, SQLite + FTS5 (rusqlite `bundled`).
-- Proibido no runtime: servidor HTTP local, Docker, Redis, Node/Python auxiliares, processos residentes sem finalidade, WebGL, animações contínuas. Node só no build.
+- Proibido no runtime: servidor HTTP local (exceção única: a volta do login OAuth do Google em 127.0.0.1, só durante o login; ADR 0021), Docker, Redis, Node/Python auxiliares, processos residentes sem finalidade, WebGL, animações contínuas. Node só no build.
 - Não voltar ao Electron. Se a meta de memória falhar de forma persistente, ADR comparando Slint/Qt antes de consolidar a UI.
 
 ## Arquitetura

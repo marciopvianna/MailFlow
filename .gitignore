@@ -19,6 +19,7 @@ dumps/
 *.pem
 *.key
 tokens/
+client_secret*.json
 
 # Editor e SO
 .vscode/

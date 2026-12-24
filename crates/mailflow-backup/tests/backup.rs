@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use mailflow_backup::*;
 use mailflow_core::account::*;
 use mailflow_storage::Store;
+use mailflow_storage::backup::TargetKind;
 use mailflow_storage::eml::no_faults;
 
 const ACC: &str = "6f1c1f0e-1111-4111-8111-111111111111";
@@ -64,7 +65,11 @@ impl Env {
         store.mail_account_insert(&account(ACC)).unwrap();
         store.mail_account_insert(&account(ACC2)).unwrap();
         store
-            .backup_target_set(ID, &base.join("destino").to_string_lossy())
+            .backup_target_set(
+                ID,
+                TargetKind::Local,
+                &base.join("destino").to_string_lossy(),
+            )
             .unwrap();
         let env = Env {
             store: Mutex::new(store),

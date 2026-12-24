@@ -1,4 +1,5 @@
-//! Commands de backup e restauração (Fase 4, ADR 0017).
+//! Commands de backup e restauração (Fase 4, ADR 0017). O que é só do
+//! Google Drive fica em `drive_cmds`.
 //!
 //! Pastas são escolhidas só em diálogos do sistema, abertos aqui. A chave de
 //! recuperação fica no cofre do SO e atravessa o IPC apenas quando o usuário
@@ -12,15 +13,17 @@ use std::time::{Duration, Instant};
 
 use mailflow_backup as bk;
 use mailflow_backup::{BackupError, BackupKey, Destination, LocalFolder, Progress};
-use mailflow_storage::backup::{BackupTarget, Frequency};
+use mailflow_drive::DriveFolder;
+use mailflow_storage::backup::{BackupTarget, Frequency, TargetKind};
 use mailflow_storage::profile::{self, DataMode};
 use mailflow_vault::{SecretKind, SecretRef, Vault};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::AppState;
 use crate::commands::{CmdError, unix_now};
+use crate::drive_cmds::{self as drive, Access, drive_err};
 
 type Res<T> = Result<T, CmdError>;
 
@@ -35,6 +38,8 @@ pub enum Kind {
     Backup,
     Verify,
     Restore,
+    /// Esperando o login no navegador.
+    Login,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -44,9 +49,15 @@ pub struct Running {
     total: u64,
 }
 
+#[derive(Clone)]
+enum Place {
+    Folder(PathBuf),
+    Drive(Access),
+}
+
 struct Source {
-    /// (pasta do backup, identificação), na ordem mostrada.
-    backups: Vec<(PathBuf, String)>,
+    /// (onde está, identificação), na ordem mostrada.
+    backups: Vec<(Place, String)>,
     /// Chave informada nesta restauração, se não estava no cofre.
     typed: Option<String>,
 }
@@ -54,7 +65,7 @@ struct Source {
 #[derive(Default)]
 struct Inner {
     running: Mutex<Option<Running>>,
-    cancel: AtomicBool,
+    cancel: Arc<AtomicBool>,
     source: Mutex<Option<Source>>,
     /// Perfil restaurado à espera da confirmação do usuário.
     restored: Mutex<Option<PathBuf>>,
@@ -64,12 +75,16 @@ struct Inner {
 pub struct BackupState(Arc<Inner>);
 
 impl BackupState {
-    fn running(&self) -> Option<Running> {
+    pub fn cancel_flag(&self) -> Arc<AtomicBool> {
+        self.0.cancel.clone()
+    }
+
+    pub fn running(&self) -> Option<Running> {
         self.0.running.lock().ok().and_then(|g| *g)
     }
 
     /// Uma operação de backup por vez.
-    fn begin(&self, kind: Kind) -> Res<Guard> {
+    pub fn begin(&self, kind: Kind) -> Res<Guard> {
         let mut g = self.0.running.lock().map_err(|_| busy())?;
         if g.is_some() {
             return Err(busy());
@@ -84,7 +99,7 @@ impl BackupState {
     }
 }
 
-struct Guard(BackupState);
+pub struct Guard(BackupState);
 
 impl Drop for Guard {
     fn drop(&mut self) {
@@ -94,7 +109,7 @@ impl Drop for Guard {
     }
 }
 
-fn busy() -> CmdError {
+pub fn busy() -> CmdError {
     CmdError::new(
         "busy",
         "Já há um backup ou uma restauração em andamento.".into(),
@@ -116,6 +131,13 @@ impl From<BackupError> for CmdError {
             BackupError::Damaged => "Os arquivos do backup estão danificados ou foram alterados.",
             BackupError::Newer => "Este backup foi feito por uma versão mais nova do MailFlow.",
             BackupError::NotFound => "Não encontrei um backup do MailFlow nesta pasta.",
+            BackupError::SignIn => {
+                "O acesso ao Google Drive expirou ou foi retirado. Entre de novo."
+            }
+            BackupError::ApiDisabled => {
+                "A API do Google Drive não está ativada no seu projeto do Google Cloud. Ative e tente de novo em alguns minutos."
+            }
+            BackupError::Offline => "Sem conexão com o Google Drive. Confira a internet.",
             BackupError::Cancelled => "Cancelado.",
             BackupError::Local => "Falha ao ler ou gravar arquivos neste computador.",
         };
@@ -123,7 +145,7 @@ impl From<BackupError> for CmdError {
     }
 }
 
-fn vault(st: &AppState) -> Res<&Vault> {
+pub fn vault(st: &AppState) -> Res<&Vault> {
     st.vault
         .get_or_init(Vault::native)
         .as_ref()
@@ -139,7 +161,7 @@ fn key_in_vault(st: &AppState, backup_id: &str) -> Res<Option<BackupKey>> {
     }
 }
 
-fn store_key(st: &AppState, backup_id: &str, key: &BackupKey) -> Res<()> {
+pub fn store_key(st: &AppState, backup_id: &str, key: &BackupKey) -> Res<()> {
     let fail = |e: mailflow_vault::VaultError| CmdError::new(e.code(), e.to_string());
     let r = SecretRef::new(backup_id, SecretKind::BackupKey).map_err(fail)?;
     vault(st)?.set(&r, &key.secret_text()).map_err(fail)?;
@@ -153,6 +175,13 @@ fn store_key(st: &AppState, backup_id: &str, key: &BackupKey) -> Res<()> {
     Ok(())
 }
 
+/// Só para um backup que não chegou a ser criado.
+pub fn forget_key(st: &AppState, backup_id: &str) -> Res<()> {
+    let fail = |e: mailflow_vault::VaultError| CmdError::new(e.code(), e.to_string());
+    let r = SecretRef::new(backup_id, SecretKind::BackupKey).map_err(fail)?;
+    vault(st)?.delete(&r).map_err(fail).map(|_| ())
+}
+
 fn missing_key() -> CmdError {
     CmdError::new(
         "missing_key",
@@ -161,7 +190,7 @@ fn missing_key() -> CmdError {
     )
 }
 
-fn with_store<T>(
+pub fn with_store<T>(
     st: &AppState,
     f: impl FnOnce(&mut mailflow_storage::Store) -> Result<T, mailflow_core::CoreError>,
 ) -> Res<T> {
@@ -172,13 +201,39 @@ fn with_store<T>(
     f(&mut g).map_err(|e| CmdError::from_core(&e))
 }
 
-fn target(st: &AppState) -> Res<BackupTarget> {
+pub fn target(st: &AppState) -> Res<BackupTarget> {
     with_store(st, |s| s.backup_target())?
         .ok_or_else(|| CmdError::new("not_found", "Nenhum backup configurado.".into()))
 }
 
+/// Destino do backup em uso. `quick` = alguém espera na tela.
+fn open_target(st: &AppState, t: &BackupTarget, quick: bool) -> Res<Box<dyn Destination>> {
+    match t.kind {
+        TargetKind::Local => Ok(Box::new(LocalFolder::new(PathBuf::from(&t.path)))),
+        TargetKind::GoogleDrive => {
+            let a = drive::stored(st, &t.id)?.ok_or(BackupError::SignIn)?;
+            let s = if quick {
+                a.quick()
+            } else {
+                a.session(st.backup.cancel_flag(), Duration::from_secs(1))
+            };
+            Ok(Box::new(DriveFolder::new(s, &t.id)?))
+        }
+    }
+}
+
+type Told = fn(BackupError) -> CmdError;
+
+/// Texto do erro conforme o destino.
+fn told(kind: TargetKind) -> Told {
+    match kind {
+        TargetKind::Local => CmdError::from,
+        TargetKind::GoogleDrive => drive_err,
+    }
+}
+
 /// Executa fora da thread da interface.
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static) -> Res<T> {
+pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static) -> Res<T> {
     tauri::async_runtime::spawn_blocking(f)
         .await
         .map_err(|_| CmdError::new("internal", "Operação interrompida.".into()))?
@@ -187,7 +242,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static
 #[derive(Debug, Serialize)]
 pub struct Status {
     target: Option<BackupTarget>,
-    /// Falso com o disco externo desligado ou a pasta movida.
+    /// Falso com o disco externo desligado, a pasta movida ou o login vencido.
     reachable: bool,
     /// O destino está no mesmo disco dos e-mails.
     same_disk: bool,
@@ -231,9 +286,18 @@ pub async fn backup_status(app: AppHandle) -> Res<Status> {
         let loc = &st.profile.location;
         let (mut reachable, mut same, mut has_key) = (false, false, false);
         if let Some(t) = &t {
-            let p = Path::new(&t.path);
-            reachable = p.join("backup.json").is_file();
-            same = same_disk(p, &loc.root);
+            match t.kind {
+                TargetKind::Local => {
+                    let p = Path::new(&t.path);
+                    reachable = p.join("backup.json").is_file();
+                    same = same_disk(p, &loc.root);
+                }
+                // Sem rede aqui: basta haver acesso guardado e aceito.
+                TargetKind::GoogleDrive => {
+                    reachable = t.last_error.as_deref() != Some("sign_in")
+                        && matches!(drive::stored(&st, &t.id), Ok(Some(_)));
+                }
+            }
             has_key = matches!(key_in_vault(&st, &t.id), Ok(Some(_)));
         }
         Ok(Status {
@@ -292,14 +356,16 @@ pub async fn backup_setup(app: AppHandle) -> Res<bool> {
         store_key(&st, &id, &key)?;
         let dest = LocalFolder::new(root.clone());
         bk::create(&dest, &work_dir(&st), &id, unix_now())?;
-        with_store(&st, |s| s.backup_target_set(&id, &shown(&root)))?;
+        with_store(&st, |s| {
+            s.backup_target_set(&id, TargetKind::Local, &shown(&root))
+        })?;
         start(&app, Kind::Backup)?;
         Ok(true)
     })
     .await
 }
 
-fn work_dir(st: &AppState) -> PathBuf {
+pub fn work_dir(st: &AppState) -> PathBuf {
     st.profile.location.root.join("backups").join("tmp")
 }
 
@@ -339,7 +405,7 @@ fn reporter(app: &AppHandle, kind: Kind) -> impl FnMut(Progress) + use<> {
 }
 
 /// Começa backup ou conferência em segundo plano; o fim vem em `backup_done`.
-fn start(app: &AppHandle, kind: Kind) -> Res<()> {
+pub fn start(app: &AppHandle, kind: Kind) -> Res<()> {
     let guard = app.state::<AppState>().backup.begin(kind)?;
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -375,9 +441,9 @@ fn run_now(app: &AppHandle) -> Res<Done> {
     let t = target(&st)?;
     let go = || -> Res<bk::RunReport> {
         let key = key_in_vault(&st, &t.id)?.ok_or_else(missing_key)?;
-        let dest = LocalFolder::new(PathBuf::from(&t.path));
+        let dest = open_target(&st, &t, false)?;
         let loc = &st.profile.location;
-        Ok(bk::run(
+        bk::run(
             &bk::Job {
                 store: &st.store,
                 root: &loc.root,
@@ -387,11 +453,12 @@ fn run_now(app: &AppHandle) -> Res<Done> {
                 app_version: env!("CARGO_PKG_VERSION"),
                 now: unix_now(),
             },
-            &dest,
+            dest.as_ref(),
             &key,
             &st.backup.0.cancel,
             &mut reporter(app, Kind::Backup),
-        )?)
+        )
+        .map_err(told(t.kind))
     };
     let r = go();
     match &r {
@@ -412,21 +479,24 @@ fn verify_now(app: &AppHandle) -> Res<Done> {
     let st = app.state::<AppState>();
     let t = target(&st)?;
     let key = key_in_vault(&st, &t.id)?.ok_or_else(missing_key)?;
-    let dest = LocalFolder::new(PathBuf::from(&t.path));
+    let dest = open_target(&st, &t, false)?;
+    let told = told(t.kind);
     dest.open("backup.json")
-        .map_err(|_| BackupError::Destination)?;
-    let last = bk::snapshots(&dest)?
+        .map_err(|e| told(bk::dest_err(e)))?;
+    let last = bk::snapshots(dest.as_ref())
+        .map_err(told)?
         .into_iter()
         .next()
         .ok_or(BackupError::NotFound)?;
     let rep = bk::verify(
-        &dest,
+        dest.as_ref(),
         &key,
         &t.id,
         &last.name,
         &st.backup.0.cancel,
         &mut reporter(app, Kind::Verify),
-    )?;
+    )
+    .map_err(told)?;
     if rep.damaged_packs.is_empty() {
         with_store(&st, |s| s.backup_verified(&t.id))?;
     } else {
@@ -467,13 +537,17 @@ pub async fn backup_set_frequency(state: State<'_, AppState>, frequency: Frequen
     with_store(&state, |s| s.backup_set_frequency(&t.id, frequency))
 }
 
-/// Para de usar o destino. As cópias e a chave no cofre ficam.
+/// Para de usar o destino. As cópias e a chave no cofre ficam; o acesso ao
+/// Google Drive sai deste computador.
 #[tauri::command]
 pub async fn backup_forget(state: State<'_, AppState>) -> Res<()> {
     if state.backup.running().is_some() {
         return Err(busy());
     }
     let t = target(&state)?;
+    if t.kind == TargetKind::GoogleDrive {
+        drive::forget(&state, &t.id)?;
+    }
     with_store(&state, |s| s.backup_target_forget(&t.id))
 }
 
@@ -507,7 +581,7 @@ pub async fn backup_key_save(app: AppHandle) -> Res<bool> {
             return Ok(false);
         };
         let folder = Path::new(&t.path).parent().unwrap_or(Path::new(&t.path));
-        if path.starts_with(folder) {
+        if t.kind == TargetKind::Local && path.starts_with(folder) {
             return Err(CmdError::new(
                 "invalid_input",
                 "Não guarde a chave junto do backup: quem achar a pasta abriria tudo. Escolha outro lugar."
@@ -540,14 +614,19 @@ pub async fn backup_key_confirm(app: AppHandle, text: String) -> Res<()> {
         let st = app.state::<AppState>();
         let t = target(&st)?;
         let typed = BackupKey::parse(&text)?;
-        let dest = LocalFolder::new(PathBuf::from(&t.path));
-        let last = bk::snapshots(&dest)?.into_iter().next().ok_or_else(|| {
-            CmdError::new(
-                "not_found",
-                "Espere o primeiro backup terminar para confirmar a chave.".into(),
-            )
-        })?;
-        bk::preview(&dest, &typed, &t.id, &last.name)?;
+        let dest = open_target(&st, &t, true)?;
+        let told = told(t.kind);
+        let last = bk::snapshots(dest.as_ref())
+            .map_err(told)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| {
+                CmdError::new(
+                    "not_found",
+                    "Espere o primeiro backup terminar para confirmar a chave.".into(),
+                )
+            })?;
+        bk::preview(dest.as_ref(), &typed, &t.id, &last.name).map_err(told)?;
         if !key_in_vault(&st, &t.id)?.is_some_and(|k| k.same_as(&typed)) {
             store_key(&st, &t.id, &typed)?;
         }
@@ -564,34 +643,98 @@ pub struct Point {
     has_key: bool,
 }
 
-/// Pontos de restauração do backup em uso (`pick = false`) ou de uma pasta
-/// escolhida agora. `None` = diálogo fechado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    /// O backup em uso.
+    Current,
+    /// Uma pasta escolhida agora.
+    Folder,
+    /// Uma conta do Google Drive, com login agora.
+    Drive,
+}
+
+/// Backups encontrados na origem pedida. `None` = diálogo fechado.
+fn look_for(app: &AppHandle, st: &AppState, from: Origin) -> Res<Option<Vec<(Place, String)>>> {
+    let current = match from {
+        Origin::Current => Some(target(st)?),
+        _ => None,
+    };
+    if let Some(t) = &current
+        && t.kind == TargetKind::GoogleDrive
+    {
+        let a = drive::stored(st, &t.id)?.ok_or(BackupError::SignIn)?;
+        return Ok(Some(vec![(Place::Drive(a), t.id.clone())]));
+    }
+    if from == Origin::Drive {
+        let Some(a) = drive::access_for_restore(app)? else {
+            return Ok(None);
+        };
+        let found = mailflow_drive::find_backups(&|| a.quick()).map_err(drive_err)?;
+        return Ok(Some(
+            found
+                .into_iter()
+                .map(|m| (Place::Drive(a.clone()), m.backup_id))
+                .collect(),
+        ));
+    }
+    let folder = if from == Origin::Folder {
+        let picked = app
+            .dialog()
+            .file()
+            .set_title("Pasta onde está o backup do MailFlow")
+            .blocking_pick_folder();
+        match picked.and_then(|p| p.into_path().ok()) {
+            Some(p) => p,
+            None => return Ok(None),
+        }
+    } else {
+        PathBuf::from(current.map(|t| t.path).unwrap_or_default())
+    };
+    if !folder.is_dir() {
+        return Err(BackupError::Destination.into());
+    }
+    Ok(Some(
+        bk::find_backups(&folder)?
+            .into_iter()
+            .map(|(p, m)| (Place::Folder(p), m.backup_id))
+            .collect(),
+    ))
+}
+
+/// Abre um backup para restaurar, com o texto de erro do lugar dele.
+fn open_place(
+    place: &Place,
+    id: &str,
+    long: Option<Arc<AtomicBool>>,
+) -> Res<(Box<dyn Destination>, Told)> {
+    Ok(match place {
+        Place::Folder(p) => (Box::new(LocalFolder::new(p.clone())), CmdError::from),
+        Place::Drive(a) => {
+            let s = match long {
+                Some(cancel) => a.session(cancel, Duration::from_secs(1)),
+                None => a.quick(),
+            };
+            (Box::new(DriveFolder::new(s, id)?), drive_err)
+        }
+    })
+}
+
+/// Pontos de restauração de onde o usuário pediu. `None` = diálogo fechado.
 #[tauri::command]
-pub async fn backup_restore_points(app: AppHandle, pick: bool) -> Res<Option<Vec<Point>>> {
+pub async fn backup_restore_points(app: AppHandle, from: Origin) -> Res<Option<Vec<Point>>> {
     blocking(move || {
         let st = app.state::<AppState>();
-        let folder = if pick {
-            let picked = app
-                .dialog()
-                .file()
-                .set_title("Pasta onde está o backup do MailFlow")
-                .blocking_pick_folder();
-            match picked.and_then(|p| p.into_path().ok()) {
-                Some(p) => p,
-                None => return Ok(None),
-            }
-        } else {
-            PathBuf::from(target(&st)?.path)
+        let Some(found) = look_for(&app, &st, from)? else {
+            return Ok(None);
         };
-        if !folder.is_dir() {
-            return Err(BackupError::Destination.into());
-        }
-        let found = bk::find_backups(&folder)?;
         let mut points = Vec::new();
-        for (i, (dir, m)) in found.iter().enumerate() {
-            let has_key = matches!(key_in_vault(&st, &m.backup_id), Ok(Some(_)));
+        for (i, (place, id)) in found.iter().enumerate() {
+            let has_key = matches!(key_in_vault(&st, id), Ok(Some(_)));
+            let (dest, told) = open_place(place, id, None)?;
             points.extend(
-                bk::snapshots(&LocalFolder::new(dir.clone()))?
+                bk::snapshots(dest.as_ref())
+                    .map_err(told)?
                     .into_iter()
                     .map(|s| Point {
                         backup: i,
@@ -606,7 +749,7 @@ pub async fn backup_restore_points(app: AppHandle, pick: bool) -> Res<Option<Vec
         points.sort_by(|a, b| b.snapshot.cmp(&a.snapshot));
         if let Ok(mut g) = st.backup.0.source.lock() {
             *g = Some(Source {
-                backups: found.into_iter().map(|(p, m)| (p, m.backup_id)).collect(),
+                backups: found,
                 typed: None,
             });
         }
@@ -615,19 +758,19 @@ pub async fn backup_restore_points(app: AppHandle, pick: bool) -> Res<Option<Vec
     .await
 }
 
-/// Pasta, identificação e chave do backup escolhido para restaurar.
-fn source(st: &AppState, index: usize) -> Res<(LocalFolder, String, BackupKey)> {
-    let (dir, id, typed) = {
+/// Lugar, identificação e chave do backup escolhido para restaurar.
+fn source(st: &AppState, index: usize) -> Res<(Place, String, BackupKey)> {
+    let (place, id, typed) = {
         let g = st.backup.0.source.lock().map_err(|_| busy())?;
         let s = g.as_ref().ok_or(BackupError::NotFound)?;
-        let (dir, id) = s.backups.get(index).ok_or(BackupError::NotFound)?.clone();
-        (dir, id, s.typed.clone())
+        let (place, id) = s.backups.get(index).ok_or(BackupError::NotFound)?.clone();
+        (place, id, s.typed.clone())
     };
     let key = match typed {
         Some(t) => BackupKey::parse(&t)?,
         None => key_in_vault(st, &id)?.ok_or_else(missing_key)?,
     };
-    Ok((LocalFolder::new(dir), id, key))
+    Ok((place, id, key))
 }
 
 #[derive(Debug, Serialize)]
@@ -676,10 +819,11 @@ pub async fn backup_restore_preview(
                 s.typed = Some(k);
             }
         }
-        let (dest, id, key) = source(&st, backup)?;
+        let (place, id, key) = source(&st, backup)?;
+        let (dest, told) = open_place(&place, &id, None)?;
         let target = restore_target(&st)?;
         Ok(RestorePreview {
-            preview: bk::preview(&dest, &key, &id, &snapshot)?,
+            preview: bk::preview(dest.as_ref(), &key, &id, &snapshot).map_err(told)?,
             free_bytes: target.parent().and_then(profile::free_space),
             target: shown(&target),
         })
@@ -695,21 +839,26 @@ pub async fn backup_restore_run(app: AppHandle, backup: usize, snapshot: String)
     tauri::async_runtime::spawn_blocking(move || {
         let go = || -> Res<Done> {
             let st = app.state::<AppState>();
-            let (dest, id, key) = source(&st, backup)?;
+            let (place, id, key) = source(&st, backup)?;
+            let (dest, told) = open_place(&place, &id, Some(st.backup.cancel_flag()))?;
             let target = restore_target(&st)?;
             let rep = bk::restore(
-                &dest,
+                dest.as_ref(),
                 &key,
                 &id,
                 &snapshot,
                 &target,
                 &st.backup.0.cancel,
                 &mut reporter(&app, Kind::Restore),
-            )?;
+            )
+            .map_err(told)?;
             // Primeira abertura com varredura completa dos arquivos.
             let _ = std::fs::write(target.join(crate::RUNNING_MARKER), b"");
             // O perfil restaurado continua este backup: precisa da chave.
             store_key(&st, &id, &key)?;
+            if let Place::Drive(a) = &place {
+                drive::store(&st, &id, a)?;
+            }
             if let Ok(mut g) = st.backup.0.restored.lock() {
                 *g = Some(target);
             }
@@ -781,6 +930,7 @@ mod tests {
         let now = 1_000_000;
         let mut t = BackupTarget {
             id: String::new(),
+            kind: TargetKind::Local,
             path: String::new(),
             frequency: Frequency::Daily,
             created_at: 0,

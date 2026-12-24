@@ -80,7 +80,7 @@ Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-1
 | 4.3 | Importação de EML, MBOX, Maildir e Thunderbird (ADR 0018) | P0 | G | Feito e testado com arquivos fictícios; falta um perfil real do Thunderbird |
 | 4.8 | Remover a conta local de importados pela interface | P2 | P | A fazer |
 | 4.9 | Investigar a alta provável de memória na Fase 4 (até 117 MB com 2.000 mensagens) | P1 | P | A fazer |
-| 4.4 | Backup no Google Drive (OAuth, envio retomável, conferência) | P0 | G | A fazer; precisa de credencial OAuth do Google |
+| 4.4 | Backup no Google Drive (OAuth, envio retomável, conferência) | P0 | G | Feito e testado contra um Drive simulado (ADR 0021); falta validar com credencial e conta reais |
 | 4.5 | Ações no servidor: marcar lida, arquivar, mover, excluir para a Lixeira | P1 | G | Feito, inclusive excluir uma só mensagem; testado no GreenMail e na janela (ADR 0019). Falta validar em conta real. Estrela e mover para marcador do servidor: a fazer |
 | 4.10 | Trazer marcas mudadas em outro aparelho, com CONDSTORE | P1 | M | Feito para lida e não lida, testado no GreenMail; falta conta real. Estrela: a fazer |
 | 4.11 | Indicar a pasta de Lixeira ou Arquivo quando o servidor não informa | P1 | P | A fazer; hoje a ação é recusada com aviso |

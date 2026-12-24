@@ -3,6 +3,9 @@
   import { listen } from '@tauri-apps/api/event';
   import {
     backupCancel,
+    backupDriveHelp,
+    backupDriveReconnect,
+    backupDriveSetup,
     backupForget,
     backupKeyConfirm,
     backupKeySave,
@@ -21,6 +24,7 @@
     type BackupFrequency,
     type BackupRunning,
     type BackupStatus,
+    type RestoreFrom,
     type RestorePoint,
     type RestorePreview,
   } from '../lib/api';
@@ -38,6 +42,7 @@
     backup: 'Copiando',
     verify: 'Conferindo',
     restore: 'Restaurando',
+    login: 'Conclua o login no navegador',
   };
 
   let live = $state<BackupRunning | null>(null);
@@ -47,6 +52,9 @@
   let typedKey = $state('');
   let confirming = $state(false);
   let leaving = $state(false);
+  /** Passos para usar o Google Drive, abertos para começar ou para restaurar. */
+  let driveSteps = $state<'setup' | 'restore' | null>(null);
+  let moving = $state(false);
 
   let points = $state<RestorePoint[] | null>(null);
   let chosen = $state(0);
@@ -56,6 +64,7 @@
   let adopted = $state(false);
 
   const t = $derived(status?.target ?? null);
+  const drive = $derived(t?.kind === 'google_drive');
   const running = $derived(status?.running ? (live ?? status.running) : null);
   const percent = $derived(running && running.total ? Math.min(100, (running.done / running.total) * 100) : 0);
   const n = (v: number) => v.toLocaleString('pt-BR');
@@ -77,7 +86,7 @@
   function finished(d: BackupDone) {
     live = null;
     if (d.error) {
-      msg = d.error === 'cancelled' ? { ok: true, text: 'Cancelado. O que já foi copiado será aproveitado.' } : { ok: false, text: d.message ?? backupErrorText(d.error) };
+      msg = d.error === 'cancelled' ? { ok: true, text: 'Cancelado. O que já foi copiado será aproveitado.' } : { ok: false, text: d.message ?? backupErrorText(d.error, drive) };
       if (d.error === 'cancelled' && d.kind !== 'backup') msg = { ok: true, text: 'Cancelado.' };
     } else if (d.kind === 'backup') {
       msg = { ok: true, text: d.added ? `Pronto: ${messages(d.added)} a mais na cópia, todas conferidas.` : 'Pronto: nada novo para copiar.' };
@@ -106,7 +115,31 @@
     return () => un.forEach((p) => p.then((f) => f()));
   });
 
-  const setup = () => act(backupSetup);
+  const setup = () =>
+    act(async () => {
+      if (await backupSetup()) moving = false;
+    });
+  const enterDrive = () =>
+    act(async () => {
+      try {
+        if (driveSteps === 'restore') {
+          if (await loadPoints('drive')) driveSteps = null;
+        } else if (await backupDriveSetup()) {
+          driveSteps = null;
+          moving = false;
+        }
+      } finally {
+        live = null;
+      }
+    });
+  const reconnect = () =>
+    act(async () => {
+      try {
+        await backupDriveReconnect();
+      } finally {
+        if (live?.kind === 'login') live = null;
+      }
+    });
   const showKey = () =>
     act(async () => {
       shownKey = shownKey ? null : await backupKeyShow();
@@ -127,15 +160,16 @@
       msg = { ok: true, text: 'Chave confirmada: ela abriu o seu backup.' };
     });
 
-  const openPoints = (pick: boolean) =>
-    act(async () => {
-      const p = await backupRestorePoints(pick);
-      if (!p) return;
-      points = p;
-      chosen = 0;
-      preview = null;
-      restoreKey = '';
-    });
+  async function loadPoints(from: RestoreFrom): Promise<boolean> {
+    const p = await backupRestorePoints(from);
+    if (!p) return false;
+    points = p;
+    chosen = 0;
+    preview = null;
+    restoreKey = '';
+    return true;
+  }
+  const openPoints = (from: RestoreFrom) => act(() => loadPoints(from));
   const look = () =>
     act(async () => {
       const p = points![chosen]!;
@@ -175,6 +209,27 @@
   {/if}
 {/snippet}
 
+{#snippet driveBox()}
+  {#if driveSteps}
+    <div class="re">
+      <p>O MailFlow entra no Google com uma credencial sua, gratuita. Ele só enxerga os arquivos que ele mesmo cria no Drive, e tudo sobe criptografado.</p>
+      {#if driveSteps === 'setup'}
+        <ol class="help">
+          <li>Entre com a conta que vai guardar o backup, escolha <b>App para computador</b> (Desktop app) e baixe o JSON. <button class="tb" onclick={() => act(() => backupDriveHelp('credential'))}>Criar credencial</button></li>
+          <li>No mesmo projeto, ative a API do Google Drive. <button class="tb" onclick={() => act(() => backupDriveHelp('api'))}>Ativar API</button></li>
+        </ol>
+        <p class="help">Guarde o JSON junto com a chave de recuperação: o Google não deixa baixá-lo de novo, e você vai precisar dele em outro computador.</p>
+      {:else}
+        <p class="help">Use o mesmo JSON e a mesma conta do backup. Sem o JSON, baixe a pasta do backup pelo site do Drive e restaure dessa pasta.</p>
+      {/if}
+      <div class="acts">
+        <button class="rb pri" disabled={busy || !!running} onclick={enterDrive}>Escolher o JSON e entrar</button>
+        <button class="rb" disabled={busy} onclick={() => (driveSteps = null)}>Cancelar</button>
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
 <header class="sh">
   <div><h2>Backup</h2><p>Uma cópia criptografada dos seus e-mails, guardada em outro lugar.</p></div>
   {#if t && !running}<button class="rb" class:pri={!!t.last_error || !t.last_ok_at} disabled={busy} onclick={() => act(backupRun)}>Fazer backup agora</button>{/if}
@@ -184,9 +239,14 @@
   <p class="help">Carregando…</p>
 {:else}
   {#if running}
+    {#if running.kind === 'login'}
+    <p class="big">Entrando no Google <small>{DOING.login}</small></p>
+    <div class="acts bk-a"><button class="rb" onclick={() => void backupCancel()}>Cancelar</button><span class="help">Esta espera termina sozinha em cinco minutos.</span></div>
+    {:else}
     <p class="big">{Math.floor(percent)}% <small>{DOING[running.kind]}{running.total ? `, ${fileSize(running.done)} de ${fileSize(running.total)}` : '…'}</small></p>
     <div class="use" role="progressbar" aria-valuenow={Math.floor(percent)} aria-valuemin="0" aria-valuemax="100" aria-label={DOING[running.kind]}><i style:width={`${percent}%`}></i></div>
     <div class="acts bk-a"><button class="rb" onclick={() => void backupCancel()}>Cancelar</button><span class="help">Você pode continuar usando o MailFlow.</span></div>
+    {/if}
   {/if}
 
   {#if msg}<p class="note" class:bad={!msg.ok} role="status">{msg.text}</p>{/if}
@@ -202,11 +262,16 @@
   {#if !t}
     {#if !running}
       <p>Se este computador quebrar ou for perdido, é da cópia que tudo volta: mensagens, pastas, rascunhos e contas.</p>
-      <p class="help">Prefira um disco externo ou uma pasta de rede. No mesmo disco, a cópia se perde junto com ele.</p>
+      <p class="help">Prefira um disco externo, uma pasta de rede ou o Google Drive. No mesmo disco, a cópia se perde junto com ele.</p>
       <div class="acts bk-a">
         <button class="rb pri" disabled={busy} onclick={setup}>Escolher pasta e começar</button>
-        {#if status.can_restore}<button class="rb" disabled={busy} onclick={() => openPoints(true)}>Restaurar de um backup</button>{/if}
+        <button class="rb" disabled={busy} aria-expanded={driveSteps === 'setup'} onclick={() => (driveSteps = 'setup')}>Usar o Google Drive</button>
       </div>
+      {#if status.can_restore}
+        <div class="rw"><span class="rl">Restaurar</span><span class="rv">Já tem um backup? Traga os e-mails de volta.</span>
+          <span><button class="tb" disabled={busy} onclick={() => openPoints('folder')}>De uma pasta</button><button class="tb" disabled={busy} onclick={() => (driveSteps = 'restore')}>Do Google Drive</button></span></div>
+      {/if}
+      {@render driveBox()}
       {@render restoreBox()}
     {/if}
   {:else}
@@ -214,8 +279,10 @@
       <p class="big">{t.last_ok_at ? when(t.last_ok_at) : 'Ainda sem cópia'} <small>{t.last_ok_at ? 'foi o último backup' : 'o primeiro backup não terminou'}</small></p>
     {/if}
 
-    {#if t.last_error && !running}
-      <div class="attn"><p><b>O último backup não foi feito.</b> {backupErrorText(t.last_error)}</p></div>
+    {#if drive && !status.reachable && !running}
+      <div class="attn"><p><b>Entre no Google de novo.</b> O acesso ao Drive expirou ou foi retirado, e os backups estão parados.</p><button class="rb" disabled={busy} onclick={reconnect}>Entrar</button></div>
+    {:else if t.last_error && !running}
+      <div class="attn"><p><b>O último backup não foi feito.</b> {backupErrorText(t.last_error, drive)}</p></div>
     {/if}
     {#if t.last_problems}<p class="bad">{messages(t.last_problems)} não entraram na cópia: o arquivo sumiu ou foi alterado fora do MailFlow.</p>{/if}
 
@@ -235,8 +302,18 @@
       </form>
     {/if}
 
+    {#if drive}
+    <div class="rw"><span class="rl">Google Drive</span><span class="rv" title={t.path}>{t.path || 'Conta conectada'}<br />Na pasta MailFlow-backup-{t.id.slice(0, 8)}</span>
+      <button class="tb" disabled={busy || !!running} aria-expanded={moving} onclick={() => { moving = !moving; driveSteps = null; }}>Trocar</button></div>
+    {:else}
     <div class="rw"><span class="rl">Pasta</span><span class="rv" title={t.path}>{t.path.replace(/[\\/][0-9a-f-]{36}$/, '')}{#if !status.reachable}<br /><b class="bad">Não está acessível agora.</b>{:else if status.same_disk}<br />Fica no mesmo disco dos e-mails: não protege se ele quebrar.{/if}</span>
-      <button class="tb" disabled={busy || !!running} onclick={setup}>Trocar</button></div>
+      <button class="tb" disabled={busy || !!running} aria-expanded={moving} onclick={() => { moving = !moving; driveSteps = null; }}>Trocar</button></div>
+    {/if}
+    {#if moving && !running}
+      <div class="re"><p class="help">Começa um backup novo, com outra chave. As cópias daqui continuam onde estão.</p>
+        <div class="acts"><button class="rb" disabled={busy} onclick={setup}>Outra pasta</button><button class="rb" disabled={busy} onclick={() => (driveSteps = 'setup')}>{drive ? 'Outra conta do Google Drive' : 'Google Drive'}</button></div></div>
+    {/if}
+    {#if !running}{@render driveBox()}{/if}
     <div class="rw"><span class="rl" id="bk-f">Frequência</span>
       <div class="seg2 bk-s" role="group" aria-labelledby="bk-f">
         {#each FREQ as [v, label] (v)}<button aria-pressed={t.frequency === v} disabled={busy} onclick={() => act(() => backupSetFrequency(v))}>{label}</button>{/each}
@@ -248,16 +325,16 @@
         <button class="tb" disabled={busy} aria-expanded={!!shownKey} onclick={showKey}>{shownKey ? 'Esconder' : 'Mostrar'}</button></div>
       {#if shownKey}
         <div class="re"><textarea class="fi code" rows="3" readonly aria-label="Chave de recuperação" onfocus={(e) => e.currentTarget.select()}>{shownKey}</textarea>
-          <p class="help">Quem tiver esta chave e a pasta do backup lê todos os seus e-mails.</p>
+          <p class="help">Quem tiver esta chave e as cópias lê todos os seus e-mails.</p>
           <div class="acts"><button class="rb" disabled={busy} onclick={saveKey}>Salvar em arquivo</button></div></div>
       {/if}
     {/if}
     {#if status.can_restore}
       <div class="rw"><span class="rl">Restaurar</span><span class="rv">Volta os e-mails para um dia anterior, sem apagar os de agora.</span>
-        <span><button class="tb" disabled={busy || !!running || !status.reachable} onclick={() => openPoints(false)}>Escolher dia</button><button class="tb" disabled={busy || !!running} onclick={() => openPoints(true)}>Outra pasta</button></span></div>
+        <span><button class="tb" disabled={busy || !!running || !status.reachable} onclick={() => openPoints('current')}>Escolher dia</button><button class="tb" disabled={busy || !!running} onclick={() => openPoints('folder')}>Outra pasta</button><button class="tb" disabled={busy || !!running} onclick={() => (driveSteps = 'restore')}>Outro Drive</button></span></div>
       {#if !running}{@render restoreBox()}{/if}
     {/if}
-    <div class="rw"><span class="rl">Parar</span><span class="rv">{leaving ? 'Parar os backups nesta pasta? As cópias ficam lá.' : 'Deixa de copiar. As cópias já feitas não são apagadas.'}</span>
+    <div class="rw"><span class="rl">Parar</span><span class="rv">{leaving ? (drive ? 'Parar os backups nesta conta? As cópias ficam no Drive, e o acesso sai deste computador.' : 'Parar os backups nesta pasta? As cópias ficam lá.') : 'Deixa de copiar. As cópias já feitas não são apagadas.'}</span>
       {#if leaving}<span><button class="tb danger" disabled={busy} onclick={() => act(async () => { await backupForget(); leaving = false; })}>Parar</button><button class="tb" onclick={() => (leaving = false)}>Voltar</button></span>
       {:else}<button class="tb" disabled={busy || !!running} onclick={() => (leaving = true)}>Parar de usar</button>{/if}</div>
   {/if}

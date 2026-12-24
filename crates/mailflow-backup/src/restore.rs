@@ -18,7 +18,7 @@ use crate::destination::Destination;
 use crate::error::{BackupError, Res, dest_err, local_err};
 use crate::key::BackupKey;
 use crate::manifest::{FORMAT, Manifest, Marker};
-use crate::pack::{Hashing, Source, copy_out, read_pack, unseal};
+use crate::pack::{Hashing, Source, copy_out, explain, read_pack, unseal};
 use crate::run::MARKER;
 
 const MAX_MANIFEST: u64 = 512 * 1024 * 1024;
@@ -79,6 +79,11 @@ fn marker(bytes: &[u8]) -> Res<Marker> {
     }
     uuid::Uuid::parse_str(&m.backup_id).map_err(|_| BackupError::Damaged)?;
     Ok(m)
+}
+
+/// Identificação do backup que está neste destino.
+pub fn read_marker(dest: &dyn Destination) -> Res<Marker> {
+    marker(&small(dest, MARKER, 64 * 1024)?)
 }
 
 /// Backups dentro de uma pasta escolhida pelo usuário, ou a própria pasta.
@@ -203,8 +208,11 @@ pub fn verify(
             &mut |_, _| Ok(()),
         );
         let r = r.map_err(|e| source.explain(e));
-        if let Err(e @ (BackupError::Cancelled | BackupError::Destination)) = r {
-            return Err(e);
+        // Só cópia ilegível conta como dano; queda da rede interrompe tudo.
+        if let Err(e) = &r
+            && !matches!(e, BackupError::Damaged | BackupError::WrongKey)
+        {
+            return r.map(|()| rep);
         }
         let good: HashSet<&str> = good.iter().map(String::as_str).collect();
         let bad: usize = objs
@@ -228,9 +236,22 @@ fn read_database(
     m: &Manifest,
     out: &mut dyn io::Write,
 ) -> Res<()> {
-    let file = dest
-        .open(&m.database.name)
-        .map_err(|_| BackupError::Damaged)?;
+    copy_database_out(dest, key, m, out).map_err(|e| explain(dest, e))
+}
+
+fn copy_database_out(
+    dest: &dyn Destination,
+    key: &BackupKey,
+    m: &Manifest,
+    out: &mut dyn io::Write,
+) -> Res<()> {
+    let file = dest.open(&m.database.name).map_err(|e| {
+        if e.kind() == io::ErrorKind::NotFound {
+            BackupError::Damaged
+        } else {
+            dest_err(e)
+        }
+    })?;
     let mut src = Hashing::new(unseal(key, file, m.database.size + 1)?);
     let mut buf = vec![0u8; 64 * 1024];
     loop {

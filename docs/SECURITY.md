@@ -9,7 +9,7 @@
 | IPC | Comando privilegiado chamado por conteúdo | Capabilities mínimas; conteúdo isolado não tem acesso ao IPC; validação de DTO no backend |
 | Banco/arquivos locais | Leitura por outro usuário | Diretório por usuário com permissões restritas; EML em claro documentado como trade-off |
 | Credenciais | Vazamento em logs/backup/QR | Cofre do SO; redaction de logs; nunca em backup ou QR |
-| OAuth/Drive | Escopo excessivo, token roubado | PKCE, navegador externo, escopo mínimo (drive.file/app folder) |
+| OAuth/Drive | Escopo excessivo, token roubado, resposta forjada | Escopo único `drive.file`; navegador externo; PKCE S256 e `state`; escuta em 127.0.0.1 só durante o login (máx. 5 min); credencial e token só no cofre do SO; nada disso passa pelo IPC ([ADR 0021](adr/0021-backup-no-google-drive.md)) |
 | Restauração | Backup adulterado | Manifesto com hashes e HMAC, cifra `age`, caminhos restritos, expansão limitada, perfil novo à parte (ADR 0017) |
 | Pasta do backup | Leitura por terceiros | Cifra no cliente; chave só no cofre do SO e com o usuário; nada do conteúdo nem das contas em claro |
 | Atualizações | Binário adulterado | Builds assinados, verificação de origem (Fase 7) |

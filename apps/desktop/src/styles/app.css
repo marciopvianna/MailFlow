@@ -443,6 +443,7 @@ span.cmp-note:not([role="status"]) { overflow: hidden; text-overflow: ellipsis; 
 .rl { font-weight: 700; }
 .rv { color: var(--mf-ink-2); line-height: 1.4; overflow-wrap: anywhere; }
 .re { padding: 0 0 18px 170px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.re ol { margin: 0; padding-left: 20px; }
 .re p, .re .fld { margin: 0; width: 100%; }
 .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .fl { display: block; font-size: 14px; font-weight: 700; margin-bottom: 6px; }

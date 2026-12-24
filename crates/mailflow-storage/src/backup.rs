@@ -49,9 +49,34 @@ impl Frequency {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetKind {
+    Local,
+    GoogleDrive,
+}
+
+impl TargetKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            TargetKind::Local => "local",
+            TargetKind::GoogleDrive => "google_drive",
+        }
+    }
+    fn parse(s: &str) -> Self {
+        if s == "google_drive" {
+            TargetKind::GoogleDrive
+        } else {
+            TargetKind::Local
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BackupTarget {
     pub id: String,
+    pub kind: TargetKind,
+    /// Pasta local ou, no Google Drive, o endereço da conta.
     pub path: String,
     pub frequency: Frequency,
     pub created_at: i64,
@@ -83,7 +108,7 @@ impl Store {
     pub fn backup_target(&self) -> Result<Option<BackupTarget>, CoreError> {
         self.conn
             .query_row(
-                "SELECT id, path, frequency, created_at, key_confirmed_at, last_ok_at,
+                "SELECT id, kind, path, frequency, created_at, key_confirmed_at, last_ok_at,
                         last_attempt_at, last_error, last_problems, last_verified_at
                    FROM backup_targets WHERE removed_at IS NULL
                   ORDER BY created_at DESC LIMIT 1",
@@ -91,15 +116,16 @@ impl Store {
                 |r| {
                     Ok(BackupTarget {
                         id: r.get(0)?,
-                        path: r.get(1)?,
-                        frequency: Frequency::parse(&r.get::<_, String>(2)?),
-                        created_at: r.get(3)?,
-                        key_confirmed_at: r.get(4)?,
-                        last_ok_at: r.get(5)?,
-                        last_attempt_at: r.get(6)?,
-                        last_error: r.get(7)?,
-                        last_problems: r.get(8)?,
-                        last_verified_at: r.get(9)?,
+                        kind: TargetKind::parse(&r.get::<_, String>(1)?),
+                        path: r.get(2)?,
+                        frequency: Frequency::parse(&r.get::<_, String>(3)?),
+                        created_at: r.get(4)?,
+                        key_confirmed_at: r.get(5)?,
+                        last_ok_at: r.get(6)?,
+                        last_attempt_at: r.get(7)?,
+                        last_error: r.get(8)?,
+                        last_problems: r.get(9)?,
+                        last_verified_at: r.get(10)?,
                     })
                 },
             )
@@ -108,7 +134,12 @@ impl Store {
     }
 
     /// Passa a usar este destino; o anterior é só desligado.
-    pub fn backup_target_set(&mut self, id: &str, path: &str) -> Result<(), CoreError> {
+    pub fn backup_target_set(
+        &mut self,
+        id: &str,
+        kind: TargetKind,
+        path: &str,
+    ) -> Result<(), CoreError> {
         let tx = self.conn.transaction().map_err(db_err)?;
         tx.execute(
             "UPDATE backup_targets SET removed_at = ?1 WHERE removed_at IS NULL",
@@ -116,8 +147,8 @@ impl Store {
         )
         .map_err(db_err)?;
         tx.execute(
-            "INSERT INTO backup_targets(id, kind, path, created_at) VALUES (?1, 'local', ?2, ?3)",
-            params![id, path, now()],
+            "INSERT INTO backup_targets(id, kind, path, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![id, kind.as_str(), path, now()],
         )
         .map_err(db_err)?;
         tx.commit().map_err(db_err)

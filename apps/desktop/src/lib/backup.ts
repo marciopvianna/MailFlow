@@ -17,12 +17,18 @@ export function pointDate(name: string, now: Date = new Date()): string {
 }
 
 /** Texto para o código guardado do último backup. */
-export function backupErrorText(code: string): string {
+export function backupErrorText(code: string, drive = false): string {
   switch (code) {
     case 'destination':
-      return 'A pasta não estava acessível. Conecte o disco ou a rede.';
+      return drive ? 'O backup não foi encontrado na conta do Google, ou o Google recusou o acesso.' : 'A pasta não estava acessível. Conecte o disco ou a rede.';
     case 'no_space':
-      return 'Faltou espaço no disco.';
+      return drive ? 'Faltou espaço na conta do Google ou neste computador.' : 'Faltou espaço no disco.';
+    case 'sign_in':
+      return 'O acesso ao Google Drive expirou ou foi retirado.';
+    case 'api_disabled':
+      return 'A API do Google Drive não está ativada no seu projeto do Google Cloud.';
+    case 'offline':
+      return 'Não houve conexão com o Google Drive.';
     case 'missing_key':
       return 'A chave não está no cofre deste computador.';
     case 'damaged':

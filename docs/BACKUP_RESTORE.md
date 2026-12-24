@@ -1,6 +1,6 @@
 # Backup e restauração
 
-Status: **destino local implementado** (Fase 4, ADR 0017). Google Drive: ainda não. Regras normativas: spec §10. Backup ≠ sincronização (ver SYNC_PROTOCOL.md): apagar uma mensagem no app ou no servidor não mexe nas cópias.
+Status: **destino local implementado** (Fase 4, ADR 0017). **Google Drive implementado e testado só contra um servidor simulado** ([ADR 0021](adr/0021-backup-no-google-drive.md)); falta uma conta real. Regras normativas: spec §10. Backup ≠ sincronização (ver SYNC_PROTOCOL.md): apagar uma mensagem no app ou no servidor não mexe nas cópias.
 
 ## Formato 1
 ```text
@@ -25,11 +25,24 @@ Status: **destino local implementado** (Fase 4, ADR 0017). Google Drive: ainda n
 2. Compara os pacotes do destino com os conhecidos; os que sumiram são refeitos.
 3. Copia o banco (SQLite Backup API, conexão própria) e tira dele a lista de mensagens.
 4. Envia só o conteúdo que falta. Cada `.eml` é conferido com o hash de quando chegou; arquivo ausente ou alterado é contado, nunca copiado.
-5. Cada pacote é lido de volta do destino, aberto com a chave e conferido mensagem a mensagem. Só então conta.
+5. Cada pacote é lido de volta do destino, aberto com a chave e conferido mensagem a mensagem. Só então conta. No Google Drive, o SHA-256 calculado pelo Google substitui a leitura de volta; o conteúdo é aberto e conferido na cópia local que foi enviada.
 6. Publica banco, HMAC e manifesto, nesta ordem, e relê.
 7. Mantém os 10 pontos mais novos e um por mês (12 meses). Pacotes de mensagens nunca são apagados.
 
 Automático: todo dia (padrão), toda semana ou só manual, com o app aberto. Falha espera uma hora para repetir.
+
+## Google Drive
+Formato igual ao local, na pasta `MailFlow-backup-<início do id>` do Drive do usuário.
+
+Para começar:
+1. Em <https://console.cloud.google.com/auth/overview/personal>, com a conta que vai guardar o backup, escolher "Desktop app" e baixar o JSON. O modo pessoal dispensa verificação e não vence em 7 dias.
+2. No mesmo projeto, ativar a [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com).
+3. No MailFlow: Configurações > Backup > Usar o Google Drive, escolher o JSON e concluir o login no navegador.
+
+- **Guardar o JSON com a chave de recuperação.** O Google não deixa baixá-lo de novo, e outro computador precisa dele para achar o backup. Sem ele: baixar a pasta pelo site do Drive e usar "Restaurar de uma pasta".
+- Num projeto do tipo Externo em teste, o acesso vence a cada 7 dias; é preciso publicar o app.
+- "Conferir tudo" baixa a cópia inteira.
+- Nível padrão da API: sem cobrança, segundo a documentação do Google consultada em 2026-12-24.
 
 ## Restauração
 Monta um perfil novo em `MailFlow-restaurado-<data>`, ao lado do atual, a partir de uma pasta temporária; só um perfil completo recebe o nome final. O app passa a usá-lo na próxima abertura, se o usuário confirmar; o anterior fica intacto e dá para voltar.
@@ -42,6 +55,6 @@ Monta um perfil novo em `MailFlow-restaurado-<data>`, ao lado do atual, a partir
 Com `age` 1.3 ou mais novo e `zstd`: `age -d -i chave.txt packs/X.tar.zst.age | zstd -d | tar -x`. O formato é o mesmo, mas este comando ainda não foi testado com a ferramenta externa.
 
 ## Limites
-- Sem destino Google Drive, sem exportação em `.eml` aberto, sem restaurar só uma conta ou conversa.
+- Sem exportação em `.eml` aberto, sem restaurar só uma conta ou conversa.
 - Quem pode gravar na pasta pode apagar as cópias ou os pontos mais novos; o app mostra as datas, mas não impede.
 - Remoção no servidor continua inexistente. Quando vier, exigirá backup verificado e chave confirmada (spec §9).

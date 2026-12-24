@@ -24,6 +24,8 @@ pub enum SecretKind {
     OAuthRefresh,
     /// Chave de recuperação do backup; o UUID é o do backup.
     BackupKey,
+    /// Credencial do app no Google (client_id e client_secret), em JSON.
+    OAuthClient,
 }
 
 impl SecretKind {
@@ -32,6 +34,7 @@ impl SecretKind {
             SecretKind::Password => "password",
             SecretKind::OAuthRefresh => "oauth-refresh",
             SecretKind::BackupKey => "backup-key",
+            SecretKind::OAuthClient => "oauth-client",
         }
     }
 }

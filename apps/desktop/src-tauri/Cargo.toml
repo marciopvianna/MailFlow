@@ -24,12 +24,13 @@ mailflow-vault.workspace = true
 mailflow-engine.workspace = true
 mailflow-mail.workspace = true
 mailflow-backup.workspace = true
+mailflow-drive.workspace = true
 tokio = { version = "1", features = ["time"] }
 tauri-plugin-dialog = "2"
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [lints]
 workspace = true

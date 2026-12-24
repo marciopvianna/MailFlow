@@ -22,12 +22,12 @@ mod restore;
 mod run;
 
 pub use destination::{Destination, LocalFolder};
-pub use error::{BackupError, Res};
+pub use error::{BackupError, Fault, Res, dest_err};
 pub use key::BackupKey;
 pub use manifest::{FORMAT, Manifest, Marker};
 pub use restore::{
-    Preview, RestoreReport, Snapshot, VerifyReport, find_backups, load_manifest, preview, restore,
-    snapshots, verify,
+    Preview, RestoreReport, Snapshot, VerifyReport, find_backups, load_manifest, preview,
+    read_marker, restore, snapshots, verify,
 };
 pub use run::{Job, RunReport, create, run};
 

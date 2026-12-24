@@ -8,6 +8,7 @@ members = [
     "crates/mailflow-engine",
     "crates/mailflow-threading",
     "crates/mailflow-backup",
+    "crates/mailflow-drive",
     "apps/desktop/src-tauri",
 ]
 
@@ -26,6 +27,7 @@ mailflow-mail = { path = "crates/mailflow-mail" }
 mailflow-engine = { path = "crates/mailflow-engine" }
 mailflow-threading = { path = "crates/mailflow-threading" }
 mailflow-backup = { path = "crates/mailflow-backup" }
+mailflow-drive = { path = "crates/mailflow-drive" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

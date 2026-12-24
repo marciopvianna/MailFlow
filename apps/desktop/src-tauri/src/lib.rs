@@ -3,6 +3,7 @@
 mod backup_cmds;
 mod commands;
 mod compose_cmds;
+mod drive_cmds;
 mod import_cmds;
 mod mail_cmds;
 mod selftest;
@@ -302,6 +303,9 @@ pub fn run() {
             mail_cmds::mail_outgoing_decide,
             backup_cmds::backup_status,
             backup_cmds::backup_setup,
+            drive_cmds::backup_drive_setup,
+            drive_cmds::backup_drive_reconnect,
+            drive_cmds::backup_drive_help,
             backup_cmds::backup_run,
             backup_cmds::backup_verify,
             backup_cmds::backup_cancel,
