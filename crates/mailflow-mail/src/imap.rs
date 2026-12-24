@@ -1,11 +1,12 @@
 //! Cliente IMAP (async-imap sobre rustls).
 //!
 //! Regras desta camada:
-//! - pastas são abertas com EXAMINE (somente leitura): a sincronização nunca
+//! - a sincronização abre as pastas com EXAMINE (somente leitura): nunca
 //!   altera flags nem pode provocar EXPUNGE;
 //! - corpo baixado com `BODY.PEEK[]`, que não marca `\Seen`;
-//! - não existem STORE, EXPUNGE, MOVE nem DELETE aqui. Remoção remota só
-//!   virá com a política de retenção (Fase 4).
+//! - escrita só por ação do usuário (ADR 0019) e em UIDs exatos: `\Seen` com
+//!   UID STORE e mudança de pasta com UID MOVE. Não existem EXPUNGE, CLOSE,
+//!   DELETE nem `\Deleted` aqui.
 
 use std::collections::HashMap;
 use std::pin::pin;
@@ -95,6 +96,8 @@ pub struct Features {
     pub list_status: bool,
     /// RFC 6154: papéis das pastas (Enviados, Spam…) no LIST estendido.
     pub special_use: bool,
+    /// RFC 6851: MOVE, sem o qual nada é movido.
+    pub mv: bool,
 }
 
 const STATUS_ITEMS: &str = "MESSAGES UIDNEXT UIDVALIDITY";
@@ -343,6 +346,49 @@ impl ImapSession {
         })
     }
 
+    /// Abre a pasta para escrita. Só para as ações do usuário.
+    pub async fn select(&mut self, mailbox: &str) -> Result<MailboxState, MailError> {
+        let mb = timed(self.inner.select(mailbox))
+            .await
+            .map_err(|e| match e {
+                MailError::Protocol(_) => MailError::MailboxNotFound,
+                other => other,
+            })?;
+        Ok(MailboxState {
+            uid_validity: mb
+                .uid_validity
+                .ok_or(MailError::Protocol("imap: sem UIDVALIDITY"))?,
+            uid_next: mb.uid_next,
+            exists: mb.exists,
+        })
+    }
+
+    /// Quais destes UIDs ainda estão na pasta aberta.
+    pub async fn existing(&mut self, uids: &[u32]) -> Result<Vec<u32>, MailError> {
+        let set = timed(self.inner.uid_search(format!("UID {}", uid_set(uids)))).await?;
+        Ok(uids.iter().copied().filter(|u| set.contains(u)).collect())
+    }
+
+    /// Marca como lida ou não lida na pasta aberta com [`Self::select`].
+    pub async fn set_seen(&mut self, uids: &[u32], seen: bool) -> Result<(), MailError> {
+        let query = if seen {
+            "+FLAGS.SILENT (\\Seen)"
+        } else {
+            "-FLAGS.SILENT (\\Seen)"
+        };
+        timed(async {
+            let s = self.inner.uid_store(uid_set(uids), query).await?;
+            pin!(s).try_collect::<Vec<_>>().await
+        })
+        .await
+        .map(|_| ())
+    }
+
+    /// Move da pasta aberta para `mailbox` num comando atômico por mensagem.
+    pub async fn move_to(&mut self, uids: &[u32], mailbox: &str) -> Result<(), MailError> {
+        timed(self.inner.uid_mv(uid_set(uids), mailbox)).await
+    }
+
     /// Todos os UIDs com valor >= `from` na pasta aberta, em ordem crescente.
     pub async fn uids_from(&mut self, from: u32) -> Result<Vec<u32>, MailError> {
         let from = from.max(1);
@@ -364,6 +410,7 @@ impl ImapSession {
             gmail: caps.has_str("X-GM-EXT-1"),
             list_status: caps.has_str("LIST-STATUS"),
             special_use: caps.has_str("SPECIAL-USE"),
+            mv: caps.has_str("MOVE"),
         })
     }
 

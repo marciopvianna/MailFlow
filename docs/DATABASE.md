@@ -74,6 +74,9 @@ Chaves estrangeiras para `eml_objects` usam `ON UPDATE CASCADE`: quando um gême
 - `imported_messages`: mensagens vindas de arquivo, com a pasta de origem e a pasta do MailFlow pedida (`NULL` depois de aplicada). Contam como lidas. Ver [ADR 0018](adr/0018-importacao-de-arquivos.md).
 - `settings` (`ui`) guarda também o filtro, a conta e as pastas em uso na lista; o que não existe mais é ignorado na leitura.
 
+## Esquema v13 (Fase 4, migration `0013_server_actions.sql`)
+- `server_actions(batch, account_id, mailbox_id, uid_validity, uid, eml_id, op, target_mailbox_id, state, attempts, not_before, last_error…)`: fila de marcar e mover no servidor. Regras no [ADR 0019](adr/0019-acoes-no-servidor.md).
+
 ## Esquema alvo (Fases 2–5, proposta)
 identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts. Convites: feitos no esquema v9.
 

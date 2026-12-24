@@ -266,6 +266,29 @@ fn queued_mail_is_not_resent_after_restore() {
     assert_eq!(now.state.as_str(), "queued", "o perfil em uso não muda");
 }
 
+/// Restaurar um backup antigo não pode mover mensagens no servidor de novo.
+#[test]
+fn restored_server_actions_never_run() {
+    let env = Env::new();
+    let (eml, _) = env.mail(ACC, "Subject: a\r\n\r\na\r\n");
+    let db = rusqlite::Connection::open(env.base.join("perfil/database/mailflow.sqlite3")).unwrap();
+    db.execute_batch(&format!(
+        "INSERT OR IGNORE INTO mail_accounts(id, settings_json, created_at) VALUES ('{ACC}', '{{}}', 0);
+         INSERT INTO mailboxes(id, account_id, name, role, selectable) VALUES
+           (901, '{ACC}', 'INBOX', 'inbox', 1), (902, '{ACC}', 'Lixeira', 'trash', 1);
+         INSERT INTO server_actions(batch, account_id, mailbox_id, uid_validity, uid, eml_id, op,
+                                    target_mailbox_id, not_before, created_at, updated_at)
+         VALUES (1, '{ACC}', 901, 1, 1, '{eml}', 'move', 902, 0, 0, 0);"
+    ))
+    .unwrap();
+    assert!(env.store.lock().unwrap().actions_due(ACC, 1).unwrap());
+    let r = env.run().unwrap();
+    let (_, to) = env.restore(&r.snapshot, "volta").unwrap();
+    let back = Store::open(&to.join("database/mailflow.sqlite3")).unwrap();
+    assert!(!back.actions_due(ACC, i64::MAX).unwrap());
+    assert_eq!(back.actions_recover().unwrap(), 0);
+}
+
 #[test]
 fn wrong_key_and_tampering_are_told_apart() {
     let env = Env::new();

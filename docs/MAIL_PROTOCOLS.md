@@ -14,9 +14,10 @@ Status: **implementado na Fase 2** (ADR 0010), medido contra GreenMail 2.1.8. Co
 
 ## IMAP
 - Identidade: (conta, mailbox, UIDVALIDITY, UID). Mudança de UIDVALIDITY marca as localizações antigas como `gone` e baixa de novo; a deduplicação por SHA-256 evita cópia nova no disco.
-- Só leitura: `EXAMINE` e `BODY.PEEK[]` (não marca como lida). Pastas virtuais (`\All`, `\Flagged`) não são baixadas, para não baixar tudo de novo. **Exceção no Gmail** (servidor com `X-GM-EXT-1`): "Todos os e-mails" é sincronizada por último e só baixa o que não está guardado, ligando o resto pelo `X-GM-MSGID` + tamanho.
+- Sincronização só leitura: `EXAMINE` e `BODY.PEEK[]` (não marca como lida). Pastas virtuais (`\All`, `\Flagged`) não são baixadas, para não baixar tudo de novo. **Exceção no Gmail** (servidor com `X-GM-EXT-1`): "Todos os e-mails" é sincronizada por último e só baixa o que não está guardado, ligando o resto pelo `X-GM-MSGID` + tamanho.
 - Lotes de 50 mensagens ou 16 MiB estimados.
-- Ainda não usados: IDLE, CONDSTORE/QRESYNC, MOVE, UIDPLUS, X-GM-MSGID. A sincronização roda a cada 15 min (ou ao clicar em Sincronizar).
+- Ações do usuário (ADR 0019): `UID STORE` de `\Seen` e `UID MOVE`, por fila; sem a extensão MOVE, mover é recusado.
+- Ainda não usados: IDLE, CONDSTORE/QRESYNC, UIDPLUS. A sincronização roda a cada 15 min (ou ao clicar em Sincronizar).
 - Remoção remota: não existe no código (Fase 4, com a política de retenção).
 
 ## POP3

@@ -196,6 +196,11 @@
   const filterLabel = $derived(FILTERS.find(([v]) => v === filter)![1]);
   const filtered = $derived(filter !== 'all' && !showDrafts);
 
+  /** Papel da pasta do servidor em exibição (`trash`, `junk`…), para as ações. */
+  export function mailboxRole(): string | null {
+    return mailboxId === null ? null : (mailbox?.role ?? null);
+  }
+
   /** Nome e contagem das pastas do servidor (mudam com a sincronização). */
   async function loadBoxes() {
     try {

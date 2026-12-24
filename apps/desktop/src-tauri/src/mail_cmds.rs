@@ -5,16 +5,17 @@
 //!
 //! Eventos são só contagens e códigos (`mail_sync_progress`, `mail_sync_done`,
 //! `mail_queue_done`, `mail_outgoing_recovered`, `mail_accounts_changed`,
-//! `mail_index_progress`, `conversations_changed`).
+//! `mail_actions_done`, `mail_index_progress`, `conversations_changed`).
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use mailflow_core::ConversationAction;
 use mailflow_core::account::{AccountSettings, MailAccount};
 use mailflow_engine::{
-    ConnectionCheck, Engine, EngineError, IndexProgress, OutgoingDraft, QueueReport, Secrets,
-    SyncReport,
+    ActionReport, ConnectionCheck, Engine, EngineError, IndexProgress, OutgoingDraft, QueueReport,
+    Queued, Secrets, SyncReport,
 };
 use mailflow_storage::mail::{AccountCounts, MailboxRow, OutgoingRow};
 use mailflow_vault::{SecretKind, SecretRef, Vault, VaultError};
@@ -69,6 +70,7 @@ impl From<EngineError> for CmdError {
             }
             EngineError::Vault => "O cofre de credenciais do sistema não está disponível.".into(),
             EngineError::Poisoned => "Estado interno indisponível. Reinicie o MailFlow.".into(),
+            other => other.to_string(),
         };
         CmdError::new(e.code(), message)
     }
@@ -443,6 +445,89 @@ pub async fn mail_sync(app: AppHandle, state: State<'_, AppState>, id: String) -
     run_sync(&app, &engine(&state), &state.mail_busy, &id).await
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct ActionsDone<'a> {
+    account_id: &'a str,
+    error: Option<&'static str>,
+    report: &'a ActionReport,
+}
+
+/// Executa as ações vencidas da conta. Se algo mudou de pasta, sincroniza em
+/// seguida para saber onde a mensagem ficou.
+async fn run_actions(app: &AppHandle, engine: &Engine, busy: &Busy, id: &str) {
+    let Some(guard) = busy.try_take(id) else {
+        // Sincronizando: o laço de fundo tenta de novo em até um minuto.
+        return;
+    };
+    let result = engine.run_actions(id, now()).await;
+    drop(guard);
+    let (report, error) = match result {
+        Ok(r) => {
+            let e = r.error;
+            (r, e)
+        }
+        Err(e) => (ActionReport::default(), Some(e.code())),
+    };
+    if report == ActionReport::default() && error.is_none() {
+        return;
+    }
+    let _ = app.emit(
+        "mail_actions_done",
+        ActionsDone {
+            account_id: id,
+            error,
+            report: &report,
+        },
+    );
+    if report.moved > 0 {
+        let _ = run_sync(app, engine, busy, id).await;
+    } else if report.failed > 0 {
+        spawn_index_soon(app, engine, busy, id);
+    }
+}
+
+/// Marcar, arquivar, mover para a Lixeira ou restaurar no servidor. Só entra
+/// na fila; mover espera o tempo de desfazer.
+#[tauri::command]
+pub async fn conversation_action(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    action: ConversationAction,
+) -> Res<Queued> {
+    let engine = engine(&state);
+    let worker = engine.clone();
+    let queued =
+        tauri::async_runtime::spawn_blocking(move || worker.queue_action(id, action, now()))
+            .await
+            .map_err(|_| CmdError::from(EngineError::Poisoned))??;
+    let (busy, account, wait) = (
+        state.mail_busy.clone(),
+        queued.account_id.clone(),
+        queued.wait.max(0) as u64,
+    );
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        run_actions(&app, &engine, &busy, &account).await;
+    });
+    Ok(queued)
+}
+
+/// Falso: a ação já foi ao servidor e não dá mais para desfazer por aqui.
+#[tauri::command]
+pub async fn conversation_action_undo(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    batch: i64,
+) -> Res<bool> {
+    let engine = engine(&state);
+    let (n, account) = engine.undo_action(batch)?;
+    if let (true, Some(id)) = (n > 0, account) {
+        spawn_index_soon(&app, &engine, &state.mail_busy, &id);
+    }
+    Ok(n > 0)
+}
+
 #[derive(Debug, Serialize)]
 pub struct SendResult {
     pub(crate) queue_id: String,
@@ -498,6 +583,9 @@ pub fn start_background(app: &AppHandle) {
         .ok()
         .and_then(|s| s.outgoing_recover().ok())
         .unwrap_or(0);
+    if let Ok(s) = st.store.lock() {
+        let _ = s.actions_recover();
+    }
     if recovered > 0 {
         let _ = app.emit("mail_outgoing_recovered", recovered);
     }
@@ -533,6 +621,9 @@ pub fn start_background(app: &AppHandle) {
                     a.last_error.as_deref(),
                     Some("auth" | "missing_secret" | "certificate")
                 );
+                if !blocked && engine.has_due_actions(id, now()).unwrap_or(false) {
+                    run_actions(&handle, &engine, &busy, id).await;
+                }
                 if stale && !blocked {
                     let _ = run_sync(&handle, &engine, &busy, id).await;
                 }

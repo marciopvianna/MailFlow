@@ -3,13 +3,15 @@
 //! (`mailflow-mail`) sem depender de Tauri: testável contra o GreenMail.
 //!
 //! Garantias (docs/MAIL_PROTOCOLS.md):
-//! - nenhuma remoção remota; o que some do servidor só vira `gone`;
+//! - nenhuma remoção definitiva no servidor; mover e marcar só por ação do
+//!   usuário (ADR 0019); o que some do servidor só vira `gone`;
 //! - sincronizar de novo não duplica: `.eml` deduplicado por SHA-256 e
 //!   localização por (pasta, UIDVALIDITY, UID) ou UIDL;
 //! - o `.eml` é gravado antes da localização: se o app cair entre os dois,
 //!   a próxima sincronização baixa de novo e só acrescenta a localização;
 //! - envio incerto nunca é repetido sem decisão do usuário.
 
+mod actions;
 mod calendar;
 pub mod import;
 mod index;
@@ -28,6 +30,7 @@ use mailflow_mail::pop3::Pop3Session;
 use mailflow_storage::Store;
 use serde::Serialize;
 
+pub use actions::{ActionReport, Queued, UNDO_SECS};
 pub use index::{IndexProgress, IndexReport};
 pub use send::{MAX_ATTACHMENTS_BYTES, OutgoingDraft, QueueReport, ReplyContext};
 pub use sync::{SyncProgress, SyncReport};
@@ -49,6 +52,14 @@ pub enum EngineError {
     Vault,
     #[error("estado interno indisponível")]
     Poisoned,
+    #[error("Nenhuma mensagem desta conversa está no servidor para esta ação.")]
+    NotOnServer,
+    #[error("Esta conta usa POP3, que não permite marcar nem mover mensagens no servidor.")]
+    NotImap,
+    #[error("O servidor não informou qual é a pasta de destino.")]
+    NoServerFolder,
+    #[error("A cópia neste computador não está íntegra, então nada foi movido para a Lixeira.")]
+    LocalCopy,
 }
 
 impl EngineError {
@@ -59,6 +70,10 @@ impl EngineError {
             EngineError::MissingSecret => "missing_secret",
             EngineError::Vault => "vault",
             EngineError::Poisoned => "poisoned",
+            EngineError::NotOnServer => "not_on_server",
+            EngineError::NotImap => "not_imap",
+            EngineError::NoServerFolder => "no_server_folder",
+            EngineError::LocalCopy => "local_copy",
         }
     }
 }

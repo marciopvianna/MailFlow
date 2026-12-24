@@ -429,6 +429,9 @@ pub fn finish_restored_database(path: &Path, st: &RestoredState<'_>) -> Result<(
             "UPDATE outgoing_queue
                 SET state = 'uncertain', last_error = 'restored', next_attempt_at = NULL
               WHERE state IN ('queued', 'sending');
+             -- Ações antigas não podem voltar a agir no servidor.
+             UPDATE server_actions SET state = 'cancelled', last_error = 'restored'
+              WHERE state IN ('pending', 'running');
              DELETE FROM storage_journal;
              UPDATE eml_objects SET availability = 'missing';",
         )?;

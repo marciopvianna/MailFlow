@@ -294,6 +294,8 @@ pub fn run() {
             mail_cmds::mail_account_remove,
             mail_cmds::mail_mailboxes,
             mail_cmds::mail_sync,
+            mail_cmds::conversation_action,
+            mail_cmds::conversation_action_undo,
             mail_cmds::mail_send,
             mail_cmds::mail_outgoing,
             mail_cmds::mail_outgoing_decide,

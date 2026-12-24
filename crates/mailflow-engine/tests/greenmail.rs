@@ -1303,3 +1303,215 @@ async fn bcc_is_delivered_and_never_shown() {
         );
     }
 }
+
+// ---------- ações no servidor (ADR 0019) ----------
+
+/// Conta com duas conversas na Caixa de entrada e uma pasta "Lixeira".
+async fn action_setup(tag: &str) -> (Ctx, String, String) {
+    let c = ctx();
+    let user = fresh_user(tag);
+    let t = nanos();
+    send_raw(&user, &format!("alvo-{t}")).await;
+    send_raw(&user, &format!("vizinha-{t}")).await;
+    let id = c
+        .account(&user, &user, IncomingProtocol::Imap, SentCopy::None)
+        .await;
+    sync_until(&c, &id, 2).await;
+    let mut raw = raw_imap(&user, &user).await;
+    raw.create("Lixeira").await.unwrap();
+    let _ = raw.logout().await;
+    resync(&c, &id).await;
+    (c, id, user)
+}
+
+/// Sincroniza e indexa. O GreenMail não informa papéis, e cada LIST os apaga.
+async fn resync(c: &Ctx, id: &str) {
+    c.sync(id).await;
+    c.sql("UPDATE mailboxes SET role = 'trash' WHERE name = 'Lixeira'");
+    c.engine.index_account(id, &|_| {}).unwrap();
+}
+
+fn conv(c: &Ctx, like: &str) -> (i64, bool, u32) {
+    rusqlite::Connection::open(db_path(&c.root))
+        .unwrap()
+        .query_row(
+            "SELECT id, hidden, unread FROM conversations WHERE title LIKE ?1",
+            [format!("{like}%")],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap()
+}
+
+/// (assunto, lida) das mensagens de uma pasta, direto do servidor.
+async fn on_server(user: &str, mailbox: &str) -> Vec<(String, bool)> {
+    use futures_util::TryStreamExt;
+    let mut raw = raw_imap(user, user).await;
+    let n = raw.examine(mailbox).await.unwrap().exists;
+    let mut out = Vec::new();
+    if n > 0 {
+        let all: Vec<_> = raw
+            .fetch("1:*", "(FLAGS BODY.PEEK[HEADER])")
+            .await
+            .unwrap()
+            .try_collect()
+            .await
+            .unwrap();
+        for f in &all {
+            let h = String::from_utf8_lossy(f.header().unwrap()).to_string();
+            let subject = h
+                .lines()
+                .find_map(|l| l.strip_prefix("Subject: "))
+                .unwrap()
+                .split('-')
+                .next()
+                .unwrap()
+                .to_string();
+            let seen = f
+                .flags()
+                .any(|x| matches!(x, async_imap::types::Flag::Seen));
+            out.push((subject, seen));
+        }
+    }
+    let _ = raw.logout().await;
+    out.sort();
+    out
+}
+
+fn boxed(items: &[(&str, bool)]) -> Vec<(String, bool)> {
+    items.iter().map(|(s, b)| (s.to_string(), *b)).collect()
+}
+
+#[tokio::test]
+#[ignore]
+async fn actions_touch_only_the_chosen_message_and_can_be_undone() {
+    use mailflow_core::ConversationAction as A;
+    let (c, id, user) = action_setup("acts").await;
+    let files = c.eml_count();
+    let (target, _, unread) = conv(&c, "alvo");
+    assert_eq!(unread, 1);
+
+    // Lida e de volta a não lida.
+    c.engine.queue_action(target, A::Read, now()).unwrap();
+    assert_eq!(conv(&c, "alvo").2, 0, "a lista muda na hora");
+    let r = c.engine.run_actions(&id, now()).await.unwrap();
+    assert_eq!((r.done, r.moved, r.failed), (1, 0, 0));
+    assert_eq!(
+        on_server(&user, "INBOX").await,
+        boxed(&[("alvo", true), ("vizinha", false)])
+    );
+    c.engine.queue_action(target, A::Unread, now()).unwrap();
+    c.engine.run_actions(&id, now()).await.unwrap();
+    assert_eq!(
+        on_server(&user, "INBOX").await,
+        boxed(&[("alvo", false), ("vizinha", false)])
+    );
+    resync(&c, &id).await;
+    assert_eq!(conv(&c, "alvo").2, 1);
+
+    // Desfeita dentro do prazo: o servidor nem fica sabendo.
+    let q = c.engine.queue_action(target, A::Trash, now()).unwrap();
+    assert!(conv(&c, "alvo").1, "some da lista na hora");
+    c.engine.index_account(&id, &|_| {}).unwrap();
+    assert!(conv(&c, "alvo").1, "reindexar não a traz de volta");
+    let early = c.engine.run_actions(&id, now()).await.unwrap();
+    assert_eq!(early.done, 0, "espera o prazo de desfazer");
+    assert_eq!(c.engine.undo_action(q.batch).unwrap().0, 1);
+    c.engine.index_account(&id, &|_| {}).unwrap();
+    assert!(!conv(&c, "alvo").1);
+    let later = now() + mailflow_engine::UNDO_SECS + 1;
+    assert_eq!(c.engine.run_actions(&id, later).await.unwrap().done, 0);
+
+    // Lixeira: só o alvo sai, e a cópia local fica.
+    let q = c.engine.queue_action(target, A::Trash, now()).unwrap();
+    let r = c.engine.run_actions(&id, later + 1).await.unwrap();
+    assert_eq!((r.moved, r.failed, r.error), (1, 0, None));
+    assert_eq!(c.engine.undo_action(q.batch).unwrap().0, 0, "tarde demais");
+    c.engine.index_account(&id, &|_| {}).unwrap();
+    assert!(conv(&c, "alvo").1, "oculta mesmo antes de sincronizar");
+    assert_eq!(
+        on_server(&user, "INBOX").await,
+        boxed(&[("vizinha", false)])
+    );
+    assert_eq!(on_server(&user, "Lixeira").await, boxed(&[("alvo", false)]));
+    resync(&c, &id).await;
+    assert!(conv(&c, "alvo").1 && !conv(&c, "vizinha").1);
+    assert_eq!(c.eml_count(), files, "nenhum .eml apagado nem duplicado");
+
+    // Restaurar.
+    let (target, ..) = conv(&c, "alvo");
+    c.engine.queue_action(target, A::Restore, now()).unwrap();
+    c.engine.run_actions(&id, later + 1).await.unwrap();
+    resync(&c, &id).await;
+    assert!(!conv(&c, "alvo").1);
+    assert_eq!(on_server(&user, "INBOX").await.len(), 2);
+    assert!(on_server(&user, "Lixeira").await.is_empty());
+    assert_eq!(c.eml_count(), files);
+}
+
+#[tokio::test]
+#[ignore]
+async fn actions_never_guess_the_target() {
+    use mailflow_core::ConversationAction as A;
+    let (c, id, user) = action_setup("guard").await;
+    let (target, ..) = conv(&c, "alvo");
+    let both = boxed(&[("alvo", false), ("vizinha", false)]);
+
+    // UIDVALIDITY diferente: o UID pode ser de outra mensagem.
+    c.sql(
+        "UPDATE mailboxes SET uid_validity = uid_validity - 1 WHERE name = 'INBOX';
+         UPDATE message_locations SET uid_validity = uid_validity - 1;",
+    );
+    c.engine.queue_action(target, A::Read, now()).unwrap();
+    let r = c.engine.run_actions(&id, now()).await.unwrap();
+    assert_eq!((r.done, r.failed, r.error), (0, 1, Some("stale_target")));
+    assert_eq!(on_server(&user, "INBOX").await, both);
+    c.engine.index_account(&id, &|_| {}).unwrap();
+    assert_eq!(conv(&c, "alvo").2, 1, "a tela volta atrás");
+    c.sql(
+        "UPDATE mailboxes SET uid_validity = uid_validity + 1 WHERE name = 'INBOX';
+         UPDATE message_locations SET uid_validity = uid_validity + 1;",
+    );
+
+    // Resposta do MOVE perdida: repetir não falha nem atinge a vizinha.
+    c.engine.queue_action(target, A::Trash, now()).unwrap();
+    let later = now() + 7200;
+    assert_eq!(c.engine.run_actions(&id, later).await.unwrap().moved, 1);
+    c.sql("UPDATE server_actions SET state = 'pending' WHERE op = 'move'");
+    let r = c.engine.run_actions(&id, later).await.unwrap();
+    assert_eq!((r.done, r.failed), (1, 0));
+    assert_eq!(
+        on_server(&user, "INBOX").await,
+        boxed(&[("vizinha", false)])
+    );
+    assert_eq!(on_server(&user, "Lixeira").await.len(), 1);
+
+    // Sem cópia local íntegra, nada vai para a Lixeira.
+    let (other, ..) = conv(&c, "vizinha");
+    let path: String = rusqlite::Connection::open(db_path(&c.root))
+        .unwrap()
+        .query_row(
+            "SELECT e.rel_path FROM eml_objects e JOIN messages m ON m.eml_id = e.id
+              WHERE m.conversation_id = ?1",
+            [other],
+            |r| r.get(0),
+        )
+        .unwrap();
+    std::fs::write(c.root.join(path), b"estragado").unwrap();
+    let e = c.engine.queue_action(other, A::Trash, now()).unwrap_err();
+    assert_eq!(e.code(), "local_copy");
+    assert_eq!(c.engine.run_actions(&id, later).await.unwrap().done, 0);
+    assert_eq!(on_server(&user, "INBOX").await.len(), 1);
+
+    // Senha errada: a ação espera na fila.
+    c.secrets
+        .0
+        .lock()
+        .unwrap()
+        .insert(id.clone(), "errada".into());
+    c.engine.queue_action(other, A::Read, now()).unwrap();
+    assert!(c.engine.run_actions(&id, now()).await.is_err());
+    c.secrets.0.lock().unwrap().insert(id.clone(), user.clone());
+    assert!(!c.engine.has_due_actions(&id, now()).unwrap());
+    assert_eq!(c.engine.run_actions(&id, later).await.unwrap().done, 1);
+    assert_eq!(on_server(&user, "INBOX").await, boxed(&[("vizinha", true)]));
+}

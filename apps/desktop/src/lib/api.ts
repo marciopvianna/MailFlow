@@ -184,6 +184,22 @@ export interface ConversationPatch {
 }
 export const conversationUpdate = (id: number, patch: ConversationPatch) =>
   invoke<ConversationSummary>('conversation_update', { id, patch });
+/** Ações no servidor (ADR 0019): entram numa fila; mover espera `wait` segundos. */
+export type ConversationAction = 'read' | 'unread' | 'archive' | 'trash' | 'restore';
+export interface QueuedAction {
+  batch: number;
+  account_id: string;
+  messages: number;
+  wait: number;
+}
+export interface ActionsDone {
+  account_id: string;
+  error: string | null;
+  report: { done: number; moved: number; failed: number };
+}
+export const conversationAction = (id: number, action: ConversationAction) =>
+  invoke<QueuedAction>('conversation_action', { id, action });
+export const conversationActionUndo = (batch: number) => invoke<boolean>('conversation_action_undo', { batch });
 export const messagesPage = (conversationId: number, cursor: string | null, limit: number) =>
   invoke<Page<MessageItem>>('messages_page', { conversationId, cursor, limit });
 export const messageFullText = (id: number) => invoke<string>('message_full_text', { id });
@@ -517,6 +533,7 @@ export const MAIL_EVENTS = {
   queueDone: 'mail_queue_done',
   outgoingRecovered: 'mail_outgoing_recovered',
   accountsChanged: 'mail_accounts_changed',
+  actionsDone: 'mail_actions_done',
   indexProgress: 'mail_index_progress',
   conversationsChanged: 'conversations_changed',
 } as const;
@@ -574,6 +591,10 @@ export function mailErrorText(code: string | null | undefined): string {
       return 'O cofre de credenciais do sistema não está disponível.';
     case 'mailbox_not_found':
       return 'Pasta não encontrada no servidor.';
+    case 'move_unsupported':
+      return 'O servidor não permite mover mensagens com segurança.';
+    case 'stale_target':
+      return 'A pasta mudou no servidor. Sincronize e tente de novo.';
     case 'interrupted':
       return 'O MailFlow foi fechado durante o envio.';
     case 'invalid_config':

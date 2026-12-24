@@ -40,6 +40,17 @@ impl CoreError {
     }
 }
 
+/// Ação do usuário sobre uma conversa no servidor (ADR 0019).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationAction {
+    Read,
+    Unread,
+    Archive,
+    Trash,
+    Restore,
+}
+
 /// Página de resultados com cursor opaco para a próxima página.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Page<T> {

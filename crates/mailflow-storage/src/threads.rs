@@ -324,12 +324,26 @@ impl Store {
                           OR EXISTS(SELECT 1 FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
                                 WHERE l.eml_id = mm.eml_id AND b.role = 'sent'),
                         EXISTS(SELECT 1 FROM message_locations l WHERE l.eml_id = mm.eml_id),
-                        NOT EXISTS(SELECT 1 FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
-                                    WHERE l.eml_id = mm.eml_id
-                                      AND coalesce(b.role, '') NOT IN ('junk', 'trash', 'drafts'))
-                        AND i.eml_id IS NULL
-                        AND NOT EXISTS(SELECT 1 FROM outgoing_queue o
-                                        WHERE o.eml_id = mm.eml_id AND o.state <> 'cancelled'),
+                        -- Só em Spam ou Lixeira: vale onde a mensagem está agora. Se
+                        -- sumiu do servidor, vale o último lugar conhecido.
+                        i.eml_id IS NULL AND (
+                          EXISTS(SELECT 1 FROM server_actions s JOIN mailboxes t ON t.id = s.target_mailbox_id
+                                  WHERE s.eml_id = mm.eml_id AND t.role = 'trash'
+                                    AND s.state IN ('pending', 'running'))
+                          OR CASE WHEN EXISTS(SELECT 1 FROM message_locations l
+                                               WHERE l.eml_id = mm.eml_id AND l.remote_state = 'present')
+                             THEN NOT EXISTS(SELECT 1 FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
+                                              WHERE l.eml_id = mm.eml_id AND l.remote_state = 'present'
+                                                AND coalesce(b.role, '') NOT IN ('junk', 'trash', 'drafts'))
+                             ELSE coalesce((SELECT coalesce(b.role, '') IN ('junk', 'trash', 'drafts')
+                                              FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
+                                             WHERE l.eml_id = mm.eml_id
+                                             ORDER BY l.first_seen_at DESC, l.uid DESC LIMIT 1), 0)
+                               OR EXISTS(SELECT 1 FROM server_actions s JOIN mailboxes t ON t.id = s.target_mailbox_id
+                                          WHERE s.eml_id = mm.eml_id AND t.role = 'trash' AND s.state = 'done'
+                                            AND s.updated_at >= (SELECT max(l.first_seen_at) FROM message_locations l
+                                                                  WHERE l.eml_id = mm.eml_id))
+                             END),
                         i.eml_id IS NOT NULL
                    FROM mail_messages mm
                    JOIN eml_objects e ON e.id = mm.eml_id

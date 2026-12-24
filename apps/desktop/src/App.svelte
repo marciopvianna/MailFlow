@@ -33,6 +33,11 @@
     foldersList,
     invitesRange,
     unreadConversations,
+    conversationAction,
+    conversationActionUndo,
+    mailErrorText,
+    type ActionsDone,
+    type ConversationAction,
     settingsGet,
     settingsUpdate,
     selftestFinish,
@@ -175,10 +180,55 @@
     }
   }
 
+  const ACTION_NOTICE: Record<ConversationAction, string> = {
+    read: 'Marcada como lida.',
+    unread: 'Marcada como não lida.',
+    archive: 'Vai sair da Caixa de entrada. Continua em Conversas.',
+    trash: 'Vai para a Lixeira do servidor. A cópia neste computador fica guardada.',
+    restore: 'Vai voltar para a Caixa de entrada.',
+  };
+
+  /** Muda a conversa também no servidor. Mover pode ser desfeito enquanto espera. */
+  async function serverAction(c: ConversationSummary, action: ConversationAction) {
+    try {
+      const q = await conversationAction(c.id, action);
+      if (action === 'trash' && conversation?.id === c.id) conversation = null;
+      else if (conversation?.id === c.id) Object.assign(conversation, await conversationGet(c.id));
+      notify(ACTION_NOTICE[action], q.wait > 0 ? () => void undoServerAction(q.batch) : undefined);
+      await Promise.all([refreshPending(), listRef?.reload()]);
+    } catch (e) {
+      notify(errorMessage(e));
+    }
+  }
+
+  async function undoServerAction(batch: number) {
+    try {
+      notify((await conversationActionUndo(batch)) ? 'Desfeito.' : 'Já foi ao servidor. Para trazer de volta, abra a pasta em "Pastas do servidor".');
+    } catch (e) {
+      notify(errorMessage(e));
+    }
+  }
+
   function moveConversation(c: ConversationSummary, id: number | null) {
     if (c.folder_id === id) return;
     const name = folders.find((f) => f.id === id)?.name;
     void updateConversation(c, { folder_id: id }, name ? `Movida para ${name}.` : 'Tirada da pasta.');
+  }
+
+  function serverItems(c: ConversationSummary): MenuItem[] {
+    const role = view === 'conv' ? (listRef?.mailboxRole() ?? null) : null;
+    const out = role === 'trash' || role === 'junk';
+    const items: MenuItem[] = [
+      c.unread > 0
+        ? { label: 'Marcar como lida', run: () => void serverAction(c, 'read') }
+        : { label: 'Marcar como não lida', run: () => void serverAction(c, 'unread') },
+      out
+        ? { label: 'Voltar à Caixa de entrada', run: () => void serverAction(c, 'restore') }
+        : { label: 'Arquivar', title: 'Tira da Caixa de entrada no servidor', run: () => void serverAction(c, 'archive') },
+    ];
+    if (role !== 'trash') items.push({ label: 'Mover para a Lixeira', run: () => void serverAction(c, 'trash') });
+    items[0].group = 'No servidor';
+    return items;
   }
 
   function conversationMenu(c: ConversationSummary): MenuItem[] {
@@ -189,6 +239,7 @@
         label: c.follow_up ? 'Parar de acompanhar' : 'Acompanhar',
         run: () => void updateConversation(c, { follow_up: !c.follow_up }, c.follow_up ? 'Você parou de acompanhar.' : 'Você está acompanhando esta conversa.'),
       },
+      ...(dataset?.synthetic ? [] : serverItems(c)),
       ...local.map(({ folder: f, path }, i): MenuItem => ({
         group: i === 0 ? 'Mover para' : undefined,
         label: path,
@@ -302,6 +353,11 @@
       listen<ConversationsChanged>(MAIL_EVENTS.conversationsChanged, () => {
         mail.index = null;
         void conversationsChanged();
+      }),
+      listen<ActionsDone>(MAIL_EVENTS.actionsDone, (e) => {
+        const { error, report } = e.payload;
+        if (report.failed > 0) notify(`O servidor não fez a mudança. ${mailErrorText(error)}`);
+        else if (error) notify(`A mudança será tentada de novo. ${mailErrorText(error)}`);
       }),
       ...MAIL_CHANGE_EVENTS.map((ev) => listen(ev, () => void loadMail())),
     ];

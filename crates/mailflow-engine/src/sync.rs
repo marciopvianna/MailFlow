@@ -291,7 +291,7 @@ impl Engine {
         Ok(db.mailboxes(account_id)?)
     }
 
-    async fn server_features(
+    pub(crate) async fn server_features(
         &self,
         server: &str,
         session: &mut ImapSession,

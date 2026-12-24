@@ -5,6 +5,7 @@
 //! Conversas reais são uma projeção das mensagens guardadas ([`threads`]);
 //! sem contas, o gerador sintético ([`synthetic::seed`]) preenche a interface.
 
+pub mod actions;
 pub mod backup;
 pub mod calendar;
 pub mod contacts;

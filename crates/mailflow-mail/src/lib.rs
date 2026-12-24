@@ -44,6 +44,10 @@ pub enum MailError {
     TooLarge,
     #[error("pasta não encontrada no servidor")]
     MailboxNotFound,
+    #[error("o servidor não permite mover mensagens com segurança")]
+    MoveUnsupported,
+    #[error("a pasta mudou no servidor; sincronize e tente de novo")]
+    StaleTarget,
 }
 
 impl MailError {
@@ -61,6 +65,8 @@ impl MailError {
             MailError::ConnectionLost => "connection_lost",
             MailError::TooLarge => "too_large",
             MailError::MailboxNotFound => "mailbox_not_found",
+            MailError::MoveUnsupported => "move_unsupported",
+            MailError::StaleTarget => "stale_target",
         }
     }
 
