@@ -10,8 +10,8 @@
 //!   pasta escolhida pelo usuário.
 //! - Caso contrário, pasta padrão por usuário.
 //!
-//! Enquanto o app só tem dados sintéticos (Fases 0–1), a pasta padrão chama-se
-//! `MailFlow-dev`, para nunca misturar dados de teste com um perfil real.
+//! O app distribuído usa a pasta `MailFlow`. A compilação de desenvolvimento usa
+//! `MailFlow-dev`: as duas nunca abrem o mesmo perfil por engano.
 
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -20,9 +20,12 @@ use std::path::{Component, Path, PathBuf, Prefix};
 use mailflow_core::CoreError;
 use serde::Serialize;
 
-/// Nome da pasta padrão do perfil. Muda para `MailFlow` quando houver contas
-/// reais (Fase 2), com migração explícita.
-pub const PROFILE_DIR_NAME: &str = "MailFlow-dev";
+/// Nome da pasta padrão do perfil.
+pub const PROFILE_DIR_NAME: &str = if cfg!(debug_assertions) {
+    "MailFlow-dev"
+} else {
+    "MailFlow"
+};
 /// Marcador do modo portátil, ao lado do executável.
 pub const PORTABLE_MARKER: &str = "portable";
 /// Ponteiro para pasta escolhida pelo usuário, dentro da pasta padrão.

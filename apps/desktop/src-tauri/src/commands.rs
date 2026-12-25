@@ -85,7 +85,9 @@ fn env_u32(name: &str) -> Option<u32> {
     std::env::var(name).ok()?.parse().ok()
 }
 
-/// Garante que existe uma base (sintética na Fase 0) e devolve o resumo.
+/// Devolve o resumo do banco. Conversas fictícias só entram num banco vazio e
+/// sem contas, e só no desenvolvimento ou a pedido do benchmark
+/// (MAILFLOW_SEED_MESSAGES): o app distribuído começa vazio.
 /// MAILFLOW_NO_SEED=1 mantém o banco vazio (cenário "sem contas").
 #[tauri::command]
 pub async fn dataset_ensure(state: State<'_, AppState>, tz_offset_min: i32) -> Res<DatasetInfo> {
@@ -97,6 +99,7 @@ pub async fn dataset_ensure(state: State<'_, AppState>, tz_offset_min: i32) -> R
         if s.is_empty()?
             && s.mail_accounts()?.is_empty()
             && std::env::var_os("MAILFLOW_NO_SEED").is_none()
+            && (cfg!(debug_assertions) || env_u32("MAILFLOW_SEED_MESSAGES").is_some())
         {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
