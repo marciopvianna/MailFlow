@@ -11,7 +11,7 @@ Status: **implementado na Fase 1** (ADR 0006, ADR 0007). Regras normativas na sp
   cache/{attachments,thumbnails,avatars}/   (limitado por bytes, LRU)
   backups/  config/  logs/
 ```
-- `<data>`, em ordem: `MAILFLOW_DATA_DIR`; `<exe>/data` se existir o arquivo `portable` ao lado do executável; a pasta do ponteiro `data-location.txt` (escolhida em Configurações); a pasta padrão `%LOCALAPPDATA%\MailFlow-dev` (Windows) ou `$XDG_DATA_HOME/mailflow-dev` / `~/.local/share/mailflow-dev` (Linux). O sufixo `-dev` vale só na compilação de desenvolvimento; a de release usa `MailFlow` e `mailflow`.
+- `<data>`, em ordem: `MAILFLOW_DATA_DIR`; `<exe>/data` se existir o arquivo `portable` ao lado do executável; a pasta do ponteiro `data-location.txt` (escolhida em Configurações); a pasta padrão `%LOCALAPPDATA%\MailFlow-dev` (Windows) ou `$XDG_DATA_HOME/mailflow-dev` / `~/.local/share/mailflow-dev` (Linux). O sufixo `-dev` vale só na compilação de desenvolvimento; a de release usa `MailFlow-perfil` (Windows; `MailFlow` é a pasta do programa instalado) e `mailflow`.
 - Arquivos de controle: `.mailflow.lock` (bloqueio exclusivo do perfil) e `.running` (existe enquanto o app roda; se sobrar, o próximo início faz a recuperação completa).
 - Recebidos e enviados no mesmo diretório; direção fica nos metadados.
 

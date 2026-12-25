@@ -1,7 +1,7 @@
 //! Cofre de credenciais (spec §12, ADR 0008).
 //!
 //! Senhas e tokens ficam **somente** no cofre do SO: Gerenciador de
-//! Credenciais no Windows, Secret Service no Linux. Nada é gravado em
+//! Credenciais no Windows, Secret Service no Linux, Keystore no Android. Nada é gravado em
 //! arquivo, banco, log ou backup. Se o cofre não estiver disponível, o
 //! MailFlow pede nova autenticação; nunca cai para texto puro.
 //!
@@ -69,6 +69,7 @@ fn is_uuid(s: &str) -> bool {
 pub enum Backend {
     WindowsCredentialManager,
     SecretService,
+    AndroidKeystore,
     /// Só em testes: memória, sem persistência.
     Memory,
 }
@@ -138,7 +139,15 @@ impl Vault {
                 backend: Backend::SecretService,
             })
         }
-        #[cfg(not(any(windows, target_os = "linux")))]
+        #[cfg(target_os = "android")]
+        {
+            let store = android_native_keyring_store::Store::new().map_err(map_err)?;
+            Ok(Vault {
+                store,
+                backend: Backend::AndroidKeystore,
+            })
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
         {
             Err(VaultError::Unavailable)
         }

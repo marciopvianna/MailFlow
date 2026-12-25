@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ANDROID } from '../lib/platform';
   import { folderTree, isInside } from '../lib/folders';
   import { tick, untrack } from 'svelte';
   import Icon from '../lib/Icon.svelte';
@@ -514,7 +515,7 @@
       </div>
       {#if done && items.length === 0}
         <div class="empty">
-          <p>Nenhuma conversa aqui{filtered ? ` com o filtro “${filterLabel}”` : ''}.</p>
+          <p>{ANDROID && !accounts.length ? 'Abra o menu e adicione uma conta em Configurações.' : `Nenhuma conversa aqui${filtered ? ` com o filtro “${filterLabel}”` : ''}.`}</p>
           {#if narrowed}<button class="more-btn" onclick={() => choose(ALL_CONVERSATIONS)}>Mostrar todas</button>{/if}
         </div>
       {/if}

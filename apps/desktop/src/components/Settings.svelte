@@ -24,6 +24,7 @@
   import { fileSize, initials, tint } from '../lib/format';
   import { when } from '../lib/backup';
   import Accounts from './Accounts.svelte';
+  import { ANDROID, DEVICE } from '../lib/platform';
   import Backup from './Backup.svelte';
   import Import from './Import.svelte';
   import Icon, { type IconName } from '../lib/Icon.svelte';
@@ -68,6 +69,7 @@
   const BACKENDS: Record<string, string> = {
     windows_credential_manager: 'Gerenciador de Credenciais do Windows',
     secret_service: 'Secret Service (Linux)',
+    android_keystore: 'Keystore (Android)',
     memory: 'Memória (teste)',
   };
   const VAULT_ERRORS: Record<string, string> = {
@@ -100,15 +102,16 @@
   let changing = $state(false);
 
   const used = $derived(storage ? storage.eml.bytes + storage.database_bytes : 0);
-  const menu = $derived<[Section, IconName, string, string][]>([
+  const menu = $derived((<[Section, IconName, string, string][]>[
     ['accounts', 'mail', 'Contas', accounts === 0 ? 'Nenhuma conta conectada' : attention ? 'Uma conta precisa de você' : accounts === 1 ? '1 conta, tudo em dia' : `${accounts} contas, tudo em dia`],
     ['look', 'theme', 'Aparência', `${PALETTES.find(([v]) => v === settings.palette)![1]}, ${THEMES.find(([v]) => v === settings.theme)![1].toLowerCase()}`],
-    ['storage', 'disk', 'Armazenamento', storage ? `${fileSize(used)} neste computador` : 'Pasta de dados'],
+    ['storage', 'disk', 'Armazenamento', storage ? `${fileSize(used)} neste ${DEVICE}` : 'Pasta de dados'],
     ['backup', 'shield', 'Backup', backupState],
     ['import', 'save', 'Importar e exportar', 'EML, MBOX e Thunderbird'],
     ['privacy', 'lock', 'Privacidade', 'Senhas no cofre do sistema'],
     ['about', 'info', 'Sobre', info ? `Versão ${info.version}` : 'MailFlow'],
-  ]);
+    // Dependem de escolher pastas do sistema, o que no Android ainda não existe aqui.
+  ]).filter(([s]) => !ANDROID || (s !== 'backup' && s !== 'import')));
 
   function go(s: Section) {
     section = s;
@@ -276,7 +279,7 @@
         {/each}
       </div>
     {:else if section === 'storage'}
-      <header class="sh"><div><h2>Armazenamento</h2><p>Suas mensagens ficam neste computador.</p></div></header>
+      <header class="sh"><div><h2>Armazenamento</h2><p>Suas mensagens ficam neste {DEVICE}.</p></div></header>
       {#if storageError}
         <p class="bad" role="alert">{storageError}</p>
       {:else if storage}
@@ -291,7 +294,7 @@
         {#if storage.issues.length}<p class="bad" role="alert">Local inadequado: {storage.issues.map(issueText).join(', ')}.</p>{/if}
         {#if storage.eml.missing}<p class="bad" role="alert">{storage.eml.missing} arquivos de mensagem não foram encontrados na pasta.</p>{/if}
         <div class="rw"><span class="rl">Pasta</span><span class="rv">{storage.root}</span>
-          {#if canChangePath}<button class="tb" aria-expanded={changing} onclick={() => (changing = !changing)}>{changing ? 'Fechar' : 'Trocar'}</button>{/if}</div>
+          {#if canChangePath && !ANDROID}<button class="tb" aria-expanded={changing} onclick={() => (changing = !changing)}>{changing ? 'Fechar' : 'Trocar'}</button>{/if}</div>
         {#if changing}
           <form class="re" onsubmit={(e) => { e.preventDefault(); void setPath(); }}>
             <label class="fl" for="newpath">Nova pasta</label>

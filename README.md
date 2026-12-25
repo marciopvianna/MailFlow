@@ -17,7 +17,7 @@ Em vez de caixas de entrada, enviados e respostas espalhadas, o MailFlow junta c
 - **Pastas do seu jeito:** crie pastas e subpastas e arraste as conversas para elas.
 - **Agenda:** os convites de reunião que chegam por e-mail aparecem num calendário, e você responde ali mesmo.
 - **Backup criptografado:** uma cópia de tudo numa pasta que você escolhe, com restauração.
-- **Importação:** traga mensagens antigas de arquivos EML e MBOX ou do Thunderbird.
+- **Importação e exportação:** traga mensagens antigas de arquivos EML e MBOX ou do Thunderbird, e leve as suas em `.eml` quando quiser.
 
 ## Agenda
 
@@ -42,15 +42,15 @@ Tema claro, escuro ou igual ao do sistema, contas, backup e privacidade num só 
 - Seus e-mails ficam **no seu computador**. O MailFlow não tem servidor próprio: ele conversa direto com o seu provedor.
 - As senhas ficam no cofre do sistema operacional, nunca em arquivos do app.
 - As imagens externas dos e-mails só carregam se você permitir.
-- Hoje o app não apaga nada no servidor do seu e-mail.
+- Nada é apagado no servidor sem você mandar. A remoção automática vem desligada e só leva o que tem cópia conferida no backup.
 
 ## Em que pé está
 
 | | |
 |---|---|
-| ✅ Pronto | Contas IMAP e POP3, conversas, envio, busca, pastas, agenda, backup local e importação |
-| 🔨 Em andamento | Backup no Google Drive, ações no servidor e regras de retenção |
-| 🔜 Depois | Sincronização entre computadores, Android e instalador |
+| ✅ Pronto | Contas IMAP e POP3, conversas, envio, busca, pastas, agenda, backup local, importação e exportação |
+| 🔨 Em teste | Backup no Google Drive, ações no servidor, remoção automática do servidor e pacotes de instalação |
+| 🔜 Depois | Sincronização entre computadores e Android completo (hoje há só uma prévia) |
 
 O desenvolvimento e os testes são feitos no Windows. O Linux está nos planos, mas ainda não foi testado. No Gmail, a conexão usa uma senha de app. Os detalhes estão no [roteiro](docs/ROADMAP.md).
 

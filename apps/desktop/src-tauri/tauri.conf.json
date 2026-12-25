@@ -28,13 +28,41 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": [
+      "nsis",
+      "deb",
+      "appimage"
+    ],
+    "category": "Productivity",
+    "publisher": "MailFlow",
+    "license": "GPL-3.0-only",
+    "licenseFile": "../../../LICENSE",
+    "homepage": "https://github.com/marciopvianna/MailFlow",
+    "shortDescription": "E-mail em forma de conversa",
+    "longDescription": "Cliente de e-mail leve, local e de código aberto, organizado por conversas.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "PortugueseBR"
+        ]
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    },
+    "linux": {
+      "deb": {
+        "section": "mail"
+      }
+    }
   }
 }

@@ -374,7 +374,7 @@ export interface StorageStatus {
   last_recovery: RecoveryReport | null;
 }
 
-export type VaultBackend = 'windows_credential_manager' | 'secret_service' | 'memory';
+export type VaultBackend = 'windows_credential_manager' | 'secret_service' | 'android_keystore' | 'memory';
 export type VaultError = 'unavailable' | 'locked' | 'platform' | 'invalid';
 
 export interface VaultStatus {

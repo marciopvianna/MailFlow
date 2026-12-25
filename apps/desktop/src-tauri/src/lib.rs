@@ -1,5 +1,7 @@
 //! Camada Tauri: estado da aplicação, início do perfil e registro dos commands.
 
+#[cfg(target_os = "android")]
+mod android;
 mod backup_cmds;
 mod commands;
 mod compose_cmds;
@@ -29,10 +31,12 @@ pub(crate) const RUNNING_MARKER: &str = ".running";
 /// exceção para loopback. A UI só usa protocolos interceptados (ipc, asset,
 /// mfview), que não passam pela rede. Bloqueia inclusive pré-conexões
 /// especulativas que a CSP não impede (ADR 0009).
+#[cfg(desktop)]
 const NO_NETWORK_ARGS: &str = "--proxy-server=http://0.0.0.0:1 --proxy-bypass-list=<-loopback>";
 
 /// Release: rede bloqueada. Debug: liberada, porque `tauri dev` carrega a UI
 /// do Vite em localhost. O autoteste decide por conta própria.
+#[cfg(desktop)]
 fn webview_network_blocked(selftest: Option<&selftest::SelfTest>) -> bool {
     match selftest {
         Some(t) => t.mode.network_blocked(),
@@ -44,6 +48,7 @@ fn webview_network_blocked(selftest: Option<&selftest::SelfTest>) -> bool {
 /// janelas que dividem a pasta com argumentos diferentes falham ao abrir
 /// (0x8007139F). Dados dentro do perfil: o modo portátil não grava em
 /// %LOCALAPPDATA% e perfis diferentes não disputam a mesma pasta.
+#[cfg(desktop)]
 pub fn webview_env(app: &tauri::AppHandle) -> (std::path::PathBuf, String) {
     let st = app.state::<AppState>();
     let mut args = app
@@ -81,6 +86,22 @@ pub struct AppState {
     pub backup: backup_cmds::BackupState,
     pub import: import_cmds::ImportState,
     pub export: export_cmds::ExportState,
+}
+
+/// Diálogo de escolher pasta. No Android ele não existe: é como cancelar, e a
+/// interface não oferece as funções que dependem dele.
+pub(crate) fn pick_folder(app: &tauri::AppHandle, title: &str) -> Option<std::path::PathBuf> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let picked = app.dialog().file().set_title(title).blocking_pick_folder();
+        picked.and_then(|p| p.into_path().ok())
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, title);
+        None
+    }
 }
 
 /// Grava o resultado do autoteste em `logs/` e encerra o processo.
@@ -125,9 +146,19 @@ fn fatal(msg: &str) -> ! {
     std::process::exit(1);
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let started = Instant::now();
-    let location = profile::resolve(&Inputs::system())
+    #[cfg(target_os = "android")]
+    let files = android::init().unwrap_or_else(|| fatal("sistema Android indisponível."));
+    #[cfg(target_os = "android")]
+    let inputs = Inputs {
+        env: &|k| (k == "XDG_DATA_HOME").then(|| files.clone().into_os_string()),
+        exe_dir: None,
+    };
+    #[cfg(not(target_os = "android"))]
+    let inputs = Inputs::system();
+    let location = profile::resolve(&inputs)
         .unwrap_or_else(|e| fatal(&format!("não foi possível decidir a pasta de dados ({e}).")));
     let profile = Profile::open(location).unwrap_or_else(|e| fatal(&format!("{e}.")));
     let root = profile.location.root.clone();
@@ -182,7 +213,11 @@ pub fn run() {
     let app = tauri::Builder::default()
         // Diálogo de arquivos só pelo backend (attachments_pick): a capability
         // não concede comandos do plugin à UI.
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_dialog::init());
+    // Só para ler e gravar os arquivos que o diálogo do Android devolve.
+    #[cfg(target_os = "android")]
+    let app = app.plugin(tauri_plugin_fs::init());
+    let app = app
         .manage(state)
         .register_asynchronous_uri_scheme_protocol(viewer::SCHEME, |ctx, req, responder| {
             // Leitura do .eml e sanitização fora da thread da janela.
@@ -203,11 +238,14 @@ pub fn run() {
                 .find(|w| w.label == "main")
                 .cloned()
                 .ok_or("janela principal ausente na configuração")?;
-            let (dir, args) = webview_env(app.handle());
-            tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
-                .data_directory(dir)
-                .additional_browser_args(&args)
-                .build()?;
+            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+            // No Android a rede do WebView é bloqueada na MainActivity.
+            #[cfg(desktop)]
+            let window = {
+                let (dir, args) = webview_env(app.handle());
+                window.data_directory(dir).additional_browser_args(&args)
+            };
+            window.build()?;
 
             if app.state::<AppState>().selftest.is_some() {
                 // Vigia: se a página principal não reportar, o teste falha por tempo.

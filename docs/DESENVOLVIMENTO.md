@@ -45,7 +45,7 @@ cargo test -p mailflow-engine --test greenmail -- --ignored --test-threads=1
 docker compose -f tests/greenmail/compose.yaml down
 ```
 
-Os dados ficam fora do repositório: no Windows em `%LOCALAPPDATA%\MailFlow-dev`, no Linux em `~/.local/share/mailflow-dev` (o banco em `database/mailflow.sqlite3`). A compilação de release usa `MailFlow` e `mailflow`, sem o `-dev`, e começa vazia. Outras opções:
+Os dados ficam fora do repositório: no Windows em `%LOCALAPPDATA%\MailFlow-dev`, no Linux em `~/.local/share/mailflow-dev` (o banco em `database/mailflow.sqlite3`). A compilação de release usa `MailFlow-perfil` e `mailflow`, e começa vazia. Outras opções:
 
 - **Modo portátil:** crie um arquivo vazio chamado `portable` ao lado do executável; os dados vão para a pasta `data` ao lado dele.
 - **Outra pasta:** em Configurações → Armazenamento (pasta nova ou vazia; vale no próximo início).

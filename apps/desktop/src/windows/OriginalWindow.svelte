@@ -3,6 +3,8 @@
   // só pelo visualizador isolado (mfview + iframe sandbox=""). Nada do HTML
   // da mensagem entra nesta página.
   import { onMount } from 'svelte';
+  import Icon from '../lib/Icon.svelte';
+  import { ANDROID } from '../lib/platform';
   import IsolatedView from '../components/IsolatedView.svelte';
   import WindowControls from '../components/WindowControls.svelte';
   import { errorMessage, imageSenderSet, messageOriginalMeta, originalViewUrl, settingsGet, type OriginalMeta, type MailAddr } from '../lib/api';
@@ -66,8 +68,8 @@
   });
 </script>
 
-<div class="orig">
-  <WindowControls />
+<div class="orig" data-android={ANDROID ? '' : undefined}>
+  {#if ANDROID}<button class="ib mbk" aria-label="Voltar" onclick={() => history.back()}><Icon name="back" size={22} /></button>{:else}<WindowControls />{/if}
   <header class="oh">
     {#if error}
       <p role="alert">{error}</p>

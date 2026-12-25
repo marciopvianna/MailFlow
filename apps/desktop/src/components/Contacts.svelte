@@ -11,11 +11,14 @@
     refreshKey,
     onopen,
     onwrite,
+    open: isOpen = $bindable(false),
   }: {
     /** Muda quando as conversas são refeitas. */
     refreshKey: number;
     onopen: (conversationId: number) => void;
     onwrite: (c: Contact) => void;
+    /** Há um contato aberto (no celular, ele cobre a lista). */
+    open?: boolean;
   } = $props();
 
   const ROW = 60;
@@ -35,6 +38,13 @@
   let viewport = $state(600);
   let selected = $state<Contact | null>(null);
   let convs = $state<ConversationSummary[] | null>(null);
+
+  $effect(() => {
+    isOpen = !!selected;
+  });
+  export function close() {
+    selected = null;
+  }
 
   const range = $derived(fixedRange(scrollTop, viewport, ROW, items.length));
   const label = (c: Contact) => c.name || c.address;

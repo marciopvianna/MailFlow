@@ -1,7 +1,7 @@
 <script lang="ts">
   import { folderTree } from './lib/folders';
   import { isPending } from './lib/calendar';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import Icon from './lib/Icon.svelte';
   import Slab from './components/Slab.svelte';
   import ConversationList from './components/ConversationList.svelte';
@@ -65,6 +65,8 @@
     type ConversationsChanged,
   } from './lib/api';
   import { exportSummary } from './lib/retention';
+  import { ANDROID } from './lib/platform';
+  import { flushDrafts } from './lib/drafts.svelte';
 
   type View = 'conv' | 'contacts' | 'agenda' | 'settings';
 
@@ -77,7 +79,7 @@
   let accounts = $state<Account[]>([]);
   let view = $state<View>('conv');
   /** Lista encolhida: só na tela de conversas; a agenda usa a largura padrão. */
-  const listCompact = $derived(view === 'conv' && settings.list_width === LIST_COMPACT);
+  const listCompact = $derived(!ANDROID && view === 'conv' && settings.list_width === LIST_COMPACT);
   /** Última largura antes de encolher (0 = padrão), para o botão de expandir. */
   let fullWidth = 0;
   $effect(() => {
@@ -282,7 +284,7 @@
         label: c.follow_up ? 'Parar de acompanhar' : 'Acompanhar',
         run: () => void updateConversation(c, { follow_up: !c.follow_up }, c.follow_up ? 'Você parou de acompanhar.' : 'Você está acompanhando esta conversa.'),
       },
-      ...(dataset?.synthetic ? [] : [...serverItems(c), { label: 'Exportar conversa', title: 'Copia os e-mails originais (.eml) para uma pasta', run: () => void exportConversation(c.id) }]),
+      ...(dataset?.synthetic ? [] : [...serverItems(c), ...(ANDROID ? [] : [{ label: 'Exportar conversa', title: 'Copia os e-mails originais (.eml) para uma pasta', run: () => void exportConversation(c.id) }])]),
       ...local.map(({ folder: f, path }, i): MenuItem => ({
         group: i === 0 ? 'Mover para' : undefined,
         label: path,
@@ -374,7 +376,42 @@
     }
   }
 
+  // Android: uma coluna só. A lista ocupa a tela; conversa, mensagem nova e
+  // contato abrem por cima, e o botão Voltar do sistema fecha o que está aberto.
+  let drawer = $state(false);
+  let contactOpen = $state(false);
+  let contactsRef = $state<{ close: () => void }>();
+  const detail = $derived(
+    (view === 'conv' && (!!writing || !!conversation)) || (view === 'agenda' && !!conversation) || (view === 'contacts' && contactOpen),
+  );
+  const layer = $derived(ANDROID && (drawer || detail));
+  let pushed = false;
+  function track() {
+    if (layer === pushed) return;
+    pushed = layer;
+    if (layer) history.pushState(null, '');
+    else history.back();
+  }
+  $effect(() => {
+    void layer;
+    untrack(track);
+  });
+  async function onpopstate() {
+    if (!pushed) return;
+    pushed = false;
+    if (drawer) drawer = false;
+    else {
+      await flushDrafts().catch(() => {});
+      if (view === 'contacts') contactsRef?.close();
+      else if (writing) writing = null;
+      else conversation = null;
+    }
+    await tick();
+    track();
+  }
+
   function nav(v: View, f: number | null) {
+    drawer = false;
     // Voltar de outra tela mantém o que a lista mostrava. Dentro de Conversas,
     // o botão volta a todas as pastas; o filtro continua.
     if (v === 'conv' && (f !== null || view === 'conv')) {
@@ -487,6 +524,8 @@
   }
 </script>
 
+<svelte:window onpopstate={ANDROID ? onpopstate : undefined} />
+
 {#if selftest}
   <main class="selftest">
     <p>Autoteste de isolamento ({selftest.mode}). A janela fecha sozinha.</p>
@@ -498,7 +537,7 @@
     />
   </main>
 {:else if fatal}
-  <WindowControls />
+  {#if !ANDROID}<WindowControls />{/if}
   <main class="fatal">
     <h1>O MailFlow não conseguiu abrir os dados locais</h1>
     <p>{fatal}</p>
@@ -507,10 +546,13 @@
 {:else if ready}
   <div
     class="app"
-    data-rail={settings.rail_collapsed ? 'on' : 'off'}
-    data-ctx={settings.context_open && conversation && view === 'conv' && !writing ? 'on' : 'off'}
+    data-rail={settings.rail_collapsed && !ANDROID ? 'on' : 'off'}
+    data-ctx={!ANDROID && settings.context_open && conversation && view === 'conv' && !writing ? 'on' : 'off'}
     data-view={view}
     data-density={settings.density}
+    data-android={ANDROID ? '' : undefined}
+    data-pane={detail ? 'detail' : 'list'}
+    data-drawer={drawer ? 'on' : 'off'}
   >
     {#if storageWarning}
       <div class="synthetic" role="alert">
@@ -539,13 +581,13 @@
         {folders}
         {view}
         {folderId}
-        collapsed={settings.rail_collapsed}
+        collapsed={settings.rail_collapsed && !ANDROID}
         {pendingInvites}
         {unread}
         {mail}
         onnav={nav}
-        onnew={() => { if (!writing) write(); else view = 'conv'; }}
-        ontoggle={() => patchSettings({ rail_collapsed: !settings.rail_collapsed })}
+        onnew={() => { drawer = false; if (!writing) write(); else view = 'conv'; }}
+        ontoggle={() => (ANDROID ? (drawer = false) : void patchSettings({ rail_collapsed: !settings.rail_collapsed }))}
         oncreate={createFolder}
         onrename={renameFolder}
         onsync={syncNow}
@@ -569,6 +611,8 @@
         />
       {:else if view === 'contacts'}
         <Contacts
+          bind:this={contactsRef}
+          bind:open={contactOpen}
           refreshKey={inviteVersion}
           onopen={async (id) => { await openConversation(id); nav('conv', null); }}
           onwrite={(c) => write(`${formatAddress(c.name, c.address)}, `)}
@@ -586,7 +630,7 @@
         />
       {/if}
 
-      {#if view !== 'settings' && !(wide && view === 'agenda')}
+      {#if !ANDROID && view !== 'settings' && !(wide && view === 'agenda')}
         <ListResizer
           width={settings.list_width}
           shrinkable={view === 'conv'}
@@ -622,7 +666,7 @@
             refreshPending();
           }}
         />
-        {#if settings.context_open && view === 'conv'}
+        {#if !ANDROID && settings.context_open && view === 'conv'}
           <ContextPanel {conversation} {account} {folder} />
         {/if}
       {:else}
@@ -635,7 +679,15 @@
           </div>
         </section>
       {/if}
-      <WindowControls />
+      {#if ANDROID}
+        {#if drawer}<button class="scrim" aria-label="Fechar menu" onclick={() => (drawer = false)}></button>{/if}
+        <button class="ib mbk" aria-label={detail ? 'Voltar' : 'Menu'} onclick={() => (detail ? history.back() : (drawer = true))}>
+          <Icon name={detail ? 'back' : 'menu'} size={22} />
+          {#if !detail && (unread > 0 || pendingInvites > 0)}<i class="dot"></i>{/if}
+        </button>
+      {:else}
+        <WindowControls />
+      {/if}
       {#if toast}
         <div class="toast" role="status">
           <span>{toast.text}</span>

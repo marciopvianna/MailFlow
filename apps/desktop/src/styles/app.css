@@ -591,3 +591,39 @@ textarea.fi { resize: vertical; }
 textarea.fi { resize: none; }
 .ck { display: flex; align-items: flex-start; gap: 10px; margin: 10px 0 0; }
 .ck input { margin-top: 3px; }
+
+/* ---------- Android: uma coluna, menu em gaveta ---------- */
+.app[data-android] { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.app[data-android] .cols { --sw: 0px; --lw: 100%; --cx: 0px; grid-template-columns: minmax(0, 1fr); transition: none; overflow: hidden; }
+.app[data-android] .cols > .list, .app[data-android] .cols > .conv, .app[data-android] .settings { grid-column: 1; grid-row: 1; border-right: 0; }
+.app[data-android][data-pane="detail"] .cols > .list, .app[data-android][data-pane="list"] .cols > .conv { display: none; }
+.app[data-android] .slab {
+  position: absolute; inset: 0 auto 0 0; width: min(300px, 84%); z-index: 20; visibility: hidden;
+  transform: translateX(-100%); transition: transform .2s var(--mf-ease), visibility 0s .2s;
+}
+.app[data-drawer="on"] .slab { transform: none; visibility: visible; transition: transform .2s var(--mf-ease); }
+.scrim { position: absolute; inset: 0; z-index: 19; border: 0; background: rgb(0 0 0 / .45); }
+.mbk { position: absolute; left: 6px; top: 9px; width: 44px; height: 44px; z-index: 8; color: var(--mf-ink); }
+.mbk .dot { position: absolute; right: 7px; top: 9px; }
+.app[data-android] .lt, .app[data-android] .sm h1 { padding-left: 42px; min-height: 36px; }
+.app[data-android][data-ctx] .th { padding: 10px 8px 10px 54px; }
+.app[data-android] .hr { flex-wrap: wrap; }
+.app[data-android] .hr h3 { flex-basis: 100%; }
+.app[data-android] .dragbar { display: none; }
+.app[data-android] .nav { min-height: 46px; }
+.app[data-android] .frow .ib { opacity: 1; }
+.app[data-android] .m { max-width: 88%; }
+.app[data-android] .toast { left: 14px; right: 14px; max-width: none; }
+.app[data-android] .settings { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+.app[data-android] .sm { border-right: 0; border-bottom: 1px solid var(--mf-line); display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px; }
+.app[data-android] .sm h1 { flex-basis: 100%; padding-top: 14px; padding-bottom: 6px; }
+.app[data-android] .sm button { width: auto; min-height: 40px; padding: 4px 12px; gap: 8px; border: 1px solid var(--mf-line); border-radius: 8px; }
+.app[data-android] .sm small { display: none; }
+.app[data-android] .sb { padding: 18px 16px 40px; }
+.app[data-android] .rw { grid-template-columns: minmax(0, 1fr) auto; }
+.app[data-android] .rl { grid-column: 1 / -1; }
+.app[data-android] .re { padding-left: 0; }
+.app[data-android] :is(.pair, .srv) { grid-template-columns: minmax(0, 1fr); }
+.app[data-android] .row > :not(.m, .day) { min-width: 0; max-width: 100%; }
+.orig[data-android] .oh { padding: 14px 14px 12px 54px; }
+.orig[data-android] .oh h1 { margin-right: 0; }

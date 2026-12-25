@@ -7,6 +7,7 @@
   import SignatureEditor from './SignatureEditor.svelte';
   import { initials, tint } from '../lib/format';
   import { signatureSummary, withUsernames } from '../lib/providers';
+  import { DEVICE } from '../lib/platform';
   import { TERMS, reachText, retentionReason, retentionText } from '../lib/retention';
   import {
     MAIL_CHANGE_EVENTS,
@@ -59,7 +60,7 @@
   const COPY: Record<SentCopy, string> = {
     server_saves: 'O provedor guarda sozinho',
     append: 'Vai para a pasta Enviados do servidor',
-    none: 'Fica só neste computador',
+    none: `Fica só neste ${DEVICE}`,
   };
 
   // Envio de teste.
@@ -187,7 +188,7 @@
 
   async function remove(a: MailAccountView) {
     const ok = confirm(
-      `Desconectar a conta ${a.settings.email}?\n\nA senha sai do cofre do sistema. As mensagens já baixadas continuam guardadas neste computador e nada mais é apagado no servidor.`,
+      `Desconectar a conta ${a.settings.email}?\n\nA senha sai do cofre do sistema. As mensagens já baixadas continuam guardadas neste ${DEVICE} e nada mais é apagado no servidor.`,
     );
     if (!ok) return;
     try {
@@ -370,7 +371,7 @@
                 <select class="fi" aria-label="Cópia do enviado" bind:value={form.sent_copy}>
                   <option value="server_saves">O provedor guarda sozinho (Gmail)</option>
                   <option value="append">Guardar na pasta Enviados do servidor</option>
-                  <option value="none">Só neste computador</option>
+                  <option value="none">Só neste {DEVICE}</option>
                 </select>
                 {@render actions('Salvar')}
               </form>

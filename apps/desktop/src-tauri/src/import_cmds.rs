@@ -135,26 +135,22 @@ fn reporter(app: &AppHandle, stage: Stage) -> impl FnMut(u64, u64) + use<> {
 #[tauri::command]
 pub async fn import_pick(app: AppHandle, origin: Origin) -> Res<bool> {
     let dialog_app = app.clone();
-    let roots: Vec<PathBuf> = tauri::async_runtime::spawn_blocking(move || {
-        let dialog = dialog_app.dialog().file();
-        match origin {
-            Origin::Thunderbird => import::thunderbird_roots(),
-            Origin::Folder => dialog
-                .set_title("Importar e-mails desta pasta")
-                .blocking_pick_folder()
-                .and_then(|p| p.into_path().ok())
-                .into_iter()
-                .collect(),
-            Origin::Files => dialog
-                .set_title("Importar e-mails")
-                .add_filter("E-mails (.eml, .mbox)", &["eml", "mbox", "mbx"])
-                .add_filter("Todos os arquivos", &["*"])
-                .blocking_pick_files()
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|p| p.into_path().ok())
-                .collect(),
-        }
+    let roots: Vec<PathBuf> = tauri::async_runtime::spawn_blocking(move || match origin {
+        Origin::Thunderbird => import::thunderbird_roots(),
+        Origin::Folder => crate::pick_folder(&dialog_app, "Importar e-mails desta pasta")
+            .into_iter()
+            .collect(),
+        Origin::Files => dialog_app
+            .dialog()
+            .file()
+            .set_title("Importar e-mails")
+            .add_filter("E-mails (.eml, .mbox)", &["eml", "mbox", "mbx"])
+            .add_filter("Todos os arquivos", &["*"])
+            .blocking_pick_files()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|p| p.into_path().ok())
+            .collect(),
     })
     .await
     .map_err(broken)?;

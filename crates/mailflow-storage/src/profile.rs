@@ -10,7 +10,8 @@
 //!   pasta escolhida pelo usuário.
 //! - Caso contrário, pasta padrão por usuário.
 //!
-//! O app distribuído usa a pasta `MailFlow`. A compilação de desenvolvimento usa
+//! O app distribuído usa a pasta `MailFlow-perfil` no Windows (`MailFlow` é onde
+//! o instalador põe o programa) e `mailflow` nos demais. A compilação de desenvolvimento usa
 //! `MailFlow-dev`: as duas nunca abrem o mesmo perfil por engano.
 
 use std::ffi::OsString;
@@ -23,6 +24,8 @@ use serde::Serialize;
 /// Nome da pasta padrão do perfil.
 pub const PROFILE_DIR_NAME: &str = if cfg!(debug_assertions) {
     "MailFlow-dev"
+} else if cfg!(windows) {
+    "MailFlow-perfil"
 } else {
     "MailFlow"
 };

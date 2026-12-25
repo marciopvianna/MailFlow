@@ -338,12 +338,8 @@ pub async fn backup_setup(app: AppHandle) -> Res<bool> {
         if st.backup.running().is_some() {
             return Err(busy());
         }
-        let picked = app
-            .dialog()
-            .file()
-            .set_title("Guardar o backup nesta pasta")
-            .blocking_pick_folder();
-        let Some(dir) = picked.and_then(|p| p.into_path().ok()) else {
+        let picked = crate::pick_folder(&app, "Guardar o backup nesta pasta");
+        let Some(dir) = picked else {
             return Ok(false);
         };
         if dir.starts_with(&st.profile.location.root) {
@@ -688,12 +684,8 @@ fn look_for(app: &AppHandle, st: &AppState, from: Origin) -> Res<Option<Vec<(Pla
         ));
     }
     let folder = if from == Origin::Folder {
-        let picked = app
-            .dialog()
-            .file()
-            .set_title("Pasta onde está o backup do MailFlow")
-            .blocking_pick_folder();
-        match picked.and_then(|p| p.into_path().ok()) {
+        let picked = crate::pick_folder(app, "Pasta onde está o backup do MailFlow");
+        match picked {
             Some(p) => p,
             None => return Ok(None),
         }

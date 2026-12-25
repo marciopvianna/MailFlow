@@ -288,6 +288,14 @@ pub async fn image_sender_set(
 /// Abre (ou traz à frente) a janela do original de uma mensagem. Mesma pasta
 /// e mesmos argumentos do WebView da janela principal.
 #[tauri::command]
+#[cfg(mobile)]
+pub async fn open_original_window(_app: tauri::AppHandle, _id: i64) -> Res<()> {
+    // O original abre na própria janela.
+    Err(CmdError::new("window", "Não disponível no celular.".into()))
+}
+
+#[tauri::command]
+#[cfg(desktop)]
 pub async fn open_original_window(app: tauri::AppHandle, id: i64) -> Res<()> {
     use tauri::Manager;
     let label = format!("original-{id}");

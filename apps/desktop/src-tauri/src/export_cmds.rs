@@ -90,12 +90,9 @@ pub async fn export_run(app: AppHandle, scope: ExportScope) -> Res<Option<Export
                 ..ExportReport::default()
             }));
         }
-        let picked = app
-            .dialog()
-            .file()
-            .set_title("Exportar os e-mails para uma pasta nova dentro desta")
-            .blocking_pick_folder();
-        let Some(dir) = picked.and_then(|p| p.into_path().ok()) else {
+        let picked =
+            crate::pick_folder(&app, "Exportar os e-mails para uma pasta nova dentro desta");
+        let Some(dir) = picked else {
             return Ok(None);
         };
         if dir.starts_with(&app.state::<AppState>().profile.location.root) {

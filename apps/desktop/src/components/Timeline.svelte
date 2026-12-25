@@ -6,6 +6,7 @@
   import MessageMenu, { type MenuItem } from './MessageMenu.svelte';
   import { VarList } from '../lib/virtual';
   import { dayLabel, fileSize, sameDay, timeHM } from '../lib/format';
+  import { ANDROID, DEVICE } from '../lib/platform';
   import { attachmentSave, errorMessage, exportRun, messageFullText, messagesPage, openOriginalWindow, type ConversationSummary, type Invite, type MessageItem } from '../lib/api';
 
   let {
@@ -46,6 +47,11 @@
   let full = $state<Record<number, string>>({});
 
   async function openOriginal(id: number) {
+    // No celular não há segunda janela: o original abre nesta, e Voltar retorna.
+    if (ANDROID) {
+      location.href = `index.html?original=${id}`;
+      return;
+    }
     try {
       await openOriginalWindow(id);
     } catch {
@@ -112,7 +118,7 @@
         title: 'Abrir o e-mail como foi enviado, em outra janela',
         run: () => openOriginal(m.id),
       });
-      items.push({ label: 'Salvar como .eml', title: 'O e-mail original, para abrir em outro programa', run: () => void saveEml(m.id) });
+      if (!ANDROID) items.push({ label: 'Salvar como .eml', title: 'O e-mail original, para abrir em outro programa', run: () => void saveEml(m.id) });
       if (ondelete) {
         items.push({
           group: '',
@@ -333,9 +339,11 @@
     </div>
     <button class="ib" title="Opções da conversa" aria-label="Opções da conversa" aria-haspopup="menu" aria-expanded={convMenu !== null}
       onclick={(e) => (convMenu = convMenu ? null : e.currentTarget)}><Icon name="more" /></button>
-    <button class="ib" title={contextOpen ? 'Ocultar detalhes' : 'Mostrar detalhes'} aria-pressed={contextOpen} onclick={ontogglectx}>
-      <Icon name="panel" />
-    </button>
+    {#if !ANDROID}
+      <button class="ib" title={contextOpen ? 'Ocultar detalhes' : 'Mostrar detalhes'} aria-pressed={contextOpen} onclick={ontogglectx}>
+        <Icon name="panel" />
+      </button>
+    {/if}
   </header>
 
   <div class="tl" bind:this={el} bind:clientHeight={viewport} {onscroll} role="log" aria-label="Mensagens">
@@ -376,11 +384,11 @@
                       <span class="doc"><Icon name="file" size={26} /></span>
                       <div><b title={a.name}>{a.name}</b><small>{fileSize(a.size)}</small></div>
                       {#if m.has_original}
-                        <button class="ib" title="Salvar no computador" aria-label="Salvar {a.name}" onclick={() => saveAttachment(m, a.index)}><Icon name="save" /></button>
+                        <button class="ib" title="Salvar no {DEVICE}" aria-label="Salvar {a.name}" onclick={() => saveAttachment(m, a.index)}><Icon name="save" /></button>
                       {/if}
                     </div>
                   {/each}
-                  {#if atts.length > 1 && m.has_original}
+                  {#if atts.length > 1 && m.has_original && !ANDROID}
                     <button class="lnk" onclick={() => saveAttachment(m, null)}>Salvar os {atts.length} anexos</button>
                   {/if}
                 </div>

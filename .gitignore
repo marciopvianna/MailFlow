@@ -2,7 +2,7 @@
 target/
 node_modules/
 dist/
-apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/gen/schemas/
 
 # Dados locais (nunca versionar e-mails, bancos, backups ou segredos)
 data/

@@ -69,6 +69,8 @@ pub async fn attachments_pick(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Res<Vec<PickedAttachment>> {
+    #[cfg(target_os = "android")]
+    let app2 = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
@@ -80,6 +82,8 @@ pub async fn attachments_pick(
     let Some(files) = picked else {
         return Ok(Vec::new());
     };
+    #[cfg(target_os = "android")]
+    let files = crate::android::copy_in(&app2, files, &state.profile.location.root.join("cache"));
     let mut out = Vec::new();
     let mut map = state
         .picked
@@ -561,7 +565,7 @@ pub async fn draft_delete(state: State<'_, AppState>, id: String) -> Res<()> {
 /// Nome de arquivo seguro a partir do nome que veio no e-mail: sem caminho,
 /// sem caracteres proibidos no Windows, sem nomes reservados e sem os
 /// caracteres invisíveis usados para disfarçar a extensão.
-fn safe_file_name(raw: &str) -> String {
+pub(crate) fn safe_file_name(raw: &str) -> String {
     let clean: String = raw
         .chars()
         .filter(|c| !c.is_control() && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
@@ -653,10 +657,18 @@ pub async fn attachment_save(
                     .set_title("Salvar anexo")
                     .set_file_name(safe_file_name(&a.name))
                     .blocking_save_file();
-                let Some(path) = target.and_then(|p| p.into_path().ok()) else {
-                    return Ok(0);
-                };
-                write_file(&path, &a.data).map_err(failed)?;
+                #[cfg(target_os = "android")]
+                {
+                    let Some(to) = target else { return Ok(0) };
+                    crate::android::write_out(&app, to, &a.data).map_err(failed)?;
+                }
+                #[cfg(not(target_os = "android"))]
+                {
+                    let Some(path) = target.and_then(|p| p.into_path().ok()) else {
+                        return Ok(0);
+                    };
+                    write_file(&path, &a.data).map_err(failed)?;
+                }
                 Ok(1)
             }
             Some(_) => Err(CmdError::new(
@@ -664,12 +676,8 @@ pub async fn attachment_save(
                 "Este anexo não foi encontrado na mensagem.".into(),
             )),
             None => {
-                let dir = app
-                    .dialog()
-                    .file()
-                    .set_title("Salvar todos os anexos nesta pasta")
-                    .blocking_pick_folder();
-                let Some(dir) = dir.and_then(|p| p.into_path().ok()) else {
+                let dir = crate::pick_folder(&app, "Salvar todos os anexos nesta pasta");
+                let Some(dir) = dir else {
                     return Ok(0);
                 };
                 let mut n = 0;
