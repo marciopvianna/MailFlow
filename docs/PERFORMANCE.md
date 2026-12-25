@@ -181,6 +181,8 @@ As duas medições têm limites que impedem tirar conclusões mais amplas:
 
 ## Linux
 
+Medição avulsa de 2026-12-24, em contêiner Ubuntu 24.04 com tela virtual e desenho por software: PSS de 244 a 248 MB, sem contas ou com 2.000 mensagens fictícias. **Acima da meta.** Falta medir num computador real.
+
 [scripts/bench-linux.sh](../scripts/bench-linux.sh), que soma o PSS da árvore via `/proc/<pid>/smaps_rollup`, está escrito mas **não foi executado**: não há distribuição Linux disponível no ambiente da Fase 0. Nenhum número de Linux é afirmado.
 
 ## Não medido ainda

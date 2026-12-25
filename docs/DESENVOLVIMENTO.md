@@ -34,6 +34,9 @@ pnpm dev          # app em modo desenvolvimento
 pnpm test         # testes da interface (vitest)
 cargo test        # testes do núcleo, armazenamento (inclui crash real) e cofre em memória
 pnpm build        # executável release em target/release/
+pnpm --filter mailflow-desktop tauri build --bundles nsis            # instalador do Windows
+pnpm --filter mailflow-desktop tauri build --bundles deb,appimage    # pacotes de Linux, no Linux
+pnpm --filter mailflow-desktop tauri android build --apk --target aarch64   # SDK 36, NDK 27 e JDK 21
 
 cargo test -p mailflow-vault -- --ignored                                     # cofre real do SO
 powershell -ExecutionPolicy Bypass -File scripts\selftest-isolation.ps1     # isolamento no WebView2 (após pnpm build)

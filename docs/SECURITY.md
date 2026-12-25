@@ -24,7 +24,7 @@
 ## Fase 1 — controles aplicados e testados
 - **Visualizador isolado** (ADR 0009): conteúdo de e-mail fora do IPC, via protocolo `mfview`, em iframe `sandbox=""` com CSP de resposta `default-src 'none' … sandbox`. Testado no WebView2 real com fixture hostil: 0 requisições, 0 pré-conexões, 0 chamadas IPC. Controle positivo confirma que o detector funciona (sem sandbox, 17 vazamentos e o IPC do Tauri executa um command a partir do iframe).
 - **WebView sem rede no release**: proxy inexistente sem exceção para loopback. Elimina a pré-conexão TCP que um `<iframe>` aninhado provoca mesmo com CSP.
-- **Cofre do SO** (ADR 0008): testado no Gerenciador de Credenciais real; nenhuma credencial real existe ainda. Linux (Secret Service) não testado.
+- **Cofre do SO** (ADR 0008): testado no Gerenciador de Credenciais real; nenhuma credencial real existe ainda. Linux (Secret Service): ida e volta testada em contêiner. Android (Keystore): testado no emulador.
 - **Perfil**: recusa pasta de rede, removível ou sincronizada; bloqueio de instância; permissões 0700 no Unix (Windows herda a ACL de `LOCALAPPDATA`).
 - **Arquivos `.eml`**: nome sempre UUID; nunca sobrescritos; nada vindo do conteúdo entra em caminho.
 - `cargo audit` e `pnpm audit` (2026-12-18): nenhuma vulnerabilidade; 3 avisos "sem manutenção" na pilha zbus (só Linux), registrados no ADR 0008.

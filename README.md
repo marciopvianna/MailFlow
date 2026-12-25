@@ -8,7 +8,7 @@
 
 Em vez de caixas de entrada, enviados e respostas espalhadas, o MailFlow junta cada troca de e-mails numa linha do tempo, como num app de mensagens. Você lê e responde no mesmo lugar, usando a conta de e-mail que já tem.
 
-> **Instalador em breve.** O MailFlow ainda está em desenvolvimento e não tem versão para baixar. Para ser avisado, clique em **Watch → Custom → Releases** no topo desta página. Quem programa já pode [rodar pelo código](docs/DESENVOLVIMENTO.md#como-rodar).
+> **[Baixar o MailFlow](https://github.com/marciopvianna/MailFlow/releases)** para Windows, Linux ou Android (prévia). É uma versão de teste: leia as notas antes de instalar e não a use como único acesso aos seus e-mails.
 
 ## O que ele faz
 
@@ -52,7 +52,7 @@ Tema claro, escuro ou igual ao do sistema, contas, backup e privacidade num só 
 | 🔨 Em teste | Backup no Google Drive, ações no servidor, remoção automática do servidor e pacotes de instalação |
 | 🔜 Depois | Sincronização entre computadores e Android completo (hoje há só uma prévia) |
 
-O desenvolvimento e os testes são feitos no Windows. O Linux está nos planos, mas ainda não foi testado. No Gmail, a conexão usa uma senha de app. Os detalhes estão no [roteiro](docs/ROADMAP.md).
+O desenvolvimento e os testes são feitos no Windows. O Linux foi testado só em ambiente virtual. No Android, a prévia lê e responde, ainda sem backup. No Gmail, a conexão usa uma senha de app. Os detalhes estão no [roteiro](docs/ROADMAP.md).
 
 ## Participe
 

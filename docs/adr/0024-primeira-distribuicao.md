@@ -25,3 +25,13 @@
 ## Consequências
 - Trocar a chave de teste do APK por uma definitiva obriga a desinstalar o app, e com isso os dados locais somem. A chave definitiva precisa existir antes de recomendar o Android para uso diário.
 - Não há atualização automática.
+- No Android, a cópia de um arquivo anexado fica na pasta privada do app e ainda não é apagada depois do envio.
+- **Memória acima da meta de 150 MB no Linux e no Android.** Fica para as fases 6 e 7.
+- As releases são geradas e publicadas pelo GitHub Actions quando uma tag `v*` é enviada. A chave do APK é criada a cada vez.
+
+## Evidência (2026-12-24, pacotes gerados nesta máquina)
+| | Testado | Não testado |
+|---|---|---|
+| Windows 10 | Instalar, abrir com perfil vazio e desinstalar (os dados ficam); telas novas na janela; suíte Rust; isolamento do visualizador | Windows 11; máquina sem WebView2 |
+| Linux | Em contêiner: `.deb` num Ubuntu 24.04 limpo e AppImage no 22.04, abertos em tela virtual; suíte Rust; GreenMail; cofre; isolamento (0 pedidos, controle com 17). PSS de 244 a 248 MB, com desenho por software | Computador real, Wayland, placa de vídeo, outras distribuições |
+| Android | Emulador 15 (WebView 124): conta IMAP no GreenMail, certificado fixado e do sistema, sincronizar, ler, responder, anexar, salvar anexo, imagem externa, Voltar, reabrir. Num Galaxy A20s (Android 11), só instalar, abrir e navegar até Adicionar conta. PSS de 153 MB, sem o processo do WebView | Conta no aparelho real, Gmail, bateria, autoteste de isolamento |
