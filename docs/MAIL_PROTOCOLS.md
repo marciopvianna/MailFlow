@@ -19,7 +19,7 @@ Status: **implementado na Fase 2** (ADR 0010), medido contra GreenMail 2.1.8. Co
 - Ações do usuário (ADR 0019): `UID STORE` de `\Seen`, `UID MOVE` e, só no Gmail, `UID COPY` para repor um marcador, por fila; sem a extensão MOVE, mover é recusado.
 - Marcas mudadas em outro aparelho: `HIGHESTMODSEQ` e `CHANGEDSINCE` (CONDSTORE); sem a extensão, as últimas 500 da Caixa de entrada.
 - Ainda não usados: IDLE, QRESYNC, UIDPLUS. A sincronização roda a cada 15 min (ou ao clicar em Sincronizar).
-- Remoção remota: não existe no código (Fase 4, com a política de retenção).
+- Remoção remota: só pela política de retenção, desligada por padrão ([ADR 0022](adr/0022-politica-de-retencao.md)). IMAP: `UID EXPUNGE` dos UIDs exatos, só com UIDPLUS; nunca `EXPUNGE` comum. POP3: `DELE` e `QUIT` com resposta, só com UIDL confiável. Bloqueada no Gmail.
 
 ## POP3
 - UIDL obrigatório; repetido ou inválido → conta marcada `pop3_uidl_reliable=0` e mensagens repetidas são sempre baixadas de novo (a deduplicação absorve). Sem `DELE`.

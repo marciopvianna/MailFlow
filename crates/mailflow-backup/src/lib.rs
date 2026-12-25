@@ -26,8 +26,8 @@ pub use error::{BackupError, Fault, Res, dest_err};
 pub use key::BackupKey;
 pub use manifest::{FORMAT, Manifest, Marker};
 pub use restore::{
-    Preview, RestoreReport, Snapshot, VerifyReport, find_backups, load_manifest, preview,
-    read_marker, restore, snapshots, verify,
+    Extracted, Preview, RestoreReport, Snapshot, VerifyReport, extract, extract_database,
+    find_backups, load_manifest, preview, read_marker, restore, snapshots, verify,
 };
 pub use run::{Job, RunReport, create, run};
 

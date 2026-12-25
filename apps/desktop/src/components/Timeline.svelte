@@ -6,7 +6,7 @@
   import MessageMenu, { type MenuItem } from './MessageMenu.svelte';
   import { VarList } from '../lib/virtual';
   import { dayLabel, fileSize, sameDay, timeHM } from '../lib/format';
-  import { attachmentSave, errorMessage, messageFullText, messagesPage, openOriginalWindow, type ConversationSummary, type Invite, type MessageItem } from '../lib/api';
+  import { attachmentSave, errorMessage, exportRun, messageFullText, messagesPage, openOriginalWindow, type ConversationSummary, type Invite, type MessageItem } from '../lib/api';
 
   let {
     conversation,
@@ -83,6 +83,14 @@
     }
   }
 
+  async function saveEml(id: number) {
+    try {
+      if (await exportRun({ kind: 'message', id })) onnotice('E-mail salvo.');
+    } catch (e) {
+      onnotice(errorMessage(e));
+    }
+  }
+
   function menuItems(m: MessageItem): MenuItem[] {
     const items: MenuItem[] = [];
     if (m.has_original) {
@@ -104,6 +112,7 @@
         title: 'Abrir o e-mail como foi enviado, em outra janela',
         run: () => openOriginal(m.id),
       });
+      items.push({ label: 'Salvar como .eml', title: 'O e-mail original, para abrir em outro programa', run: () => void saveEml(m.id) });
       if (ondelete) {
         items.push({
           group: '',

@@ -4,8 +4,10 @@ mod backup_cmds;
 mod commands;
 mod compose_cmds;
 mod drive_cmds;
+mod export_cmds;
 mod import_cmds;
 mod mail_cmds;
+mod retention_cmds;
 mod selftest;
 mod viewer;
 
@@ -78,6 +80,7 @@ pub struct AppState {
     pub picked: compose_cmds::Picked,
     pub backup: backup_cmds::BackupState,
     pub import: import_cmds::ImportState,
+    pub export: export_cmds::ExportState,
 }
 
 /// Grava o resultado do autoteste em `logs/` e encerra o processo.
@@ -173,6 +176,7 @@ pub fn run() {
         picked: compose_cmds::Picked::default(),
         backup: backup_cmds::BackupState::default(),
         import: import_cmds::ImportState::default(),
+        export: export_cmds::ExportState::default(),
     };
 
     let app = tauri::Builder::default()
@@ -216,6 +220,8 @@ pub fn run() {
             if app.state::<AppState>().selftest.is_none() {
                 mail_cmds::start_background(app.handle());
                 backup_cmds::start_background(app.handle());
+                export_cmds::start_background(app.handle());
+                retention_cmds::start_background(app.handle());
             }
             // Recuperação fora da thread da janela; o resultado vira evento.
             let st = app.state::<AppState>();
@@ -324,6 +330,15 @@ pub fn run() {
             import_cmds::import_run,
             import_cmds::import_cancel,
             import_cmds::import_clear,
+            export_cmds::export_run,
+            export_cmds::export_cancel,
+            export_cmds::backup_pick_open,
+            export_cmds::backup_pick_search,
+            export_cmds::backup_pick_close,
+            export_cmds::backup_pick_run,
+            retention_cmds::retention_get,
+            retention_cmds::retention_set,
+            retention_cmds::retention_run,
             commands::selftest_info,
             commands::selftest_canary,
             commands::selftest_finish,

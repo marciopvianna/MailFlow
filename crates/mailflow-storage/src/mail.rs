@@ -248,7 +248,7 @@ impl Store {
         let n = self
             .conn
             .execute(
-                "UPDATE mail_accounts SET removed_at = ?2, enabled = 0 WHERE id = ?1 AND removed_at IS NULL",
+                "UPDATE mail_accounts SET removed_at = ?2, enabled = 0, retention_days = NULL WHERE id = ?1 AND removed_at IS NULL",
                 params![id, now()],
             )
             .map_err(db_err)?;

@@ -589,7 +589,7 @@ fn safe_file_name(raw: &str) -> String {
 }
 
 /// Grava num temporário ao lado e renomeia: nunca fica um arquivo pela metade.
-fn write_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
+pub fn write_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let tmp = dir.join(format!(".{}.tmp", uuid::Uuid::new_v4().simple()));
     let done = std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, path));

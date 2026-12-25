@@ -619,6 +619,13 @@ async fn fake_gmail() -> (u16, String, Arc<Mutex<Vec<String>>>) {
 async fn fake_gmail_flags(
     marks: Arc<Mutex<(u64, bool)>>,
 ) -> (u16, String, Arc<Mutex<Vec<String>>>) {
+    fake_imap(marks, "X-GM-EXT-1 LIST-EXTENDED LIST-STATUS SPECIAL-USE").await
+}
+
+async fn fake_imap(
+    marks: Arc<Mutex<(u64, bool)>>,
+    caps: &'static str,
+) -> (u16, String, Arc<Mutex<Vec<String>>>) {
     const BODY: &str = "From: ana@x.org\r\nSubject: oi\r\n\r\ncorpo\r\n";
     let (acceptor, sha) = fake_tls();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -656,9 +663,7 @@ async fn fake_gmail_flags(
                     ("", String::new())
                 };
                 if cmd.starts_with("CAPABILITY") {
-                    out = format!(
-                        "* CAPABILITY IMAP4rev1 X-GM-EXT-1 LIST-EXTENDED LIST-STATUS SPECIAL-USE{cond}\r\n"
-                    );
+                    out = format!("* CAPABILITY IMAP4rev1 {caps}{cond}\r\n");
                 } else if cmd.starts_with("LIST") {
                     for (name, attr) in boxes {
                         out += &format!("* LIST (\\HasNoChildren{attr}) \"/\" \"{name}\"\r\n");
@@ -671,7 +676,7 @@ async fn fake_gmail_flags(
                             );
                         }
                     }
-                } else if cmd.starts_with("EXAMINE") {
+                } else if cmd.starts_with("EXAMINE") || cmd.starts_with("SELECT") {
                     out = "* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY 9] ok\r\n* 1 EXISTS\r\n\
                            * 0 RECENT\r\n* OK [UIDNEXT 6] ok\r\n"
                         .into();
@@ -1732,4 +1737,408 @@ async fn archived_conversation_leaves_the_list_until_something_new_arrives() {
     assert!(!listed(F::All).0);
     c.sql("UPDATE conversations SET last_at = last_at + 1");
     assert!(listed(F::All).0);
+}
+
+// ---------- política de retenção (ADR 0022) ----------
+
+mod keep {
+    use std::collections::HashSet;
+    use std::sync::atomic::AtomicBool;
+
+    use mailflow_backup as bk;
+    use mailflow_engine::RetentionPlan;
+    use mailflow_storage::backup::TargetKind;
+
+    use super::*;
+
+    const TARGET: &str = "0a1b2c3d-3333-4333-8333-333333333333";
+
+    /// Backup de verdade, numa pasta ao lado do perfil.
+    pub struct Copy {
+        key: bk::BackupKey,
+        dir: PathBuf,
+        clock: std::cell::Cell<i64>,
+    }
+
+    impl Copy {
+        pub fn new(c: &Ctx) -> Copy {
+            let dir = c.root.join("copia");
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut s = Store::open(&db_path(&c.root)).unwrap();
+            s.backup_target_set(TARGET, TargetKind::Local, "x").unwrap();
+            let dest = bk::LocalFolder::new(dir.clone());
+            bk::create(&dest, &c.root.join("tmp"), TARGET, 1).unwrap();
+            s.backup_key_confirmed(TARGET).unwrap();
+            Copy {
+                key: bk::BackupKey::generate(),
+                dir,
+                clock: std::cell::Cell::new(1_800_000_000),
+            }
+        }
+
+        fn dest(&self) -> bk::LocalFolder {
+            bk::LocalFolder::new(self.dir.clone())
+        }
+
+        pub fn run(&self, c: &Ctx) {
+            self.clock.set(self.clock.get() + 60);
+            let store = Mutex::new(Store::open(&db_path(&c.root)).unwrap());
+            bk::run(
+                &bk::Job {
+                    store: &store,
+                    root: &c.root,
+                    database: &db_path(&c.root),
+                    work: &c.root.join("tmp"),
+                    target_id: TARGET,
+                    app_version: "teste",
+                    now: self.clock.get(),
+                },
+                &self.dest(),
+                &self.key,
+                &AtomicBool::new(false),
+                &mut |_| {},
+            )
+            .unwrap();
+            let s = store.lock().unwrap();
+            s.backup_finish(TARGET, None, 0).unwrap();
+        }
+
+        /// Lê de volta as cópias do plano, como o app faz.
+        pub fn prove(&self, plan: &RetentionPlan) -> HashSet<String> {
+            let last = bk::snapshots(&self.dest()).unwrap().remove(0).name;
+            bk::extract(
+                &self.dest(),
+                &self.key,
+                TARGET,
+                &last,
+                &plan.hashes(),
+                &AtomicBool::new(false),
+                &mut |_| {},
+                &mut |_, _| Ok(()),
+            )
+            .unwrap()
+            .good
+        }
+
+        pub fn damage(&self) {
+            for f in std::fs::read_dir(self.dir.join("packs")).unwrap() {
+                let p = f.unwrap().path();
+                let mut raw = std::fs::read(&p).unwrap();
+                let mid = raw.len() / 2;
+                raw[mid] ^= 1;
+                std::fs::write(&p, raw).unwrap();
+            }
+        }
+    }
+
+    /// Política de 30 dias, ligada há dois, e mensagens de 40 dias atrás.
+    pub fn age(c: &Ctx, id: &str) {
+        let s = Store::open(&db_path(&c.root)).unwrap();
+        s.retention_set(id, Some(30)).unwrap();
+        let day = 86_400;
+        c.sql(&format!(
+            "UPDATE mail_accounts SET retention_since = {};
+             UPDATE message_locations SET first_seen_at = {old};
+             UPDATE pop3_messages SET first_seen_at = {old};",
+            now() - 2 * day,
+            old = now() - 40 * day
+        ));
+    }
+
+    pub fn note(c: &Ctx, id: &str) -> Option<String> {
+        let s = Store::open(&db_path(&c.root)).unwrap();
+        s.retention(id).unwrap().error
+    }
+
+    pub async fn mark(user: &str, subject: &str, flags: &str) {
+        use futures_util::TryStreamExt;
+        let mut raw = raw_imap(user, user).await;
+        raw.select("INBOX").await.unwrap();
+        let uids = raw
+            .uid_search(format!("SUBJECT \"{subject}\""))
+            .await
+            .unwrap();
+        for u in uids {
+            let _: Vec<_> = raw
+                .uid_store(u.to_string(), format!("+FLAGS ({flags})"))
+                .await
+                .unwrap()
+                .try_collect()
+                .await
+                .unwrap();
+        }
+        let _ = raw.logout().await;
+    }
+
+    pub async fn deleted(user: &str) -> usize {
+        let mut raw = raw_imap(user, user).await;
+        raw.select("INBOX").await.unwrap();
+        let n = raw.uid_search("DELETED").await.unwrap().len();
+        let _ = raw.logout().await;
+        n
+    }
+}
+
+/// "alvo", "vizinha" (não lida) e mais uma por assunto pedido, lidas.
+async fn retention_setup(tag: &str, more: &[&str]) -> (Ctx, String, String, keep::Copy) {
+    let (c, id, user) = action_setup(tag).await;
+    for s in more {
+        send_raw(&user, &format!("{s}-{}", nanos())).await;
+    }
+    if !more.is_empty() {
+        sync_until(&c, &id, more.len() as u32).await;
+    }
+    for s in more.iter().chain(&["alvo"]) {
+        keep::mark(&user, s, "\\Seen").await;
+    }
+    resync(&c, &id).await;
+    let copy = keep::Copy::new(&c);
+    keep::age(&c, &id);
+    (c, id, user, copy)
+}
+
+#[tokio::test]
+#[ignore]
+async fn retention_removes_only_the_proven_target() {
+    let (c, id, user, copy) = retention_setup("ret", &["estrela", "marcada"]).await;
+    // Outro programa deixou uma mensagem marcada para apagar: não é nossa.
+    keep::mark(&user, "marcada", "\\Deleted").await;
+    resync(&c, &id).await;
+
+    // Sem backup concluído, nem há plano.
+    assert!(c.engine.retention_plan(&id, now()).unwrap().is_empty());
+    assert_eq!(keep::note(&c, &id).as_deref(), Some("backup_never"));
+    copy.run(&c);
+    let plan = c.engine.retention_plan(&id, now()).unwrap();
+    assert_eq!(plan.hashes().len(), 2, "alvo e estrela");
+    // Ganhou estrela no celular depois da última sincronização.
+    keep::mark(&user, "estrela", "\\Flagged").await;
+
+    let proven = copy.prove(&plan);
+    let r = c
+        .engine
+        .retention_apply(&id, &plan, &proven, now())
+        .await
+        .unwrap();
+    assert_eq!((r.removed, r.kept, r.error), (1, 1, None));
+    assert_eq!(
+        on_server(&user, "INBOX").await,
+        boxed(&[("estrela", true), ("marcada", true), ("vizinha", false)])
+    );
+    assert_eq!(keep::deleted(&user).await, 1, "a marca do outro fica");
+
+    // Aqui nada muda: a conversa continua na lista e na pasta.
+    let emls = c.eml_count();
+    resync(&c, &id).await;
+    assert_eq!(c.eml_count(), emls);
+    let (conversation, hidden, _) = conv(&c, "alvo");
+    assert!(!hidden);
+    let s = Store::open(&db_path(&c.root)).unwrap();
+    let boxes = s.conversation_mailboxes(conversation).unwrap();
+    assert!(boxes.iter().any(|b| b.name == "INBOX"));
+    // Repetir não encontra mais nada.
+    assert!(c.engine.retention_plan(&id, now()).unwrap().is_empty());
+}
+
+#[tokio::test]
+#[ignore]
+async fn retention_keeps_the_message_when_any_copy_fails() {
+    let (c, id, user, copy) = retention_setup("retbad", &["outra"]).await;
+    copy.run(&c);
+    let all = on_server(&user, "INBOX").await;
+
+    // Cópia do backup danificada.
+    let plan = c.engine.retention_plan(&id, now()).unwrap();
+    assert_eq!(plan.hashes().len(), 2);
+    copy.damage();
+    let proven = copy.prove(&plan);
+    assert!(proven.is_empty());
+    let r = c
+        .engine
+        .retention_apply(&id, &plan, &proven, now())
+        .await
+        .unwrap();
+    assert_eq!((r.removed, r.kept), (0, 2));
+    assert_eq!(on_server(&user, "INBOX").await, all);
+
+    // Cópia daqui alterada; o backup diz que tem.
+    c.sql("DELETE FROM retention_removals");
+    let plan = c.engine.retention_plan(&id, now()).unwrap();
+    let proven = plan.hashes();
+    fn spoil(d: &Path) {
+        for e in std::fs::read_dir(d).unwrap().map(Result::unwrap) {
+            if e.path().is_dir() {
+                spoil(&e.path());
+            } else {
+                std::fs::write(e.path(), b"Subject: x\r\n\r\n").unwrap();
+            }
+        }
+    }
+    spoil(&c.root.join("accounts"));
+    let r = c
+        .engine
+        .retention_apply(&id, &plan, &proven, now())
+        .await
+        .unwrap();
+    assert_eq!((r.removed, r.kept), (0, 2));
+    assert_eq!(on_server(&user, "INBOX").await, all);
+
+    // Desligada depois do plano: vale a decisão mais nova.
+    c.sql("DELETE FROM retention_removals");
+    let plan = c.engine.retention_plan(&id, now()).unwrap();
+    assert!(!plan.is_empty());
+    Store::open(&db_path(&c.root))
+        .unwrap()
+        .retention_set(&id, None)
+        .unwrap();
+    let r = c
+        .engine
+        .retention_apply(&id, &plan, &proven, now())
+        .await
+        .unwrap();
+    assert_eq!((r.removed, r.kept), (0, 0));
+    assert_eq!(on_server(&user, "INBOX").await, all);
+}
+
+#[tokio::test]
+#[ignore]
+async fn retention_never_acts_on_renumbered_folder_and_settles_doubts() {
+    let (c, id, user, copy) = retention_setup("retuid", &["ficou", "saiu"]).await;
+    copy.run(&c);
+    let all = on_server(&user, "INBOX").await;
+    // Os UIDs guardados são de outra numeração.
+    c.sql(
+        "PRAGMA foreign_keys = OFF;
+           UPDATE message_locations SET uid_validity = uid_validity + 1;
+           UPDATE mailboxes SET uid_validity = uid_validity + 1;",
+    );
+    let plan = c.engine.retention_plan(&id, now()).unwrap();
+    assert_eq!(plan.hashes().len(), 3);
+    let r = c
+        .engine
+        .retention_apply(&id, &plan, &plan.hashes(), now())
+        .await
+        .unwrap();
+    assert_eq!((r.removed, r.kept), (0, 3));
+    assert_eq!(on_server(&user, "INBOX").await, all);
+    c.sql(
+        "UPDATE message_locations SET uid_validity = uid_validity - 1;
+           UPDATE mailboxes SET uid_validity = uid_validity - 1;",
+    );
+
+    // A conexão caiu no meio: uma saiu, a outra ficou só marcada.
+    c.sql("INSERT INTO retention_removals(account_id, eml_id, mailbox_id, uid_validity, uid, backup_target_id, created_at, updated_at)
+           SELECT b.account_id, l.eml_id, l.mailbox_id, l.uid_validity, l.uid, 't', 1, 1
+             FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id JOIN mail_messages m ON m.eml_id = l.eml_id
+            WHERE m.subject LIKE 'ficou%' OR m.subject LIKE 'saiu%'");
+    assert!(c.engine.has_uncertain_removals(&id).unwrap());
+    keep::mark(&user, "saiu", "\\Deleted").await;
+    let mut raw = raw_imap(&user, &user).await;
+    raw.select("INBOX").await.unwrap();
+    {
+        use futures_util::TryStreamExt;
+        let _: Vec<_> = raw.expunge().await.unwrap().try_collect().await.unwrap();
+    }
+    let _ = raw.logout().await;
+    keep::mark(&user, "ficou", "\\Deleted").await;
+    // Vale mesmo com a política já desligada.
+    Store::open(&db_path(&c.root))
+        .unwrap()
+        .retention_set(&id, None)
+        .unwrap();
+    let r = c
+        .engine
+        .retention_apply(&id, &Default::default(), &Default::default(), now())
+        .await
+        .unwrap();
+    assert_eq!((r.removed, r.kept, r.error), (1, 1, None));
+    assert_eq!(keep::deleted(&user).await, 0, "marca desfeita");
+    assert!(!c.engine.has_uncertain_removals(&id).unwrap());
+}
+
+/// Servidor sem UID EXPUNGE, ou Gmail: nenhum comando que apague é enviado.
+#[tokio::test]
+#[ignore]
+async fn retention_is_blocked_without_an_exact_command() {
+    for (caps, code) in [
+        ("SPECIAL-USE", "exact_removal_unsupported"),
+        ("X-GM-EXT-1 UIDPLUS", "retention_gmail"),
+    ] {
+        let c = ctx();
+        let (port, sha, log) = fake_imap(Arc::new(Mutex::new((0, true))), caps).await;
+        let mut s = settings(SENDER, IncomingProtocol::Imap, SentCopy::None).await;
+        s.incoming.port = port;
+        s.incoming.trust = TlsTrust::Pinned { sha256: sha };
+        let id = c.engine.create_account(&s, now()).unwrap().id;
+        c.secrets
+            .0
+            .lock()
+            .unwrap()
+            .insert(id.clone(), "senha".into());
+        c.sync(&id).await;
+        c.sql("UPDATE message_locations SET gm_msgid = NULL");
+        let copy = keep::Copy::new(&c);
+        copy.run(&c);
+        keep::age(&c, &id);
+        let plan = c.engine.retention_plan(&id, now()).unwrap();
+        assert!(!plan.is_empty(), "{caps}");
+        c.engine
+            .retention_apply(&id, &plan, &plan.hashes(), now())
+            .await
+            .unwrap();
+        assert_eq!(keep::note(&c, &id).as_deref(), Some(code));
+        assert!(
+            !log.lock()
+                .unwrap()
+                .iter()
+                .any(|l| l.contains("STORE") || l.contains("EXPUNGE") || l.contains("MOVE")),
+            "{caps}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore]
+async fn retention_over_pop3_deletes_only_what_the_backup_has() {
+    let c = ctx();
+    let user = fresh_user("retpop");
+    send_raw(&user, &format!("antiga-{}", nanos())).await;
+    let id = c
+        .account(&user, &user, IncomingProtocol::Pop3, SentCopy::None)
+        .await;
+    sync_until(&c, &id, 1).await;
+    let copy = keep::Copy::new(&c);
+    copy.run(&c);
+    send_raw(&user, &format!("nova-{}", nanos())).await;
+    sync_until(&c, &id, 1).await;
+    keep::age(&c, &id);
+    let plan = c.engine.retention_plan(&id, now()).unwrap();
+    assert_eq!(plan.hashes().len(), 1, "a nova ainda não tem cópia");
+    let r = c
+        .engine
+        .retention_apply(&id, &plan, &copy.prove(&plan), now())
+        .await
+        .unwrap();
+    assert_eq!((r.removed, r.kept, r.error), (1, 0, None));
+    assert_eq!(
+        on_server(&user, "INBOX")
+            .await
+            .iter()
+            .map(|m| m.0.as_str())
+            .collect::<Vec<_>>(),
+        ["nova"]
+    );
+    let again = c.sync(&id).await;
+    assert_eq!((again.downloaded, c.eml_count()), (0, 2));
+
+    // Caiu depois do DELE: o UIDL decide.
+    c.sql("INSERT INTO retention_removals(account_id, eml_id, uidl, backup_target_id, created_at, updated_at)
+           SELECT account_id, eml_id, uidl, 't', 1, 1 FROM pop3_messages WHERE remote_state = 'present'");
+    let r = c
+        .engine
+        .retention_apply(&id, &Default::default(), &Default::default(), now())
+        .await
+        .unwrap();
+    assert_eq!((r.removed, r.kept), (0, 1));
+    assert_eq!(on_server(&user, "INBOX").await.len(), 1);
 }

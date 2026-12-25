@@ -197,6 +197,11 @@ fn round_trip_is_identical_and_incremental() {
     assert_eq!((again.messages, again.added), (21, 0));
     assert_eq!(files(env.base.join("destino/packs")).len(), 1);
 
+    env.store
+        .lock()
+        .unwrap()
+        .retention_set(ACC, Some(30))
+        .unwrap();
     env.mail(ACC, "Subject: nova\r\n\r\nnova\r\n");
     let third = env.run().unwrap();
     assert_eq!((third.messages, third.added), (22, 1));
@@ -214,10 +219,51 @@ fn round_trip_is_identical_and_incremental() {
     assert_eq!(rep.messages, 21);
     assert_eq!(mails(&old).len(), 21);
 
+    // Só um pedaço do ponto, e nada quando o pacote está danificado.
+    let want = env
+        .store
+        .lock()
+        .unwrap()
+        .backup_objects(ID)
+        .unwrap()
+        .into_keys()
+        .take(3)
+        .collect::<std::collections::HashSet<_>>();
+    let part = || {
+        extract(
+            &env.dest(),
+            &env.key,
+            ID,
+            &first.snapshot,
+            &want,
+            &AtomicBool::new(false),
+            &mut |_| {},
+            &mut |_, _| Ok(()),
+        )
+        .unwrap()
+    };
+    let n = part().good.len();
+    assert!((2..=3).contains(&n), "a mensagem nova não está neste ponto");
+    let pack = files(env.base.join("destino/packs"));
+    let saved: Vec<_> = pack.iter().map(|p| fs::read(p).unwrap()).collect();
+    for (p, raw) in pack.iter().zip(&saved) {
+        fs::write(p, &raw[..raw.len() / 2]).unwrap();
+    }
+    let bad = part();
+    assert!(bad.good.is_empty() && bad.damaged_packs.len() == 1);
+    for (p, raw) in pack.iter().zip(&saved) {
+        fs::write(p, raw).unwrap();
+    }
+
     // O perfil restaurado continua o mesmo backup, sem reenviar nada.
     let back = Store::open(&to.join("database/mailflow.sqlite3")).unwrap();
     assert_eq!(back.mail_accounts().unwrap().len(), 2);
     assert_eq!(back.eml_stats().unwrap().complete, 22);
+    assert_eq!(
+        back.retention(ACC).unwrap().days,
+        None,
+        "um perfil restaurado nunca remove do servidor sozinho"
+    );
     assert_eq!(back.backup_objects(ID).unwrap().len(), 21);
     assert!(!env.work().exists(), "temporários removidos");
 }

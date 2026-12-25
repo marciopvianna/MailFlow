@@ -57,4 +57,5 @@ Com `age` 1.3 ou mais novo e `zstd`: `age -d -i chave.txt packs/X.tar.zst.age | 
 ## Limites
 - Sem exportação em `.eml` aberto, sem restaurar só uma conta ou conversa.
 - Quem pode gravar na pasta pode apagar as cópias ou os pontos mais novos; o app mostra as datas, mas não impede.
-- Remoção no servidor continua inexistente. Quando vier, exigirá backup verificado e chave confirmada (spec §9).
+- A remoção no servidor exige que cada mensagem seja lida de volta do backup na mesma rodada, com a chave confirmada ([ADR 0022](adr/0022-politica-de-retencao.md)). Um perfil restaurado volta com ela desligada.
+- Dá para trazer de volta só uma conta ou conversa, sem trocar de perfil ([ADR 0023](adr/0023-exportar-e-restaurar-em-parte.md)).

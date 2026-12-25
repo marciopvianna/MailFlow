@@ -7,6 +7,7 @@
   import SignatureEditor from './SignatureEditor.svelte';
   import { initials, tint } from '../lib/format';
   import { signatureSummary, withUsernames } from '../lib/providers';
+  import { TERMS, reachText, retentionReason, retentionText } from '../lib/retention';
   import {
     MAIL_CHANGE_EVENTS,
     MAIL_EVENTS,
@@ -20,14 +21,17 @@
     mailOutgoingDecide,
     mailSend,
     mailSync,
+    retentionGet,
+    retentionSet,
     type AccountSettings,
     type MailAccountView,
     type OutgoingRow,
+    type RetentionView,
     type SentCopy,
     type SyncProgress,
   } from '../lib/api';
 
-  type Field = 'name' | 'signature' | 'password' | 'copy' | 'servers' | 'test';
+  type Field = 'name' | 'signature' | 'password' | 'copy' | 'keep' | 'servers' | 'test';
 
   let accounts = $state<MailAccountView[]>([]);
   let loaded = $state(false);
@@ -36,6 +40,10 @@
   let messages = $state<Record<string, { ok: boolean; text: string }>>({});
   let outgoing = $state<Record<string, OutgoingRow[]>>({});
   let adding = $state(false);
+  let retention = $state<Record<string, RetentionView>>({});
+  /** Prazo em edição; '' = manter no servidor. */
+  let term = $state('');
+  let accepted = $state(false);
   /** Contas abertas; enquanto o usuário não mexe, a única (ou a primeira) fica aberta. */
   let openIds = $state<string[] | null>(null);
   const isOpen = (id: string) => (openIds ? openIds.includes(id) : accounts[0]?.id === id);
@@ -70,6 +78,8 @@
     password = '';
     editError = null;
     edit = { id: a.id, field };
+    term = String(retention[a.id]?.days ?? '');
+    accepted = false;
   }
 
   function cancel() {
@@ -114,9 +124,37 @@
       accounts = await mailAccounts();
       loaded = true;
       loadError = null;
-      for (const a of accounts) void loadOutgoing(a.id);
+      for (const a of accounts) {
+        void loadOutgoing(a.id);
+        void loadRetention(a.id);
+      }
     } catch (e) {
       loadError = errorMessage(e);
+    }
+  }
+
+  async function loadRetention(id: string) {
+    try {
+      retention[id] = await retentionGet(id);
+    } catch {
+      /* a linha mostra o padrão; o erro aparece ao mudar */
+    }
+  }
+
+  async function saveKeep() {
+    if (!edit) return;
+    const { id } = edit;
+    busy = true;
+    editError = null;
+    try {
+      await retentionSet(id, term === '' ? null : Number(term), accepted);
+      cancel();
+      messages[id] = { ok: true, text: term === '' ? 'Nada mais sai do servidor.' : 'Remoção ligada. A primeira mensagem só sai daqui a um dia.' };
+      await load();
+    } catch (e) {
+      editError = errorMessage(e);
+    } finally {
+      busy = false;
     }
   }
 
@@ -149,7 +187,7 @@
 
   async function remove(a: MailAccountView) {
     const ok = confirm(
-      `Desconectar a conta ${a.settings.email}?\n\nA senha sai do cofre do sistema. As mensagens já baixadas continuam guardadas neste computador e nada é apagado no servidor.`,
+      `Desconectar a conta ${a.settings.email}?\n\nA senha sai do cofre do sistema. As mensagens já baixadas continuam guardadas neste computador e nada mais é apagado no servidor.`,
     );
     if (!ok) return;
     try {
@@ -254,7 +292,7 @@
   <AccountNew onclose={() => (adding = false)} onadded={() => { adding = false; void load(); }} />
 {:else}
   <header class="sh">
-    <div><h2>Contas</h2><p>Nada é apagado no servidor.</p></div>
+    <div><h2>Contas</h2><p>{accounts.some((a) => retention[a.id]?.days != null) ? 'Só sai do servidor o que tem cópia conferida no backup.' : 'Nada é apagado no servidor.'}</p></div>
     <button class="rb" class:pri={loaded && accounts.length === 0} onclick={() => (adding = true)}>Adicionar conta</button>
   </header>
   {#if loadError}<p class="bad" role="alert">{loadError}</p>{/if}
@@ -264,6 +302,7 @@
     {@const [bg, fg] = tint(i)}
     {@const name = a.settings.display_name || a.settings.email}
     {@const id = `ac-${a.id}`}
+    {@const keep = retention[a.id]}
     <section class="acc" aria-label={name}>
       <button class="ah" aria-expanded={isOpen(a.id)} onclick={() => toggle(a.id)}>
         <span class="av" style:background={bg} style:color={fg}>{initials(name)}</span>
@@ -336,6 +375,28 @@
                 {@render actions('Salvar')}
               </form>
             {/if}
+          {/if}
+
+          {@render row(a, 'keep', 'No servidor', retentionText(keep), 'Mudar')}
+          {#if keep?.days != null && !editing(a, 'keep')}
+            {@const why = keep.block ?? keep.error}
+            {#if why}<div class="attn"><p><b>Nada está saindo do servidor.</b> {retentionReason(why)}</p></div>{/if}
+          {/if}
+          {#if editing(a, 'keep') && keep}
+            <form class="re" onsubmit={(e) => { e.preventDefault(); void saveKeep(); }}>
+              <select class="fi" aria-label="No servidor" bind:value={term} onchange={() => (accepted = false)}>
+                <option value="">Guardar tudo no servidor (recomendado)</option>
+                {#each TERMS as [d, label] (d)}<option value={String(d)} disabled={!!keep.block}>{label}</option>{/each}
+              </select>
+              {#if keep.block}
+                <p class="help">Para poder remover: {retentionReason(keep.block)}</p>
+              {:else if term !== '' && Number(term) !== keep.days}
+                <p class="help">{reachText(keep, Number(term))} O prazo conta de quando a mensagem foi guardada aqui.</p>
+                <p class="help">Antes de cada remoção, o MailFlow abre a cópia no backup e confere. Não lidas, com estrela, rascunhos, Spam e Lixeira ficam no servidor.</p>
+                <label class="ck"><input type="checkbox" bind:checked={accepted} /> <span>Entendi: essas mensagens somem do celular e do site do provedor, e não há como desfazer. Elas ficam {Number(term) === 0 ? 'só ' : ''}aqui e no backup.</span></label>
+              {/if}
+              {@render actions(term === '' ? 'Salvar' : 'Ligar a remoção', term === String(keep.days ?? '') || (term !== '' && (!accepted || !!keep.block)))}
+            </form>
           {/if}
 
           {@render row(a, 'servers', 'Servidores', `${a.settings.incoming.host} e ${a.settings.smtp.host}`, 'Editar')}

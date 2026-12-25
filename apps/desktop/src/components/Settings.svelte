@@ -105,7 +105,7 @@
     ['look', 'theme', 'Aparência', `${PALETTES.find(([v]) => v === settings.palette)![1]}, ${THEMES.find(([v]) => v === settings.theme)![1].toLowerCase()}`],
     ['storage', 'disk', 'Armazenamento', storage ? `${fileSize(used)} neste computador` : 'Pasta de dados'],
     ['backup', 'shield', 'Backup', backupState],
-    ['import', 'save', 'Importar', 'EML, MBOX e Thunderbird'],
+    ['import', 'save', 'Importar e exportar', 'EML, MBOX e Thunderbird'],
     ['privacy', 'lock', 'Privacidade', 'Senhas no cofre do sistema'],
     ['about', 'info', 'Sobre', info ? `Versão ${info.version}` : 'MailFlow'],
   ]);

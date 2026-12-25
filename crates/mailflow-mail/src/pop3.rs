@@ -1,8 +1,7 @@
 //! Cliente POP3 próprio (RFC 1939, 2449, 2595).
 //!
-//! Não existe DELE nesta camada: nenhuma mensagem é removida do servidor.
-//! QUIT sem DELE não apaga nada. A remoção só virá com a política de
-//! retenção (Fase 4), e mesmo lá só com UIDL confiável.
+//! QUIT sem DELE não apaga nada. DELE só é usado pela política de retenção
+//! (ADR 0022), com UIDL confiável, e só vale depois de [`Pop3::commit`].
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -241,6 +240,20 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Pop3<S> {
             self.multiline(MAX_BODY_LINE, MAX_MESSAGE_BYTES).await
         })
         .await
+    }
+
+    /// Marca para remoção. Só vale com [`Self::commit`]: fechar a conexão
+    /// sem QUIT mantém a mensagem (RFC 1939 §6).
+    pub async fn dele(&mut self, msgno: u32) -> Result<(), MailError> {
+        timed(self.command(&format!("DELE {msgno}")))
+            .await
+            .map(|_| ())
+    }
+
+    /// QUIT com resposta: `Ok` = o servidor aplicou os DELE. Qualquer erro
+    /// deixa o resultado incerto, e o UIDL da próxima sessão decide.
+    pub async fn commit(mut self) -> Result<(), MailError> {
+        timed(self.command("QUIT")).await.map(|_| ())
     }
 
     /// Encerra. Sem DELE na sessão, o servidor não remove nada.

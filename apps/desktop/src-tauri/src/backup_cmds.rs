@@ -22,7 +22,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::AppState;
-use crate::commands::{CmdError, unix_now};
+use crate::commands::CmdError;
+pub(crate) use crate::commands::unix_now;
 use crate::drive_cmds::{self as drive, Access, drive_err};
 
 type Res<T> = Result<T, CmdError>;
@@ -40,6 +41,10 @@ pub enum Kind {
     Restore,
     /// Esperando o login no navegador.
     Login,
+    /// Trazendo de volta só uma conta ou conversa.
+    Recover,
+    /// Relendo cópias antes de remover do servidor (ADR 0022).
+    Retention,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -50,7 +55,7 @@ pub struct Running {
 }
 
 #[derive(Clone)]
-enum Place {
+pub(crate) enum Place {
     Folder(PathBuf),
     Drive(Access),
 }
@@ -152,7 +157,7 @@ pub fn vault(st: &AppState) -> Res<&Vault> {
         .map_err(|e| CmdError::new(e.code(), e.to_string()))
 }
 
-fn key_in_vault(st: &AppState, backup_id: &str) -> Res<Option<BackupKey>> {
+pub(crate) fn key_in_vault(st: &AppState, backup_id: &str) -> Res<Option<BackupKey>> {
     let fail = |e: mailflow_vault::VaultError| CmdError::new(e.code(), e.to_string());
     let r = SecretRef::new(backup_id, SecretKind::BackupKey).map_err(fail)?;
     match vault(st)?.get(&r).map_err(fail)? {
@@ -182,7 +187,7 @@ pub fn forget_key(st: &AppState, backup_id: &str) -> Res<()> {
     vault(st)?.delete(&r).map_err(fail).map(|_| ())
 }
 
-fn missing_key() -> CmdError {
+pub(crate) fn missing_key() -> CmdError {
     CmdError::new(
         "missing_key",
         "A chave deste backup não está no cofre deste computador. Informe a chave de recuperação."
@@ -207,7 +212,11 @@ pub fn target(st: &AppState) -> Res<BackupTarget> {
 }
 
 /// Destino do backup em uso. `quick` = alguém espera na tela.
-fn open_target(st: &AppState, t: &BackupTarget, quick: bool) -> Res<Box<dyn Destination>> {
+pub(crate) fn open_target(
+    st: &AppState,
+    t: &BackupTarget,
+    quick: bool,
+) -> Res<Box<dyn Destination>> {
     match t.kind {
         TargetKind::Local => Ok(Box::new(LocalFolder::new(PathBuf::from(&t.path)))),
         TargetKind::GoogleDrive => {
@@ -222,10 +231,10 @@ fn open_target(st: &AppState, t: &BackupTarget, quick: bool) -> Res<Box<dyn Dest
     }
 }
 
-type Told = fn(BackupError) -> CmdError;
+pub(crate) type Told = fn(BackupError) -> CmdError;
 
 /// Texto do erro conforme o destino.
-fn told(kind: TargetKind) -> Told {
+pub(crate) fn told(kind: TargetKind) -> Told {
     match kind {
         TargetKind::Local => CmdError::from,
         TargetKind::GoogleDrive => drive_err,
@@ -256,7 +265,7 @@ pub struct Status {
     can_restore: bool,
 }
 
-fn same_disk(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_disk(a: &Path, b: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -370,21 +379,21 @@ pub fn work_dir(st: &AppState) -> PathBuf {
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
-struct Done {
-    kind: Option<Kind>,
+pub(crate) struct Done {
+    pub(crate) kind: Option<Kind>,
     /// Código estável e texto, se falhou.
-    error: Option<&'static str>,
-    message: Option<String>,
+    pub(crate) error: Option<&'static str>,
+    pub(crate) message: Option<String>,
     /// Mensagens no ponto de restauração, conferidas ou restauradas.
-    messages: u64,
+    pub(crate) messages: u64,
     /// Novas no backup.
-    added: u64,
+    pub(crate) added: u64,
     /// Sem cópia, danificadas ou não devolvidas.
-    problems: u64,
+    pub(crate) problems: u64,
 }
 
 /// Emite o andamento no máximo quatro vezes por segundo.
-fn reporter(app: &AppHandle, kind: Kind) -> impl FnMut(Progress) + use<> {
+pub(crate) fn reporter(app: &AppHandle, kind: Kind) -> impl FnMut(Progress) + use<> {
     let (app, state) = (app.clone(), app.state::<AppState>().backup.clone());
     let mut last: Option<Instant> = None;
     move |p| {
@@ -418,7 +427,7 @@ pub fn start(app: &AppHandle, kind: Kind) -> Res<()> {
     Ok(())
 }
 
-fn finish(app: &AppHandle, kind: Kind, guard: Guard, result: Res<Done>) {
+pub(crate) fn finish(app: &AppHandle, kind: Kind, guard: Guard, result: Res<Done>) {
     let done = match result {
         Ok(d) => Done {
             kind: Some(kind),
@@ -703,7 +712,7 @@ fn look_for(app: &AppHandle, st: &AppState, from: Origin) -> Res<Option<Vec<(Pla
 }
 
 /// Abre um backup para restaurar, com o texto de erro do lugar dele.
-fn open_place(
+pub(crate) fn open_place(
     place: &Place,
     id: &str,
     long: Option<Arc<AtomicBool>>,
@@ -758,8 +767,20 @@ pub async fn backup_restore_points(app: AppHandle, from: Origin) -> Res<Option<V
     .await
 }
 
+/// Guarda na memória, só para esta restauração, a chave digitada.
+pub(crate) fn keep_typed_key(st: &AppState, key: Option<String>) -> Res<()> {
+    let Some(k) = key else { return Ok(()) };
+    BackupKey::parse(&k)?;
+    if let Ok(mut g) = st.backup.0.source.lock()
+        && let Some(s) = g.as_mut()
+    {
+        s.typed = Some(k);
+    }
+    Ok(())
+}
+
 /// Lugar, identificação e chave do backup escolhido para restaurar.
-fn source(st: &AppState, index: usize) -> Res<(Place, String, BackupKey)> {
+pub(crate) fn source(st: &AppState, index: usize) -> Res<(Place, String, BackupKey)> {
     let (place, id, typed) = {
         let g = st.backup.0.source.lock().map_err(|_| busy())?;
         let s = g.as_ref().ok_or(BackupError::NotFound)?;
@@ -811,14 +832,7 @@ pub async fn backup_restore_preview(
 ) -> Res<RestorePreview> {
     blocking(move || {
         let st = app.state::<AppState>();
-        if let Some(k) = key {
-            BackupKey::parse(&k)?;
-            if let Ok(mut g) = st.backup.0.source.lock()
-                && let Some(s) = g.as_mut()
-            {
-                s.typed = Some(k);
-            }
-        }
+        keep_typed_key(&st, key)?;
         let (place, id, key) = source(&st, backup)?;
         let (dest, told) = open_place(&place, &id, None)?;
         let target = restore_target(&st)?;

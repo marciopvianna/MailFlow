@@ -86,13 +86,18 @@ type Res<T> = Result<T, CmdError>;
 #[derive(Default, Clone)]
 pub struct Busy(Arc<Mutex<HashSet<String>>>);
 
-struct BusyGuard(Busy, String);
+pub struct BusyGuard(Busy, String);
 
 impl Busy {
     fn try_take(&self, id: &str) -> Option<BusyGuard> {
         let mut g = self.0.lock().ok()?;
         g.insert(id.to_string())
             .then(|| BusyGuard(self.clone(), id.to_string()))
+    }
+
+    /// Reserva a conta: sincronização e ações do usuário esperam.
+    pub fn take_account(&self, id: &str) -> Option<BusyGuard> {
+        self.try_take(id)
     }
 
     fn contains(&self, id: &str) -> bool {
@@ -325,7 +330,7 @@ fn log_sync(app: &AppHandle, r: &SyncReport) {
         .and_then(|mut f| f.write_all(line.as_bytes()));
 }
 
-async fn run_sync(
+pub async fn run_sync(
     app: &AppHandle,
     engine: &Engine,
     busy: &Busy,

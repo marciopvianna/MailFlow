@@ -81,6 +81,11 @@ Chaves estrangeiras para `eml_objects` usam `ON UPDATE CASCADE`: quando um gême
 - `conversations.archived_through`: arquivada até essa data; atividade mais nova traz a conversa de volta. Só afeta a lista geral e a contagem de não lidas.
 - `mailboxes.modseq`: último `HIGHESTMODSEQ` lido, para buscar só as marcas que mudaram.
 
+## Esquema v15 (Fase 4, migration `0015_retention.sql`)
+- `mail_accounts.retention_days` (`NULL` = manter no servidor), `retention_since`, `retention_checked_at`, `retention_error`.
+- `message_locations.retired_at` e `pop3_messages.retired_at`: saiu do servidor pela política. A mensagem continua na pasta para filtros e busca.
+- `retention_removals`: autorização e resultado de cada remoção (`running`, `done`, `kept`, `uncertain`), sem conteúdo. Regras no [ADR 0022](adr/0022-politica-de-retencao.md).
+
 ## Esquema alvo (Fases 2–5, proposta)
 identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts. Convites: feitos no esquema v9.
 

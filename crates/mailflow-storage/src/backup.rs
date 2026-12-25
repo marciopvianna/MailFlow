@@ -463,6 +463,10 @@ pub fn finish_restored_database(path: &Path, st: &RestoredState<'_>) -> Result<(
              -- Ações antigas não podem voltar a agir no servidor.
              UPDATE server_actions SET state = 'cancelled', last_error = 'restored'
               WHERE state IN ('pending', 'running');
+             -- Nem a remoção automática: o usuário liga de novo, se quiser.
+             UPDATE mail_accounts SET retention_days = NULL, retention_since = NULL;
+             UPDATE retention_removals SET state = 'uncertain', reason = 'restored'
+              WHERE state = 'running';
              DELETE FROM storage_journal;
              UPDATE eml_objects SET availability = 'missing';",
         )?;

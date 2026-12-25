@@ -91,8 +91,8 @@ fn migrations_are_idempotent() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("m.sqlite3");
     let _ = std::fs::remove_file(&path);
-    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 14);
-    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 14);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 15);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 15);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

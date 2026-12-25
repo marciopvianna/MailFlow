@@ -6,7 +6,7 @@ Para quem quer compilar, entender ou contribuir. A apresentação do app está n
 
 Cliente de e-mail desktop leve, com cara de conversa. Cada troca de e-mails vira uma linha do tempo, como num app de mensagens, sem caixas de entrada, enviados e lixeira na barra lateral. Os e-mails ficam no seu computador, com backup que você controla.
 
-> **Estado: Fase 4 (Proteção), em andamento.** Conecta contas IMAP ou POP3 + SMTP (senha ou senha de app), guarda as mensagens em `.eml` locais e mostra as conversas reais: ler, escrever, responder, encaminhar, buscar, convites `.ics`, contatos e pastas do app. Faz backup local criptografado e restaura. Importa EML, MBOX e pastas do Thunderbird. Nada é apagado no servidor. Testado contra um servidor local (GreenMail) e, em parte, numa conta Gmail real; os limites estão nos [ADRs](adr/). Veja o [roteiro](ROADMAP.md).
+> **Estado: Fase 4 (Proteção), em andamento.** Conecta contas IMAP ou POP3 + SMTP (senha ou senha de app), guarda as mensagens em `.eml` locais e mostra as conversas reais: ler, escrever, responder, encaminhar, buscar, convites `.ics`, contatos e pastas do app. Faz backup local criptografado e restaura. Importa EML, MBOX e pastas do Thunderbird, e exporta `.eml`. Só apaga no servidor se a política de retenção for ligada. Testado contra um servidor local (GreenMail) e, em parte, numa conta Gmail real; os limites estão nos [ADRs](adr/). Veja o [roteiro](ROADMAP.md).
 
 ## O que já existe
 
@@ -45,7 +45,7 @@ cargo test -p mailflow-engine --test greenmail -- --ignored --test-threads=1
 docker compose -f tests/greenmail/compose.yaml down
 ```
 
-Os dados ficam fora do repositório: no Windows em `%LOCALAPPDATA%\MailFlow-dev`, no Linux em `~/.local/share/mailflow-dev` (o banco em `database/mailflow.sqlite3`). Outras opções:
+Os dados ficam fora do repositório: no Windows em `%LOCALAPPDATA%\MailFlow-dev`, no Linux em `~/.local/share/mailflow-dev` (o banco em `database/mailflow.sqlite3`). A compilação de release usa `MailFlow` e `mailflow`, sem o `-dev`, e começa vazia. Outras opções:
 
 - **Modo portátil:** crie um arquivo vazio chamado `portable` ao lado do executável; os dados vão para a pasta `data` ao lado dele.
 - **Outra pasta:** em Configurações → Armazenamento (pasta nova ou vazia; vale no próximo início).

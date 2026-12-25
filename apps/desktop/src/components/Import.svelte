@@ -2,7 +2,10 @@
   import { onMount } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
   import {
+    accountsList,
     errorMessage,
+    exportCancel,
+    exportRun,
     folderCreate,
     foldersList,
     importCancel,
@@ -11,6 +14,8 @@
     importRun,
     importStatus,
     mailAccounts,
+    type Account,
+    type ExportScope,
     type Folder,
     type ImportDone,
     type ImportOrigin,
@@ -20,6 +25,7 @@
   } from '../lib/api';
   import { folderTree } from '../lib/folders';
   import { importSummary } from '../lib/import';
+  import { exportSummary } from '../lib/retention';
   import { fileSize } from '../lib/format';
 
   const NEW_FOLDER = 'Importados';
@@ -67,6 +73,25 @@
     }
   }
 
+  /** 'all', 'account:3' ou 'folder:7'. */
+  let what = $state('all');
+  let owners = $state.raw<Account[]>([]);
+  /** [bytes copiados, total]; null = parado. */
+  let out = $state.raw<[number, number] | null>(null);
+
+  const exportNow = () =>
+    act(async () => {
+      const [kind, id] = what.split(':');
+      const scope = (id ? { kind, id: Number(id) } : { kind: 'all' }) as ExportScope;
+      out = [0, 0];
+      try {
+        const r = await exportRun(scope);
+        if (r) msg = exportSummary(r);
+      } finally {
+        out = null;
+      }
+    });
+
   const pick = (o: ImportOrigin) => act(() => importPick(o));
 
   const run = () =>
@@ -95,7 +120,7 @@
   onMount(() => {
     void (async () => {
       try {
-        [accounts, folders] = await Promise.all([mailAccounts(), foldersList()]);
+        [accounts, folders, owners] = await Promise.all([mailAccounts(), foldersList(), accountsList()]);
         account = accounts[0]?.id ?? '';
         const same = folders.find((f) => f.name === NEW_FOLDER && f.parent_id === null && f.kind === 'local');
         if (same) folder = String(same.id);
@@ -107,12 +132,13 @@
     const un = [
       listen<ImportRunning>('import_progress', (e) => (live = e.payload)),
       listen<ImportDone>('import_done', (e) => void finished(e.payload)),
+      listen<[number, number]>('export_progress', (e) => { if (out) out = e.payload; }),
     ];
     return () => un.forEach((p) => p.then((f) => f()));
   });
 </script>
 
-<header class="sh"><div><h2>Importar</h2><p>Traz e-mails de outro programa ou de arquivos. A origem não é alterada.</p></div></header>
+<header class="sh"><div><h2>Importar e exportar</h2><p>Traz e-mails de outros programas ou leva os daqui. A origem não é alterada.</p></div></header>
 
 {#if !status}
   <p class="help">{msg?.text ?? 'Carregando…'}</p>
@@ -134,6 +160,14 @@
       <button class="rb" disabled={busy} onclick={() => pick('files')}>Escolher arquivos</button></div>
     <div class="rw"><span class="rl">Pasta</span><span class="rv">Tudo o que houver nela e nas de dentro: .eml, MBOX, Maildir ou um perfil do Thunderbird.</span>
       <button class="rb" disabled={busy} onclick={() => pick('folder')}>Escolher pasta</button></div>
+    <div class="rw"><label class="rl" for="ex-w">Exportar</label>
+      <span class="rv"><select id="ex-w" class="fi" bind:value={what} disabled={busy}>
+          <option value="all">Todas as contas</option>
+          {#each owners as a (a.id)}<option value={`account:${a.id}`}>{a.address || a.name}</option>{/each}
+          {#each local as x (x.folder.id)}<option value={`folder:${x.folder.id}`}>Pasta {x.path}</option>{/each}
+        </select><br />Um arquivo .eml por mensagem e uma lista. Sem senha: quem abrir a pasta lê tudo. Spam e Lixeira não vão.</span>
+      {#if out}<button class="rb" onclick={() => void exportCancel()}>Cancelar{out[1] ? ` (${Math.floor((out[0] / out[1]) * 100)}%)` : ''}</button>
+      {:else}<button class="rb" disabled={busy} onclick={exportNow}>Escolher pasta</button>{/if}</div>
   {:else if !running}
     <fieldset class="im-l">
       <legend class="fl">O que importar</legend>

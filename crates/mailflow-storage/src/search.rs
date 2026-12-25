@@ -390,14 +390,14 @@ impl Store {
                     sql.push_str(
                         " AND c.hidden = 0 AND EXISTS (SELECT 1 FROM message_locations l
                              JOIN mailboxes b ON b.id = l.mailbox_id
-                            WHERE l.eml_id = m.eml_id AND l.remote_state = 'present'
+                            WHERE l.eml_id = m.eml_id AND (l.remote_state = 'present' OR l.retired_at IS NOT NULL)
                               AND (l.flags & 4) = 4
                               AND b.account_id = (SELECT account_id FROM mailboxes WHERE id = ?))",
                     );
                 } else {
                     sql.push_str(
                         " AND EXISTS (SELECT 1 FROM message_locations l
-                            WHERE l.eml_id = m.eml_id AND l.remote_state = 'present'
+                            WHERE l.eml_id = m.eml_id AND (l.remote_state = 'present' OR l.retired_at IS NOT NULL)
                               AND l.mailbox_id = ?)",
                     );
                 }

@@ -86,8 +86,8 @@ Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-1
 | 4.11 | Indicar a pasta de Lixeira ou Arquivo quando o servidor não informa | P1 | P | A fazer; hoje a ação é recusada com aviso |
 | 4.12 | Conta removida e adicionada de novo repete as conversas na lista | P2 | M | A fazer; visto no teste de janela com conta fictícia |
 | 4.13 | Duas aparências corporativas, claras e escuras | P2 | P | Feito: Grafite e gelo, Pinho e latão (ADR 0020) |
-| 4.6 | Política de retenção: remover do servidor só com backup verificado e chave confirmada (spec §9) | P0 | G | A fazer, depois de 4.4 e 4.5; testes só no GreenMail |
-| 4.7 | Exportar `.eml` em aberto; restaurar só uma conta ou conversa | P2 | M | A fazer |
+| 4.6 | Política de retenção: remover do servidor só com backup verificado e chave confirmada (spec §9) | P0 | G | Feito, desligado por padrão, testado só no GreenMail (ADR 0022). Bloqueado no Gmail até haver uma conta de teste |
+| 4.7 | Exportar `.eml` em aberto; restaurar só uma conta ou conversa | P2 | M | Feito (ADR 0023) |
 
 ## Fases 5–7
 Ver ROADMAP.md; detalhar ao fim do gate anterior.

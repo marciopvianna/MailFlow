@@ -30,7 +30,7 @@
 - `cargo audit` e `pnpm audit` (2026-12-18): nenhuma vulnerabilidade; 3 avisos "sem manutenção" na pilha zbus (só Linux), registrados no ADR 0008.
 
 ## Fase 2 — controles aplicados e testados (ADR 0010)
-- **Nada é apagado no servidor**: o código não tem `EXPUNGE`, `DELETE`, `\Deleted` (IMAP) nem `DELE` (POP3); leitura com `EXAMINE` e `BODY.PEEK[]`. Só por ação do usuário há `UID STORE` de `\Seen`, `UID MOVE` e, no Gmail, `UID COPY`, em UIDs exatos ([ADR 0019](adr/0019-acoes-no-servidor.md)). Atenção: o servidor pode esvaziar a Lixeira sozinho; por isso mover para lá exige a cópia local íntegra.
+- **Apagar no servidor** só acontece pela política de retenção, desligada por padrão, com o backup lido de volta na mesma rodada e o alvo exato conferido ([ADR 0022](adr/0022-politica-de-retencao.md)). O código não tem `EXPUNGE` comum nem `DELETE` de pasta. Leitura com `EXAMINE` e `BODY.PEEK[]`. Só por ação do usuário há `UID STORE` de `\Seen`, `UID MOVE` e, no Gmail, `UID COPY`, em UIDs exatos ([ADR 0019](adr/0019-acoes-no-servidor.md)). Atenção: o servidor pode esvaziar a Lixeira sozinho; por isso mover para lá exige a cópia local íntegra.
 - **TLS obrigatório**: confiança do sistema ou certificado fixado por SHA-256 com confirmação do usuário; sem modo "aceitar inválido"; STARTTLS ausente é erro, nunca texto puro. Testado (pin errado e certificado autoassinado recusados).
 - **Credenciais**: senha só no cofre, chave sem endereço de e-mail; removida ao desconectar (verificado no Gerenciador de Credenciais). Erros guardados e enviados à UI são códigos estáveis, nunca texto do servidor.
 - **SMTP ambíguo nunca é reenviado sozinho** (testado com servidor que cai depois do DATA).

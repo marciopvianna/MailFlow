@@ -632,7 +632,7 @@ export interface BackupTarget {
 }
 
 export interface BackupRunning {
-  kind: 'backup' | 'verify' | 'restore' | 'login';
+  kind: 'backup' | 'verify' | 'restore' | 'login' | 'recover' | 'retention';
   done: number;
   total: number;
 }
@@ -734,3 +734,51 @@ export const backupRestorePreview = (backup: number, snapshot: string, key: stri
 export const backupRestoreRun = (backup: number, snapshot: string) => invoke<void>('backup_restore_run', { backup, snapshot });
 export const backupRestoreAdopt = () => invoke<void>('backup_restore_adopt');
 export const backupRestoreUndo = () => invoke<void>('backup_restore_undo');
+
+// Trazer de volta só uma conta ou conversa, e exportar (ADR 0023).
+export interface SavedAccount {
+  id: number;
+  name: string;
+  address: string;
+  messages: number;
+}
+export interface SavedConversation {
+  id: number;
+  title: string;
+  participants: string;
+  last_at: number;
+  messages: number;
+}
+export const backupPickOpen = (backup: number, snapshot: string, key: string | null) =>
+  invoke<SavedAccount[]>('backup_pick_open', { backup, snapshot, key });
+export const backupPickSearch = (account: number, text: string) => invoke<SavedConversation[]>('backup_pick_search', { account, text });
+export const backupPickClose = () => invoke<void>('backup_pick_close');
+/** Sem conversa, traz a conta inteira. O fim vem em `backup_done`. */
+export const backupPickRun = (account: number, conversation: number | null) => invoke<void>('backup_pick_run', { account, conversation });
+
+export type ExportScope = { kind: 'message' | 'conversation' | 'folder' | 'account'; id: number } | { kind: 'all' };
+export interface ExportReport {
+  messages: number;
+  problems: number;
+  cancelled: boolean;
+}
+/** `null` = diálogo fechado. */
+export const exportRun = (scope: ExportScope) => invoke<ExportReport | null>('export_run', { scope });
+export const exportCancel = () => invoke<void>('export_cancel');
+
+// Remoção no servidor (ADR 0022).
+export interface RetentionView {
+  /** null = manter tudo no servidor; 0 = só neste computador. */
+  days: number | null;
+  since: number | null;
+  checked_at: number | null;
+  error: string | null;
+  removed: number;
+  /** O que falta para ligar. */
+  block: string | null;
+  /** [prazo, mensagens que ele alcança hoje]. */
+  reach: [number, number][];
+}
+export const retentionGet = (id: string) => invoke<RetentionView>('retention_get', { id });
+export const retentionSet = (id: string, days: number | null, accepted: boolean) =>
+  invoke<void>('retention_set', { id, days, accepted });

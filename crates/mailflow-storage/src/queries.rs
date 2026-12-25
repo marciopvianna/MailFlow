@@ -151,13 +151,13 @@ impl Store {
                            JOIN messages m ON m.eml_id = l.eml_id
                            JOIN mailboxes b ON b.id = l.mailbox_id
                           WHERE b.account_id = (SELECT account_id FROM mailboxes WHERE id = ?)
-                            AND (l.flags & 4) = 4 AND l.remote_state = 'present')",
+                            AND (l.flags & 4) = 4 AND (l.remote_state = 'present' OR l.retired_at IS NOT NULL))",
                     );
                 } else {
                     sql.push_str(
                         " AND id IN (SELECT m.conversation_id FROM message_locations l
                            JOIN messages m ON m.eml_id = l.eml_id
-                          WHERE l.mailbox_id = ? AND l.remote_state = 'present')",
+                          WHERE l.mailbox_id = ? AND (l.remote_state = 'present' OR l.retired_at IS NOT NULL))",
                     );
                 }
                 args.push(Value::Integer(mb));

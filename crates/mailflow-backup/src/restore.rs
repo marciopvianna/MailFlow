@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use mailflow_storage::backup::{PackRow, RestoredState, finish_restored_database};
 use mailflow_storage::profile;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 use crate::Progress;
 use crate::destination::Destination;
@@ -228,6 +229,90 @@ pub fn verify(
     }
     progress(Progress { done, total });
     Ok(rep)
+}
+
+/// Resultado de uma leitura parcial.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Extracted {
+    /// Conteúdos lidos inteiros, com o hash conferido.
+    pub good: HashSet<String>,
+    pub damaged_packs: Vec<String>,
+}
+
+/// Lê do ponto de restauração só os conteúdos pedidos. `each` recebe cada
+/// mensagem já conferida. Um pacote danificado não impede os outros.
+#[allow(clippy::too_many_arguments)]
+pub fn extract(
+    dest: &dyn Destination,
+    key: &BackupKey,
+    backup_id: &str,
+    snapshot: &str,
+    want: &HashSet<String>,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(Progress),
+    each: &mut dyn FnMut(&str, &[u8]) -> Res<()>,
+) -> Res<Extracted> {
+    let m = load_manifest(dest, key, backup_id, snapshot)?;
+    let packs: Vec<_> = m
+        .packs
+        .iter()
+        .zip(m.by_pack())
+        .map(|(p, mut objs)| {
+            objs.retain(|sha, _| want.contains(*sha));
+            (p, objs)
+        })
+        .filter(|(_, objs)| !objs.is_empty())
+        .collect();
+    let total = packs.iter().map(|(p, _)| p.size).sum();
+    let source = Source { dest, key, cancel };
+    let mut out = Extracted::default();
+    let mut done = 0;
+    for (p, objs) in packs {
+        progress(Progress { done, total });
+        let expected: HashMap<&str, u64> = objs.iter().map(|(s, (n, _))| (*s, *n)).collect();
+        let mut good = Vec::new();
+        let r = read_pack(
+            &source,
+            &p.name,
+            p.raw_size,
+            &expected,
+            &mut good,
+            &mut |sha, src| {
+                let mut raw = Vec::new();
+                src.read_to_end(&mut raw)
+                    .map_err(|_| BackupError::Damaged)?;
+                if crate::hex(&Sha256::digest(&raw)) != sha {
+                    return Err(BackupError::Damaged);
+                }
+                each(sha, &raw)
+            },
+        );
+        match r.map_err(|e| source.explain(e)) {
+            Ok(()) if good.len() == expected.len() => {}
+            Ok(()) | Err(BackupError::Damaged | BackupError::WrongKey) => {
+                out.damaged_packs.push(p.name.clone());
+            }
+            Err(e) => return Err(e),
+        }
+        out.good.extend(good);
+        done += p.size;
+    }
+    progress(Progress { done, total });
+    Ok(out)
+}
+
+/// Copia o banco de um ponto de restauração para `to`, que não pode existir.
+pub fn extract_database(
+    dest: &dyn Destination,
+    key: &BackupKey,
+    backup_id: &str,
+    snapshot: &str,
+    to: &Path,
+) -> Res<()> {
+    let m = load_manifest(dest, key, backup_id, snapshot)?;
+    let mut f = File::create_new(to).map_err(local_err)?;
+    read_database(dest, key, &m, &mut f)?;
+    f.sync_all().map_err(local_err)
 }
 
 fn read_database(

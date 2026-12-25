@@ -102,6 +102,8 @@ pub struct Features {
     pub mv: bool,
     /// RFC 7162: o servidor diz quais marcas mudaram.
     pub condstore: bool,
+    /// RFC 4315: UID EXPUNGE, que apaga só os UIDs pedidos.
+    pub uidplus: bool,
 }
 
 fn status_items(condstore: bool) -> &'static str {
@@ -401,6 +403,57 @@ impl ImapSession {
         timed(self.inner.uid_mv(uid_set(uids), mailbox)).await
     }
 
+    /// Apaga estes UIDs da pasta aberta, só pela política de retenção
+    /// (ADR 0022). Usa apenas `UID EXPUNGE` com a lista: EXPUNGE comum levaria
+    /// também o que outros programas marcaram. O chamador confere o resultado
+    /// com [`Self::existing`]. Erro não passageiro desfaz a marca.
+    pub async fn remove_exact(&mut self, uids: &[u32]) -> Result<(), MailError> {
+        if uids.is_empty() {
+            return Ok(());
+        }
+        if !self.features().await?.uidplus {
+            return Err(MailError::ExactRemovalUnsupported);
+        }
+        let set = uid_set(uids);
+        let result = timed(async {
+            {
+                let s = self
+                    .inner
+                    .uid_store(&set, "+FLAGS.SILENT (\\Deleted)")
+                    .await?;
+                pin!(s).try_collect::<Vec<_>>().await?;
+            }
+            let s = self.inner.uid_expunge(&set).await?;
+            pin!(s).try_collect::<Vec<_>>().await
+        })
+        .await;
+        match result {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                if !e.is_transient() {
+                    let _ = self.keep(uids).await;
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// Tira a marca de apagada de uma remoção que não se completou.
+    pub async fn keep(&mut self, uids: &[u32]) -> Result<(), MailError> {
+        if uids.is_empty() {
+            return Ok(());
+        }
+        timed(async {
+            let s = self
+                .inner
+                .uid_store(uid_set(uids), "-FLAGS.SILENT (\\Deleted)")
+                .await?;
+            pin!(s).try_collect::<Vec<_>>().await
+        })
+        .await
+        .map(|_| ())
+    }
+
     /// No Gmail, copiar de "Todos os e-mails" só acrescenta o marcador.
     pub async fn add_label(&mut self, uids: &[u32], mailbox: &str) -> Result<(), MailError> {
         timed(self.inner.uid_copy(uid_set(uids), mailbox)).await
@@ -429,6 +482,7 @@ impl ImapSession {
             special_use: caps.has_str("SPECIAL-USE"),
             mv: caps.has_str("MOVE"),
             condstore: caps.has_str("CONDSTORE"),
+            uidplus: caps.has_str("UIDPLUS"),
         })
     }
 

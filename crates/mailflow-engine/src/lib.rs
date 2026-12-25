@@ -3,8 +3,9 @@
 //! (`mailflow-mail`) sem depender de Tauri: testável contra o GreenMail.
 //!
 //! Garantias (docs/MAIL_PROTOCOLS.md):
-//! - nenhuma remoção definitiva no servidor; mover e marcar só por ação do
-//!   usuário (ADR 0019); o que some do servidor só vira `gone`;
+//! - mover e marcar no servidor só por ação do usuário (ADR 0019); remover,
+//!   só pela política de retenção, desligada por padrão e com o backup
+//!   provado antes (ADR 0022); o que some do servidor só vira `gone`;
 //! - sincronizar de novo não duplica: `.eml` deduplicado por SHA-256 e
 //!   localização por (pasta, UIDVALIDITY, UID) ou UIDL;
 //! - o `.eml` é gravado antes da localização: se o app cair entre os dois,
@@ -13,9 +14,11 @@
 
 mod actions;
 mod calendar;
+mod export;
 pub mod import;
 mod index;
 mod mbox;
+mod retention;
 mod send;
 mod sync;
 
@@ -31,7 +34,9 @@ use mailflow_storage::Store;
 use serde::Serialize;
 
 pub use actions::{ActionReport, Queued, UNDO_SECS};
+pub use export::{ExportReport, export_name};
 pub use index::{IndexProgress, IndexReport};
+pub use retention::{RetentionPlan, RetentionReport};
 pub use send::{MAX_ATTACHMENTS_BYTES, OutgoingDraft, QueueReport, ReplyContext};
 pub use sync::{SyncProgress, SyncReport};
 
@@ -60,6 +65,8 @@ pub enum EngineError {
     NoServerFolder,
     #[error("A cópia neste computador não está íntegra, então nada foi movido para a Lixeira.")]
     LocalCopy,
+    #[error("Não há espaço suficiente nesse lugar.")]
+    NoSpace,
 }
 
 impl EngineError {
@@ -74,6 +81,7 @@ impl EngineError {
             EngineError::NotImap => "not_imap",
             EngineError::NoServerFolder => "no_server_folder",
             EngineError::LocalCopy => "local_copy",
+            EngineError::NoSpace => "no_space",
         }
     }
 }
@@ -138,7 +146,18 @@ impl Engine {
 
     pub fn update_account(&self, id: &str, settings: &AccountSettings) -> Result<(), EngineError> {
         let s = clean_signature(settings.validate()?);
-        self.db()?.mail_account_update(id, &s)?;
+        let old = self.account(id)?.settings;
+        let db = self.db()?;
+        db.mail_account_update(id, &s)?;
+        if (
+            old.incoming_protocol,
+            &old.incoming.host,
+            &old.incoming.username,
+        ) != (s.incoming_protocol, &s.incoming.host, &s.incoming.username)
+        {
+            // Pode ser outra caixa postal: a permissão de remover não a segue.
+            db.retention_set(id, None)?;
+        }
         Ok(())
     }
 

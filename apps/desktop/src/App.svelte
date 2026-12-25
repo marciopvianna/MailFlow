@@ -48,6 +48,7 @@
     MAIL_CHANGE_EVENTS,
     mailAccounts,
     mailSync,
+    exportRun,
     type SelfTestInfo,
     type Account,
     type ConversationPatch,
@@ -63,6 +64,7 @@
     type IndexProgress,
     type ConversationsChanged,
   } from './lib/api';
+  import { exportSummary } from './lib/retention';
 
   type View = 'conv' | 'contacts' | 'agenda' | 'settings';
 
@@ -263,6 +265,15 @@
     return items;
   }
 
+  async function exportConversation(id: number) {
+    try {
+      const r = await exportRun({ kind: 'conversation', id });
+      if (r) notify(exportSummary(r).text);
+    } catch (e) {
+      notify(errorMessage(e));
+    }
+  }
+
   function conversationMenu(c: ConversationSummary): MenuItem[] {
     const local = folderTree(folders).filter((n) => n.folder.kind === 'local');
     return [
@@ -271,7 +282,7 @@
         label: c.follow_up ? 'Parar de acompanhar' : 'Acompanhar',
         run: () => void updateConversation(c, { follow_up: !c.follow_up }, c.follow_up ? 'Você parou de acompanhar.' : 'Você está acompanhando esta conversa.'),
       },
-      ...(dataset?.synthetic ? [] : serverItems(c)),
+      ...(dataset?.synthetic ? [] : [...serverItems(c), { label: 'Exportar conversa', title: 'Copia os e-mails originais (.eml) para uma pasta', run: () => void exportConversation(c.id) }]),
       ...local.map(({ folder: f, path }, i): MenuItem => ({
         group: i === 0 ? 'Mover para' : undefined,
         label: path,
@@ -491,7 +502,7 @@
   <main class="fatal">
     <h1>O MailFlow não conseguiu abrir os dados locais</h1>
     <p>{fatal}</p>
-    <p>Feche o app e abra de novo. Se o erro continuar, apague a pasta de dados de desenvolvimento e o app recria os dados sintéticos.</p>
+    <p>Nada foi apagado. Feche o app e abra de novo. Se o erro continuar, não apague a pasta de dados: suas mensagens estão nela.</p>
   </main>
 {:else if ready}
   <div

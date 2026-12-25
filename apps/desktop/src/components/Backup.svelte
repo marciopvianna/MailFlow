@@ -10,6 +10,10 @@
     backupKeyConfirm,
     backupKeySave,
     backupKeyShow,
+    backupPickClose,
+    backupPickOpen,
+    backupPickRun,
+    backupPickSearch,
     backupRestoreAdopt,
     backupRestorePoints,
     backupRestorePreview,
@@ -27,6 +31,8 @@
     type RestoreFrom,
     type RestorePoint,
     type RestorePreview,
+    type SavedAccount,
+    type SavedConversation,
   } from '../lib/api';
   import { backupErrorText, pointDate, when } from '../lib/backup';
   import { fileSize } from '../lib/format';
@@ -43,6 +49,8 @@
     verify: 'Conferindo',
     restore: 'Restaurando',
     login: 'Conclua o login no navegador',
+    recover: 'Trazendo de volta',
+    retention: 'Conferindo cópias',
   };
 
   let live = $state<BackupRunning | null>(null);
@@ -60,6 +68,11 @@
   let chosen = $state(0);
   let restoreKey = $state('');
   let preview = $state<RestorePreview | null>(null);
+  /** Contas do ponto aberto, para trazer só uma parte. */
+  let saved = $state<SavedAccount[] | null>(null);
+  let savedAccount = $state(0);
+  let find = $state('');
+  let found = $state.raw<SavedConversation[] | null>(null);
   /** Trocar de perfil foi pedido e vale na próxima abertura. */
   let adopted = $state(false);
 
@@ -85,6 +98,7 @@
 
   function finished(d: BackupDone) {
     live = null;
+    if (d.kind === 'retention') return void onchange();
     if (d.error) {
       msg = d.error === 'cancelled' ? { ok: true, text: 'Cancelado. O que já foi copiado será aproveitado.' } : { ok: false, text: d.message ?? backupErrorText(d.error, drive) };
       if (d.error === 'cancelled' && d.kind !== 'backup') msg = { ok: true, text: 'Cancelado.' };
@@ -94,6 +108,12 @@
       msg = d.problems
         ? { ok: false, text: `${messages(d.problems)} não abriram na cópia. Faça um backup agora para refazê-las.` }
         : { ok: true, text: `Tudo certo: ${messages(d.messages)} abertas e conferidas.` };
+    } else if (d.kind === 'recover') {
+      points = null;
+      saved = null;
+      const had = d.messages - d.added;
+      const extra = `${had ? ` ${messages(had)} você já tinha.` : ''}${d.problems ? ` ${messages(d.problems)} não estavam legíveis na cópia.` : ''}`;
+      msg = { ok: !d.problems, text: `${d.added ? `${messages(d.added)} de volta.` : 'Nada faltava aqui.'}${extra}` };
     } else {
       points = null;
       preview = null;
@@ -176,6 +196,26 @@
       preview = await backupRestorePreview(p.backup, p.snapshot, restoreKey.trim() || null);
       restoreKey = '';
     });
+  const openSaved = () =>
+    act(async () => {
+      const p = points![chosen]!;
+      saved = await backupPickOpen(p.backup, p.snapshot, restoreKey.trim() || null);
+      restoreKey = '';
+      savedAccount = saved[0]?.id ?? 0;
+      find = '';
+      found = null;
+    });
+  const searchSaved = () =>
+    act(async () => {
+      found = await backupPickSearch(savedAccount, find);
+    });
+  const takeBack = (conversation: number | null) => act(() => backupPickRun(savedAccount, conversation));
+  function closePoints() {
+    points = null;
+    preview = null;
+    if (saved) void backupPickClose();
+    saved = null;
+  }
   const restore = () =>
     act(async () => {
       const p = points![chosen]!;
@@ -184,8 +224,34 @@
 </script>
 
 {#snippet restoreBox()}
-  {#if points}
-    <form class="re" onsubmit={(e) => { e.preventDefault(); void (preview ? restore() : look()); }}>
+  {#if points && saved}
+    <form class="re" onsubmit={(e) => { e.preventDefault(); void searchSaved(); }}>
+      <p>De {pointDate(points[chosen]!.snapshot)}. Só volta o que falta aqui; nada é apagado nem enviado ao servidor.</p>
+      {#if saved.length === 0}
+        <p class="help">Este ponto não tem mensagens.</p>
+      {:else}
+        <label class="fl" for="sa">Conta</label>
+        <select id="sa" class="fi" bind:value={savedAccount} onchange={() => (found = null)} disabled={busy}>
+          {#each saved as a (a.id)}<option value={a.id}>{a.address || a.name} ({messages(a.messages)})</option>{/each}
+        </select>
+        <div class="acts"><button type="button" class="rb pri" disabled={busy} onclick={() => takeBack(null)}>Trazer a conta inteira</button></div>
+        <label class="fl" for="sf">Ou uma conversa, por assunto ou pessoa</label>
+        <input id="sf" class="fi" bind:value={find} maxlength="80" autocomplete="off" spellcheck="false" />
+        {#if found}
+          {#each found as c (c.id)}
+            <div class="rw"><span class="rv" title={c.participants}><b>{c.title}</b><br />{c.participants}, {when(c.last_at)}, {messages(c.messages)}</span>
+              <button type="button" class="tb" disabled={busy} aria-label="Trazer {c.title}" onclick={() => takeBack(c.id)}>Trazer</button></div>
+          {:else}<p class="help">Nenhuma conversa encontrada.</p>{/each}
+          {#if found.length === 50}<p class="help">Mostrando as 50 mais recentes. Escreva mais para achar as outras.</p>{/if}
+        {/if}
+      {/if}
+      <div class="acts">
+        {#if saved.length}<button type="submit" class="rb" disabled={busy}>Procurar</button>{/if}
+        <button type="button" class="rb" onclick={closePoints}>Cancelar</button>
+      </div>
+    </form>
+  {:else if points}
+    <form class="re" onsubmit={(e) => { e.preventDefault(); void (!status?.can_restore ? openSaved() : preview ? restore() : look()); }}>
       <label class="fl" for="rp">Voltar para como estava em</label>
       <select id="rp" class="fi" bind:value={chosen} onchange={() => (preview = null)} disabled={busy}>
         {#each points as p, i (p.backup + p.snapshot)}<option value={i}>{pointDate(p.snapshot)}</option>{/each}
@@ -202,8 +268,9 @@
         {#if preview.problems}<p class="help">{messages(preview.problems)} já não tinham cópia nesse dia.</p>{/if}
       {/if}
       <div class="acts">
-        <button type="submit" class="rb pri" disabled={busy || (!preview && !points[chosen]!.has_key && !restoreKey.trim())}>{preview ? 'Restaurar' : 'Continuar'}</button>
-        <button type="button" class="rb" onclick={() => { points = null; preview = null; }}>Cancelar</button>
+        {#if status?.can_restore}<button type="submit" class="rb pri" disabled={busy || (!preview && !points[chosen]!.has_key && !restoreKey.trim())}>{preview ? 'Restaurar' : 'Restaurar tudo'}</button>{/if}
+        {#if !preview}<button type="button" class="rb" disabled={busy || (!points[chosen]!.has_key && !restoreKey.trim())} onclick={openSaved}>Só uma conta ou conversa</button>{/if}
+        <button type="button" class="rb" onclick={closePoints}>Cancelar</button>
       </div>
     </form>
   {/if}
@@ -267,10 +334,8 @@
         <button class="rb pri" disabled={busy} onclick={setup}>Escolher pasta e começar</button>
         <button class="rb" disabled={busy} aria-expanded={driveSteps === 'setup'} onclick={() => (driveSteps = 'setup')}>Usar o Google Drive</button>
       </div>
-      {#if status.can_restore}
-        <div class="rw"><span class="rl">Restaurar</span><span class="rv">Já tem um backup? Traga os e-mails de volta.</span>
-          <span><button class="tb" disabled={busy} onclick={() => openPoints('folder')}>De uma pasta</button><button class="tb" disabled={busy} onclick={() => (driveSteps = 'restore')}>Do Google Drive</button></span></div>
-      {/if}
+      <div class="rw"><span class="rl">Restaurar</span><span class="rv">Já tem um backup? Traga os e-mails de volta.</span>
+        <span><button class="tb" disabled={busy} onclick={() => openPoints('folder')}>De uma pasta</button><button class="tb" disabled={busy} onclick={() => (driveSteps = 'restore')}>Do Google Drive</button></span></div>
       {@render driveBox()}
       {@render restoreBox()}
     {/if}
@@ -329,11 +394,9 @@
           <div class="acts"><button class="rb" disabled={busy} onclick={saveKey}>Salvar em arquivo</button></div></div>
       {/if}
     {/if}
-    {#if status.can_restore}
-      <div class="rw"><span class="rl">Restaurar</span><span class="rv">Volta os e-mails para um dia anterior, sem apagar os de agora.</span>
-        <span><button class="tb" disabled={busy || !!running || !status.reachable} onclick={() => openPoints('current')}>Escolher dia</button><button class="tb" disabled={busy || !!running} onclick={() => openPoints('folder')}>Outra pasta</button><button class="tb" disabled={busy || !!running} onclick={() => (driveSteps = 'restore')}>Outro Drive</button></span></div>
-      {#if !running}{@render restoreBox()}{/if}
-    {/if}
+    <div class="rw"><span class="rl">Restaurar</span><span class="rv">Volta os e-mails para um dia anterior, sem apagar os de agora.</span>
+      <span><button class="tb" disabled={busy || !!running || !status.reachable} onclick={() => openPoints('current')}>Escolher dia</button><button class="tb" disabled={busy || !!running} onclick={() => openPoints('folder')}>Outra pasta</button><button class="tb" disabled={busy || !!running} onclick={() => (driveSteps = 'restore')}>Outro Drive</button></span></div>
+    {#if !running}{@render restoreBox()}{/if}
     <div class="rw"><span class="rl">Parar</span><span class="rv">{leaving ? (drive ? 'Parar os backups nesta conta? As cópias ficam no Drive, e o acesso sai deste computador.' : 'Parar os backups nesta pasta? As cópias ficam lá.') : 'Deixa de copiar. As cópias já feitas não são apagadas.'}</span>
       {#if leaving}<span><button class="tb danger" disabled={busy} onclick={() => act(async () => { await backupForget(); leaving = false; })}>Parar</button><button class="tb" onclick={() => (leaving = false)}>Voltar</button></span>
       {:else}<button class="tb" disabled={busy || !!running} onclick={() => (leaving = true)}>Parar de usar</button>{/if}</div>

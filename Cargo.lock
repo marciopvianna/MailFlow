@@ -2796,6 +2796,7 @@ dependencies = [
  "async-imap",
  "chrono",
  "futures-util",
+ "mailflow-backup",
  "mailflow-core",
  "mailflow-mail",
  "mailflow-storage",

@@ -773,7 +773,7 @@ impl Store {
                 "SELECT count(*), COALESCE(sum(c.unread > 0), 0) FROM conversations c
                   WHERE c.id IN (SELECT m.conversation_id FROM message_locations l
                                    JOIN messages m ON m.eml_id = l.eml_id
-                                  WHERE l.mailbox_id = ?1 AND l.remote_state = 'present')",
+                                  WHERE l.mailbox_id = ?1 AND (l.remote_state = 'present' OR l.retired_at IS NOT NULL))",
             )
             .map_err(db_err)?;
         let mut by_star = self
@@ -785,7 +785,7 @@ impl Store {
                                    JOIN messages m ON m.eml_id = l.eml_id
                                    JOIN mailboxes b ON b.id = l.mailbox_id
                                   WHERE b.account_id = (SELECT account_id FROM mailboxes WHERE id = ?1)
-                                    AND (l.flags & 4) = 4 AND l.remote_state = 'present')",
+                                    AND (l.flags & 4) = 4 AND (l.remote_state = 'present' OR l.retired_at IS NOT NULL))",
             )
             .map_err(db_err)?;
         for row in &mut rows {
@@ -817,13 +817,13 @@ impl Store {
                    FROM mailboxes b JOIN accounts a ON a.mail_account_id = b.account_id
                   WHERE b.id IN (SELECT l.mailbox_id FROM messages m
                                    JOIN message_locations l ON l.eml_id = m.eml_id
-                                  WHERE m.conversation_id = ?1 AND l.remote_state = 'present')
+                                  WHERE m.conversation_id = ?1 AND (l.remote_state = 'present' OR l.retired_at IS NOT NULL))
                      OR (b.role = 'flagged' AND EXISTS (
                            SELECT 1 FROM messages m
                              JOIN message_locations l ON l.eml_id = m.eml_id
                              JOIN mailboxes x ON x.id = l.mailbox_id
                             WHERE m.conversation_id = ?1 AND x.account_id = b.account_id
-                              AND (l.flags & 4) = 4 AND l.remote_state = 'present'))
+                              AND (l.flags & 4) = 4 AND (l.remote_state = 'present' OR l.retired_at IS NOT NULL)))
                   ORDER BY b.id",
             )
             .map_err(db_err)?;

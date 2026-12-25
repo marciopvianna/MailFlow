@@ -16,6 +16,7 @@
 | 2 | Conta real | Gmail de teste autorizado pelo usuário, só leitura + envio para o próprio endereço; feito pela UI, senha digitada pelo usuário |
 | 3 | Threading/ics | fixtures MIME e .ics (fusos, recorrência, CANCEL, SEQUENCE, malformados) |
 | 4 | Backup | interrompido, manifesto ausente, corrupção, chave errada, quota |
+| 4 | Retenção | GreenMail e servidores falsos (`retention_*`): só o alvo sai; cópia danificada, pasta renumerada, estrela nova e queda no meio seguram a mensagem |
 | 5 | Sync | 2–3 dispositivos, fora de ordem, duplicados, relógios diferentes |
 | 3+ | Segurança | XSS, CSS exfil, pixel de rastreio, IPC a partir do conteúdo, path traversal |
 

@@ -48,6 +48,8 @@ pub enum MailError {
     MoveUnsupported,
     #[error("a pasta mudou no servidor; sincronize e tente de novo")]
     StaleTarget,
+    #[error("o servidor não permite apagar uma mensagem sem arriscar outras")]
+    ExactRemovalUnsupported,
 }
 
 impl MailError {
@@ -67,6 +69,7 @@ impl MailError {
             MailError::MailboxNotFound => "mailbox_not_found",
             MailError::MoveUnsupported => "move_unsupported",
             MailError::StaleTarget => "stale_target",
+            MailError::ExactRemovalUnsupported => "exact_removal_unsupported",
         }
     }
 

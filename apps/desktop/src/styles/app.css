@@ -589,3 +589,5 @@ textarea.fi { resize: vertical; }
 .im-l input { width: 17px; height: 17px; accent-color: var(--mf-sent); }
 .im-f { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 12px; }
 textarea.fi { resize: none; }
+.ck { display: flex; align-items: flex-start; gap: 10px; margin: 10px 0 0; }
+.ck input { margin-top: 3px; }
