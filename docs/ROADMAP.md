@@ -9,6 +9,6 @@
 | 4 — Proteção | Backup local/Drive, criptografia, restore, importação EML/MBOX/Thunderbird, retenção | Restore provado; remoção condicionada testada | **em andamento**: backup local e restauração (ADR 0017) e importação de EML, MBOX e Thunderbird (ADR 0018) feitos; ações no servidor (ADR 0019) e Google Drive (ADR 0021) implementados, sem validação em conta real; retenção (ADR 0022) testada só no GreenMail; exportação e restauração em parte (ADR 0023) feitas. Gate ainda não aprovado |
 | 5 — Sync | Eventos, conflitos, snapshots, Drive sync, principal POP3 | Convergência entre 2 desktops | — |
 | 6 — Android | Build mobile, UI própria, background, cofre | Windows/Linux ↔ Android | Prévia em APK adiantada a pedido (ADR 0024); faltam backup, sincronização com o app fechado e uso no aparelho real |
-| 7 — Release | Assinatura, instaladores, portátil, atualização, a11y, benchmarks finais | Build validado + limitações | Pacotes 0.1.0 adiantados a pedido, sem assinatura (ADR 0024) |
+| 7 — Release | Assinatura, instaladores, portátil, atualização, a11y, benchmarks finais | Build validado + limitações | Pacotes 0.1.x adiantados a pedido, sem assinatura (ADR 0024) |
 
 Fases 1–4 = MVP desktop. Nenhuma fase começa sem o gate anterior aprovado pelo usuário.
