@@ -1340,14 +1340,30 @@ async fn action_setup(tag: &str) -> (Ctx, String, String) {
     let mut raw = raw_imap(&user, &user).await;
     raw.create("Lixeira").await.unwrap();
     let _ = raw.logout().await;
-    resync(&c, &id).await;
+    c.sync(&id).await;
+    choose(&c, &id, "trash", Some("Lixeira")).unwrap();
+    c.engine.index_account(&id, &|_| {}).unwrap();
     (c, id, user)
 }
 
-/// Sincroniza e indexa. O GreenMail não informa papéis, e cada LIST os apaga.
+/// Indica a pasta de um papel, como em Configurações: o GreenMail não informa.
+fn choose(
+    c: &Ctx,
+    id: &str,
+    role: &str,
+    name: Option<&str>,
+) -> Result<(), mailflow_core::CoreError> {
+    let mut store = Store::open(&db_path(&c.root)).unwrap();
+    let mailbox = name.map(|n| {
+        let all = store.mailboxes(id).unwrap();
+        all.into_iter().find(|m| m.name == n).unwrap().id
+    });
+    store.mailbox_set_role(id, role, mailbox)
+}
+
+/// Sincroniza e indexa. Cada LIST repõe os papéis; a indicação continua.
 async fn resync(c: &Ctx, id: &str) {
     c.sync(id).await;
-    c.sql("UPDATE mailboxes SET role = 'trash' WHERE name = 'Lixeira'");
     c.engine.index_account(id, &|_| {}).unwrap();
 }
 
@@ -1714,14 +1730,14 @@ async fn archived_conversation_leaves_the_list_until_something_new_arrives() {
     let mut raw = raw_imap(&user, &user).await;
     raw.create("Arquivo").await.unwrap();
     let _ = raw.logout().await;
-    let role = "UPDATE mailboxes SET role = 'archive' WHERE name = 'Arquivo'";
     resync(&c, &id).await;
-    c.sql(role);
+    choose(&c, &id, "archive", Some("INBOX")).unwrap_err();
+    choose(&c, &id, "archive", Some("Lixeira")).unwrap_err();
+    choose(&c, &id, "archive", Some("Arquivo")).unwrap();
     c.engine.queue_action(target, A::Archive, now()).unwrap();
     let r = c.engine.run_actions(&id, now() + 60).await.unwrap();
     assert_eq!((r.moved, r.failed), (1, 0));
     resync(&c, &id).await;
-    c.sql(role);
     assert!(!listed(F::All).0, "a sincronização não a devolve");
     assert_eq!(on_server(&user, "Arquivo").await.len(), 1);
     assert_eq!(on_server(&user, "INBOX").await.len(), 1);
@@ -1737,6 +1753,85 @@ async fn archived_conversation_leaves_the_list_until_something_new_arrives() {
     assert!(!listed(F::All).0);
     c.sql("UPDATE conversations SET last_at = last_at + 1");
     assert!(listed(F::All).0);
+}
+
+/// Desconectar e conectar de novo a mesma caixa volta à mesma conta: nada
+/// repetido, nada baixado de novo, e a fila antiga não age sozinha.
+#[tokio::test]
+#[ignore]
+async fn reconnecting_the_same_mailbox_reuses_the_account() {
+    use mailflow_core::ConversationAction as A;
+    let (c, id, user) = action_setup("volta").await;
+    let (target, ..) = conv(&c, "alvo");
+    let count = |what: &str| -> i64 {
+        rusqlite::Connection::open(db_path(&c.root))
+            .unwrap()
+            .query_row(&format!("SELECT count(*) FROM {what}"), [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = (
+        count("conversations"),
+        count("messages"),
+        count("eml_objects"),
+    );
+    c.sql(&format!(
+        "UPDATE conversations SET pinned = 1 WHERE id = {target}"
+    ));
+    let same = settings(&user, IncomingProtocol::Imap, SentCopy::None).await;
+    assert!(
+        matches!(
+            c.engine.create_account(&same, now()),
+            Err(EngineError::AlreadyConnected)
+        ),
+        "conectada não entra em dobro"
+    );
+    c.engine.queue_action(target, A::Trash, now()).unwrap();
+
+    let store = || Store::open(&db_path(&c.root)).unwrap();
+    assert!(store().stored_accounts().unwrap().is_empty());
+    assert!(
+        store().stored_account_set(&id, false).is_err(),
+        "conectada não sai da lista"
+    );
+    store().mail_account_remove(&id).unwrap();
+    store().stored_account_set(&id, false).unwrap();
+    let kept = store().stored_accounts().unwrap();
+    assert_eq!(
+        (kept.len(), kept[0].messages, kept[0].on_list),
+        (1, 2, false)
+    );
+    assert!(store().accounts_list().unwrap().is_empty());
+    assert_eq!(count("conversations WHERE hidden = 0"), 0);
+
+    let mut again = same.clone();
+    again.incoming.username = user.to_uppercase();
+    let back = c.engine.create_account(&again, now()).unwrap();
+    assert_eq!(back.id, id);
+    c.engine.update_account(&id, &same).unwrap();
+    assert!(!c.engine.has_due_actions(&id, now() + 3600).unwrap());
+    let r = c.sync(&id).await;
+    assert_eq!(r.downloaded, 0);
+    c.engine.index_account(&id, &|_| {}).unwrap();
+    assert_eq!(
+        (
+            count("conversations"),
+            count("messages"),
+            count("eml_objects")
+        ),
+        before
+    );
+    assert_eq!(count("conversations WHERE hidden = 0"), 2);
+    assert_eq!(count("conversations WHERE pinned = 1"), 1);
+    assert_eq!(
+        on_server(&user, "INBOX").await.len(),
+        2,
+        "a exclusão antiga não saiu"
+    );
+
+    // Outra caixa é outra conta.
+    let other = fresh_user("outra");
+    let new = settings(&other, IncomingProtocol::Imap, SentCopy::None).await;
+    assert_ne!(c.engine.create_account(&new, now()).unwrap().id, id);
 }
 
 // ---------- política de retenção (ADR 0022) ----------

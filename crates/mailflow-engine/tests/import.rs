@@ -280,3 +280,61 @@ fn import_folder_respects_the_users_choice() {
     assert_eq!(c.list(Some(mine))[0].msg_count, 2);
     assert!(c.list(Some(imported)).is_empty());
 }
+
+/// Tirar os importados da lista não apaga nada, e importar mais os devolve.
+#[test]
+fn imported_archive_leaves_the_list_without_losing_files() {
+    let c = ctx();
+    let acc = c.local();
+    let a = c.put(
+        "a.eml",
+        eml("a", "Ana <ana@x.org>", "Obra", None).as_bytes(),
+    );
+    c.import(&acc, &find(&[a]), None);
+    let files = c.stored();
+    let found = |c: &Ctx| {
+        let q = mailflow_core::SearchQuery {
+            text: "obra".into(),
+            limit: 10,
+            ..Default::default()
+        };
+        c.store.lock().unwrap().search(&q).unwrap().items.len()
+    };
+    assert_eq!((c.list(None).len(), found(&c)), (1, 1));
+
+    c.store
+        .lock()
+        .unwrap()
+        .stored_account_set(&acc, false)
+        .unwrap();
+    assert_eq!((c.list(None).len(), found(&c)), (0, 0));
+    assert_eq!(c.stored(), files);
+    {
+        let s = c.store.lock().unwrap();
+        assert!(s.indexable_accounts().unwrap().is_empty());
+        let kept = s.stored_accounts().unwrap();
+        assert_eq!(
+            (kept[0].messages, kept[0].local, kept[0].on_list),
+            (1, true, false)
+        );
+    }
+    c.store
+        .lock()
+        .unwrap()
+        .stored_account_set(&acc, true)
+        .unwrap();
+    assert_eq!((c.list(None).len(), found(&c)), (1, 1));
+
+    c.store
+        .lock()
+        .unwrap()
+        .stored_account_set(&acc, false)
+        .unwrap();
+    assert_eq!(c.local(), acc, "o mesmo arquivo, sem criar outro");
+    let b = c.put(
+        "b.eml",
+        eml("b", "Bia <bia@x.org>", "Outra", None).as_bytes(),
+    );
+    c.import(&acc, &find(&[b]), None);
+    assert_eq!(c.list(None).len(), 2);
+}

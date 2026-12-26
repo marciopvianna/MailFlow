@@ -367,6 +367,7 @@ mod tests {
             delimiter: Some("/".into()),
             role: role.map(str::to_string),
             selectable: true,
+            user_role: None,
             sync_enabled: true,
             uid_validity: None,
             uid_next: None,

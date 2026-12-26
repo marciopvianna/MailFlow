@@ -25,7 +25,7 @@ Quem muda de programa traz e-mails em arquivos. A spec (§ importação) pede im
 - Os bytes guardados são os do MBOX, com os cabeçalhos que o programa de origem tenha acrescentado. Só se desfaz o escape `>From `.
 - Duas mensagens diferentes com o mesmo Message-ID, remetente e data seriam tratadas como uma; a segunda não entra e é contada como repetida.
 - Mensagem sem data aparece com a data da importação.
-- Não importa contatos, filtros nem etiquetas do Thunderbird, nem os marcadores do Google Takeout. A conta local ainda não pode ser removida pela interface.
+- Não importa contatos, filtros nem etiquetas do Thunderbird, nem os marcadores do Google Takeout. A conta local pode ser tirada da lista (ADR 0025).
 
 ## Evidência
 Testes em `crates/mailflow-engine/tests/import.rs` e nos módulos `mbox` e `import`: perfil do Thunderbird fictício, subpastas, apagadas, repetição com marcas alteradas, Maildir, arquivos que não são e-mail, mensagem acima do limite, cancelar e continuar, origem inalterada.

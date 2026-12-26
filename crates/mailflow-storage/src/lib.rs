@@ -19,6 +19,7 @@ pub mod profile;
 mod queries;
 pub mod retention;
 pub mod search;
+pub mod stored;
 pub mod synthetic;
 pub mod threads;
 

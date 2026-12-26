@@ -61,7 +61,11 @@ pub enum EngineError {
     NotOnServer,
     #[error("Esta conta usa POP3, que não permite marcar nem mover mensagens no servidor.")]
     NotImap,
-    #[error("O servidor não informou qual é a pasta de destino.")]
+    #[error("Esta conta já está conectada.")]
+    AlreadyConnected,
+    #[error(
+        "O servidor não informou qual é a pasta de destino. Indique em Configurações, na sua conta."
+    )]
     NoServerFolder,
     #[error("A cópia neste computador não está íntegra, então nada foi movido para a Lixeira.")]
     LocalCopy,
@@ -79,6 +83,7 @@ impl EngineError {
             EngineError::Poisoned => "poisoned",
             EngineError::NotOnServer => "not_on_server",
             EngineError::NotImap => "not_imap",
+            EngineError::AlreadyConnected => "already_connected",
             EngineError::NoServerFolder => "no_server_folder",
             EngineError::LocalCopy => "local_copy",
             EngineError::NoSpace => "no_space",
@@ -128,19 +133,27 @@ impl Engine {
         Ok(self.db()?.mail_account(id)?.account)
     }
 
-    /// Cria a conta (sem senha: o chamador guarda a senha no cofre com o id devolvido).
+    /// Cria a conta, ou reativa a que já esteve conectada à mesma caixa (sem senha: o chamador guarda a senha no cofre com o id devolvido).
     pub fn create_account(
         &self,
         settings: &AccountSettings,
         now: i64,
     ) -> Result<MailAccount, EngineError> {
+        let settings = clean_signature(settings.validate()?);
+        let mut db = self.db()?;
+        if db.mail_account_connected(&settings)? {
+            return Err(EngineError::AlreadyConnected);
+        }
+        if let Some(back) = db.mail_account_reconnect(&settings)? {
+            return Ok(back);
+        }
         let account = MailAccount {
             id: uuid::Uuid::new_v4().hyphenated().to_string(),
-            settings: clean_signature(settings.validate()?),
+            settings,
             enabled: true,
             created_at: now,
         };
-        self.db()?.mail_account_insert(&account)?;
+        db.mail_account_insert(&account)?;
         Ok(account)
     }
 

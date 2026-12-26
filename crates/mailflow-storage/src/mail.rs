@@ -44,6 +44,8 @@ pub struct MailboxRow {
     pub name: String,
     pub delimiter: Option<String>,
     pub role: Option<String>,
+    /// Papel indicado pelo usuário (ADR 0025).
+    pub user_role: Option<String>,
     pub selectable: bool,
     pub sync_enabled: bool,
     pub uid_validity: Option<u32>,
@@ -389,6 +391,7 @@ impl Store {
             )
             .map_err(db_err)?;
         }
+        crate::stored::apply_user_roles(&tx, account)?;
         tx.commit().map_err(db_err)
     }
 
@@ -397,7 +400,7 @@ impl Store {
             .conn
             .prepare(
                 "SELECT id, name, delimiter, role, selectable, sync_enabled, uid_validity, uid_next,
-                        present, last_sync_at, modseq
+                        present, last_sync_at, modseq, user_role
                  FROM mailboxes WHERE account_id = ?1 ORDER BY name",
             )
             .map_err(db_err)?;
@@ -414,6 +417,7 @@ impl Store {
                 present: r.get(8)?,
                 last_sync_at: r.get(9)?,
                 modseq: r.get::<_, Option<i64>>(10)?.map(|m| m as u64),
+                user_role: r.get(11)?,
             })
         })
         .map_err(db_err)?
@@ -983,6 +987,51 @@ mod tests {
         // O .eml continua registrado.
         assert_eq!(store.eml_stats().unwrap().complete, 1);
         let _ = eml;
+    }
+
+    #[test]
+    fn chosen_folder_survives_listing_and_yields_to_the_server() {
+        let (mut store, _d, _) = setup();
+        let list = |trash: Option<&str>| {
+            ["INBOX", "Apagadas", "Trash"].map(|n| MailboxListing {
+                name: n.into(),
+                delimiter: Some("/".into()),
+                role: match n {
+                    "INBOX" => Some("inbox".into()),
+                    n if Some(n) == trash => Some("trash".into()),
+                    _ => None,
+                },
+                selectable: true,
+            })
+        };
+        let role = |s: &Store, n: &str| {
+            let all = s.mailboxes(ACC).unwrap();
+            let m = all.into_iter().find(|m| m.name == n).unwrap();
+            (m.id, m.role)
+        };
+        store.mailboxes_sync_listing(ACC, &list(None)).unwrap();
+        let (id, none) = role(&store, "Apagadas");
+        assert_eq!(none, None);
+        store.mailbox_set_role(ACC, "trash", Some(id)).unwrap();
+        store.mailboxes_sync_listing(ACC, &list(None)).unwrap();
+        assert_eq!(role(&store, "Apagadas").1.as_deref(), Some("trash"));
+
+        // O servidor passou a informar: vale o que ele diz, e só uma pasta.
+        store
+            .mailboxes_sync_listing(ACC, &list(Some("Trash")))
+            .unwrap();
+        assert_eq!(role(&store, "Apagadas").1, None);
+        assert_eq!(role(&store, "Trash").1.as_deref(), Some("trash"));
+        assert!(store.mailbox_set_role(ACC, "trash", Some(id)).is_err());
+        assert_eq!(role(&store, "Trash").1.as_deref(), Some("trash"));
+
+        // Deixou de informar e o usuário desfez a indicação.
+        store.mailboxes_sync_listing(ACC, &list(None)).unwrap();
+        assert_eq!(role(&store, "Apagadas").1.as_deref(), Some("trash"));
+        store.mailbox_set_role(ACC, "trash", None).unwrap();
+        store.mailboxes_sync_listing(ACC, &list(None)).unwrap();
+        assert_eq!(role(&store, "Apagadas").1, None);
+        assert!(store.mailbox_set_role(ACC, "inbox", Some(id)).is_err());
     }
 
     #[test]

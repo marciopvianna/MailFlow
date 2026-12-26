@@ -526,6 +526,32 @@ export const mailAccountAdd = (settings: AccountSettings, password: string) =>
 export const mailAccountUpdate = (id: string, settings: AccountSettings, password: string | null) =>
   invoke<void>('mail_account_update', { id, settings, password });
 export const mailAccountRemove = (id: string) => invoke<void>('mail_account_remove', { id });
+export interface FolderRole {
+  id: number;
+  label: string;
+  /** Indicada pelo usuário; senão, informada pelo servidor. */
+  chosen: boolean;
+}
+/** Lixeira e Arquivo da conta, e as pastas que podem ser indicadas. */
+export interface AccountFolders {
+  trash: FolderRole | null;
+  archive: FolderRole | null;
+  options: { id: number; label: string }[];
+}
+export const mailAccountFolders = (id: string) => invoke<AccountFolders>('mail_account_folders', { id });
+export const mailFolderRoleSet = (id: string, role: 'trash' | 'archive', mailboxId: number | null) =>
+  invoke<void>('mail_folder_role_set', { id, role, mailboxId });
+/** Conta desconectada ou arquivo de importados, com mensagens guardadas aqui. */
+export interface StoredAccount {
+  id: string;
+  name: string;
+  email: string;
+  local: boolean;
+  messages: number;
+  on_list: boolean;
+}
+export const storedAccounts = () => invoke<StoredAccount[]>('stored_accounts');
+export const storedAccountSet = (id: string, onList: boolean) => invoke<void>('stored_account_set', { id, onList });
 export const mailSync = (id: string) => invoke<SyncReport>('mail_sync', { id });
 export const mailSend = (id: string, draft: OutgoingDraft) =>
   invoke<{ queue_id: string; report: QueueReport }>('mail_send', { id, draft });
@@ -599,6 +625,8 @@ export function mailErrorText(code: string | null | undefined): string {
       return 'Pasta não encontrada no servidor.';
     case 'move_unsupported':
       return 'O servidor não permite mover mensagens com segurança.';
+    case 'disconnected':
+      return 'A conta foi desconectada antes do envio.';
     case 'stale_target':
       return 'A pasta mudou no servidor. Sincronize e tente de novo.';
     case 'interrupted':

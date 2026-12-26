@@ -46,7 +46,8 @@ impl Store {
         let found: Option<(String, String)> = self
             .conn
             .query_row(
-                "SELECT id, settings_json FROM mail_accounts WHERE local = 1 AND removed_at IS NULL",
+                "SELECT id, settings_json FROM mail_accounts WHERE local = 1
+                  ORDER BY removed_at IS NOT NULL, removed_at DESC LIMIT 1",
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
@@ -71,6 +72,7 @@ impl Store {
                 params![id, raw, now()],
             )
             .map_err(db_err)?;
+        self.local_account_show(&id)?;
         Ok(id)
     }
 

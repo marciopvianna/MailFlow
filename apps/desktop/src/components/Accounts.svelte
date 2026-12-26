@@ -14,25 +14,32 @@
     MAIL_EVENTS,
     errorMessage,
     mailAccountCheck,
+    mailAccountFolders,
     mailAccountRemove,
     mailAccountUpdate,
     mailAccounts,
     mailErrorText,
+    mailFolderRoleSet,
     mailOutgoing,
     mailOutgoingDecide,
     mailSend,
     mailSync,
     retentionGet,
     retentionSet,
+    storedAccountSet,
+    storedAccounts,
+    type AccountFolders,
     type AccountSettings,
     type MailAccountView,
     type OutgoingRow,
     type RetentionView,
     type SentCopy,
+    type StoredAccount,
     type SyncProgress,
   } from '../lib/api';
 
-  type Field = 'name' | 'signature' | 'password' | 'copy' | 'keep' | 'servers' | 'test';
+  type Role = 'trash' | 'archive';
+  type Field = 'name' | 'signature' | 'password' | 'copy' | Role | 'keep' | 'servers' | 'test';
 
   let accounts = $state<MailAccountView[]>([]);
   let loaded = $state(false);
@@ -42,6 +49,10 @@
   let outgoing = $state<Record<string, OutgoingRow[]>>({});
   let adding = $state(false);
   let retention = $state<Record<string, RetentionView>>({});
+  let folders = $state<Record<string, AccountFolders>>({});
+  let folder = $state('');
+  let stored = $state<StoredAccount[]>([]);
+  let storedError = $state<string | null>(null);
   /** Prazo em edição; '' = manter no servidor. */
   let term = $state('');
   let accepted = $state(false);
@@ -81,6 +92,7 @@
     edit = { id: a.id, field };
     term = String(retention[a.id]?.days ?? '');
     accepted = false;
+    if (field === 'trash' || field === 'archive') folder = String(folders[a.id]?.[field]?.id ?? '');
   }
 
   function cancel() {
@@ -125,7 +137,9 @@
       accounts = await mailAccounts();
       loaded = true;
       loadError = null;
+      stored = await storedAccounts();
       for (const a of accounts) {
+        if (a.settings.incoming_protocol === 'imap') void loadFolders(a.id);
         void loadOutgoing(a.id);
         void loadRetention(a.id);
       }
@@ -139,6 +153,46 @@
       retention[id] = await retentionGet(id);
     } catch {
       /* a linha mostra o padrão; o erro aparece ao mudar */
+    }
+  }
+
+  async function loadFolders(id: string) {
+    try {
+      folders[id] = await mailAccountFolders(id);
+    } catch {
+      /* sem a lista, as linhas de pasta não aparecem */
+    }
+  }
+
+  const ROLES: [Role, string][] = [
+    ['trash', 'Lixeira'],
+    ['archive', 'Arquivo'],
+  ];
+
+  async function saveFolder(role: Role) {
+    if (!edit) return;
+    const { id } = edit;
+    busy = true;
+    editError = null;
+    try {
+      await mailFolderRoleSet(id, role, folder === '' ? null : Number(folder));
+      cancel();
+      messages[id] = { ok: true, text: 'Alteração salva.' };
+      await load();
+    } catch (e) {
+      editError = errorMessage(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function setStored(s: StoredAccount) {
+    storedError = null;
+    try {
+      await storedAccountSet(s.id, !s.on_list);
+      stored = await storedAccounts();
+    } catch (e) {
+      storedError = errorMessage(e);
     }
   }
 
@@ -188,7 +242,7 @@
 
   async function remove(a: MailAccountView) {
     const ok = confirm(
-      `Desconectar a conta ${a.settings.email}?\n\nA senha sai do cofre do sistema. As mensagens já baixadas continuam guardadas neste ${DEVICE} e nada mais é apagado no servidor.`,
+      `Desconectar a conta ${a.settings.email}?\n\nA senha sai do cofre do sistema. As mensagens já baixadas continuam guardadas neste ${DEVICE} e nada mais é apagado no servidor. Se conectar esta conta de novo, ela volta como estava.`,
     );
     if (!ok) return;
     try {
@@ -253,6 +307,7 @@
     const who = o.recipients === 1 ? '1 destinatário' : `${o.recipients} destinatários`;
     const why = o.last_error ? ` ${mailErrorText(o.last_error)}${o.last_code ? ` (código ${o.last_code})` : ''}` : '';
     if (o.state === 'uncertain') return ['Um envio pode não ter chegado.', `A conexão caiu no fim, para ${who}. Reenviar pode duplicar a mensagem.`];
+    if (o.last_error === 'disconnected') return ['Um envio ficou parado.', `Era para ${who}.${why}`];
     if (o.state === 'failed') return ['Um envio foi recusado.', `Era para ${who}.${why}`];
     return ['Na fila de envio.', `Para ${who}.${why}${o.next_attempt_at ? ` Próxima tentativa: ${when(o.next_attempt_at)}.` : ''}`];
   }
@@ -378,6 +433,25 @@
             {/if}
           {/if}
 
+          <!-- Só quando o servidor não diz qual é a pasta. -->
+          {#each ROLES as [role, label] (role)}
+            {@const at = folders[a.id]?.[role]}
+            {#if folders[a.id] && (!at || at.chosen) && (at || folders[a.id].options.length)}
+              {@render row(a, role, label, at ? at.label : 'O servidor não informou a pasta', at ? 'Mudar' : 'Indicar')}
+              {#if editing(a, role)}
+                <form class="re" onsubmit={(e) => { e.preventDefault(); void saveFolder(role); }}>
+                  <select class="fi" aria-label="Pasta de {label}" bind:value={folder}>
+                    <option value="">Nenhuma</option>
+                    {#if at}<option value={String(at.id)}>{at.label}</option>{/if}
+                    {#each folders[a.id].options as o (o.id)}<option value={String(o.id)}>{o.label}</option>{/each}
+                  </select>
+                  <p class="help">{role === 'trash' ? 'As mensagens excluídas vão para esta pasta do servidor. Conversas que só estão nela saem da lista.' : 'As conversas arquivadas vão para esta pasta do servidor.'}</p>
+                  {@render actions('Salvar', folder === String(at?.id ?? ''))}
+                </form>
+              {/if}
+            {/if}
+          {/each}
+
           {@render row(a, 'keep', 'No servidor', retentionText(keep), 'Mudar')}
           {#if keep?.days != null && !editing(a, 'keep')}
             {@const why = keep.block ?? keep.error}
@@ -422,4 +496,20 @@
       {/if}
     </section>
   {/each}
+
+  {#if stored.length}
+    <section class="kept" aria-label="Guardadas sem conta conectada">
+      <h3>Guardadas sem conta conectada</h3>
+      <p class="help">Tirar da lista esconde as conversas da lista e da busca. As mensagens continuam neste {DEVICE} e no backup.</p>
+      {#if storedError}<p class="bad" role="alert">{storedError}</p>{/if}
+      {#each stored as s (s.id)}
+        {@const what = s.local ? 'Importadas' : s.email || s.name}
+        <div class="rw">
+          <span class="rl">{s.local ? 'Importadas' : 'Desconectada'}</span>
+          <span class="rv">{s.local ? '' : `${what}, `}{s.messages === 1 ? '1 mensagem' : `${s.messages.toLocaleString('pt-BR')} mensagens`}{s.on_list ? '' : ', fora da lista'}</span>
+          <button class="tb" aria-label="{s.on_list ? 'Tirar da lista' : 'Mostrar na lista'}: {what}" onclick={() => setStored(s)}>{s.on_list ? 'Tirar da lista' : 'Mostrar na lista'}</button>
+        </div>
+      {/each}
+    </section>
+  {/if}
 {/if}

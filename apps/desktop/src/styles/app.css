@@ -501,6 +501,9 @@ textarea.fi { resize: vertical; }
 .selftest { padding: 24px; }
 
 /* Contas reais */
+.kept { margin-top: 32px; }
+.kept h3 { margin: 0 0 4px; font-size: 16px; font-weight: 700; }
+.kept .help { margin: 0 0 12px; }
 .acc { border: 1px solid var(--mf-line); border-radius: 12px; margin-bottom: 12px; }
 .ah { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 18px; border: 0; background: none; text-align: left; border-radius: 12px; }
 .ah:hover { background: var(--mf-hover); }

@@ -110,7 +110,12 @@ impl Store {
     pub fn accounts_list(&self) -> Result<Vec<Account>, CoreError> {
         let mut stmt = self
             .conn
-            .prepare_cached("SELECT id, name, address, color FROM accounts ORDER BY id")
+            .prepare_cached(
+                "SELECT id, name, address, color FROM accounts a
+                  WHERE NOT EXISTS (SELECT 1 FROM conversations c
+                                     WHERE c.account_id = a.id AND (c.hidden & 2) <> 0)
+                  ORDER BY id",
+            )
             .map_err(db_err)?;
         let rows = stmt
             .query_map([], |r| {

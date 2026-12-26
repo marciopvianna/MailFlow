@@ -18,6 +18,7 @@ use mailflow_engine::{
     Queued, Secrets, SyncReport,
 };
 use mailflow_storage::mail::{AccountCounts, MailboxRow, OutgoingRow};
+use mailflow_storage::stored::StoredAccount;
 use mailflow_vault::{SecretKind, SecretRef, Vault, VaultError};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -276,6 +277,112 @@ pub async fn mail_mailboxes(state: State<'_, AppState>, id: String) -> Res<Vec<M
         .lock()
         .map_err(|_| CmdError::new("storage", "Banco indisponível.".into()))?;
     Ok(store.mailboxes(&id)?)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FolderChoice {
+    pub id: i64,
+    pub label: String,
+}
+
+/// Pasta que faz um papel na conta e quem disse isso.
+#[derive(Debug, Clone, Serialize)]
+pub struct FolderRole {
+    pub id: i64,
+    pub label: String,
+    /// Indicada pelo usuário; senão, informada pelo servidor.
+    pub chosen: bool,
+}
+
+/// Lixeira e Arquivo da conta, e as pastas que podem ser indicadas.
+#[derive(Debug, Clone, Serialize)]
+pub struct AccountFolders {
+    pub trash: Option<FolderRole>,
+    pub archive: Option<FolderRole>,
+    pub options: Vec<FolderChoice>,
+}
+
+fn account_folders(rows: &[MailboxRow]) -> AccountFolders {
+    let label = |m: &MailboxRow| mailflow_mail::imap::decode_mailbox_name(&m.name);
+    let find = |role: &str| {
+        rows.iter()
+            .find(|m| m.present && m.selectable && m.role.as_deref() == Some(role))
+            .map(|m| FolderRole {
+                id: m.id,
+                label: label(m),
+                chosen: m.user_role.as_deref() == Some(role),
+            })
+    };
+    AccountFolders {
+        trash: find("trash"),
+        // No Gmail, arquivar é ficar só em "Todos os e-mails".
+        archive: find("archive").or_else(|| find("all")),
+        options: rows
+            .iter()
+            .filter(|m| m.present && m.selectable && m.role.is_none())
+            .map(|m| FolderChoice {
+                id: m.id,
+                label: label(m),
+            })
+            .collect(),
+    }
+}
+
+#[tauri::command]
+pub async fn mail_account_folders(state: State<'_, AppState>, id: String) -> Res<AccountFolders> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|_| CmdError::new("storage", "Banco indisponível.".into()))?;
+    Ok(account_folders(&store.mailboxes(&id)?))
+}
+
+/// Indica (ou desfaz, com `mailbox_id` nulo) a pasta de Lixeira ou de Arquivo.
+#[tauri::command]
+pub async fn mail_folder_role_set(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    role: String,
+    mailbox_id: Option<i64>,
+) -> Res<()> {
+    state
+        .store
+        .lock()
+        .map_err(|_| CmdError::new("storage", "Banco indisponível.".into()))?
+        .mailbox_set_role(&id, &role, mailbox_id)?;
+    // Conversa que só está na Lixeira sai da lista.
+    spawn_index_soon(&app, &engine(&state), &state.mail_busy, &id);
+    let _ = app.emit("mail_accounts_changed", ());
+    Ok(())
+}
+
+/// Contas desconectadas e importados que continuam guardados aqui.
+#[tauri::command]
+pub async fn stored_accounts(state: State<'_, AppState>) -> Res<Vec<StoredAccount>> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|_| CmdError::new("storage", "Banco indisponível.".into()))?;
+    Ok(store.stored_accounts()?)
+}
+
+/// Tira da lista ou põe de volta; nenhum arquivo é apagado.
+#[tauri::command]
+pub async fn stored_account_set(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    on_list: bool,
+) -> Res<()> {
+    state
+        .store
+        .lock()
+        .map_err(|_| CmdError::new("storage", "Banco indisponível.".into()))?
+        .stored_account_set(&id, on_list)?;
+    let _ = app.emit("mail_accounts_changed", ());
+    let _ = app.emit("conversations_changed", ());
+    Ok(())
 }
 
 /// Uma linha por sincronização em `logs/sync.log`: só horário, contagens e
