@@ -176,7 +176,7 @@ Limites desta medição:
 
 - Uma das três execuções de `small` passou de 150 MB por instantes (160,8 MB).
 - O `small` ficou 5 MB abaixo da medição do item 4.9, feita no mesmo dia. A diferença cabe na variação entre execuções e **não prova que a alta foi corrigida**.
-- Outro processo do MailFlow, de um teste, ainda estava aberto no preparo do `empty`. Ele não entra na soma e foi encerrado antes do fim do preparo dos cenários com dados.
+- Outro processo do MailFlow, de um teste, ainda estava aberto no primeiro minuto, durante o cenário `empty`. Ele não entra na soma de memória, mas pode ter afetado o tempo de início desse cenário.
 - Contas conectadas, com a escuta de mensagens novas ligada, não entram no roteiro. A execução de 24 h também não foi feita.
 
 ## Consultas SQLite
