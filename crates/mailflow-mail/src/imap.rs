@@ -104,6 +104,8 @@ pub struct Features {
     pub condstore: bool,
     /// RFC 4315: UID EXPUNGE, que apaga só os UIDs pedidos.
     pub uidplus: bool,
+    /// RFC 2177: o servidor avisa o que chega.
+    pub idle: bool,
 }
 
 fn status_items(condstore: bool) -> &'static str {
@@ -493,6 +495,7 @@ impl ImapSession {
             mv: caps.has_str("MOVE"),
             condstore: caps.has_str("CONDSTORE"),
             uidplus: caps.has_str("UIDPLUS"),
+            idle: caps.has_str("IDLE"),
         })
     }
 
@@ -758,6 +761,27 @@ impl ImapSession {
                 MailError::Protocol(_) => MailError::MailboxNotFound,
                 other => other,
             })
+    }
+
+    /// Espera o servidor avisar mudança na pasta aberta (IDLE, RFC 2177).
+    /// `false` = `limit` se passou sem aviso.
+    pub async fn wait_change(self, limit: Duration) -> Result<(ImapSession, bool), MailError> {
+        use async_imap::extensions::idle::IdleResponse;
+        let mut idle = self.inner.idle();
+        timed(idle.init()).await?;
+        let changed = {
+            let (wait, _stop) = idle.wait_with_timeout(limit);
+            match wait.await.map_err(map_err)? {
+                IdleResponse::NewData(_) => true,
+                IdleResponse::Timeout => false,
+                // Sem ninguém para interromper, isto é a conexão que caiu.
+                IdleResponse::ManualInterrupt => {
+                    return Err(MailError::Connect("conexão encerrada".into()));
+                }
+            }
+        };
+        let inner = timed(idle.done()).await?;
+        Ok((ImapSession { inner }, changed))
     }
 
     /// Despedida por educação: nada depende da resposta, então não se espera.

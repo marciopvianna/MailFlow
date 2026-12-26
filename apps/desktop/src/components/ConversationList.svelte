@@ -398,13 +398,13 @@
   {:else}
   <div class="lh">
     <div class="lt">
-      <h2>
+      <h1>
         {#if folders.length > 0}
           <button class="pick" title="Escolher pasta" aria-haspopup="menu" aria-expanded={menu?.kind === 'folder'} onclick={(e) => openFolders(e.currentTarget)}>
             <span>{title}</span><Icon name="down" size={17} />
           </button>
         {:else}{title}{/if}
-      </h2>
+      </h1>
       {#if accounts.length > 1}
         <select class="acct" aria-label="Conta" value={accountId} onchange={(e) => choose({ account_id: e.currentTarget.value ? Number(e.currentTarget.value) : null })}>
           <option value="">Todas as contas</option>
@@ -478,8 +478,7 @@
       bind:clientHeight={viewport}
       {onscroll}
       onkeydown={onkey}
-      tabindex="0"
-      role="listbox"
+      {...items.length ? { role: 'listbox', tabindex: 0 } : { role: 'group' }}
       aria-label="Conversas"
     >
       <div class="spacer-box" style:height="{items.length * rowH + (done ? 0 : 40)}px">

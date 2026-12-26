@@ -412,6 +412,9 @@ pub struct Settings {
     /// O que a lista mostra. Guardado para reabrir como estava.
     #[serde(default)]
     pub list: ListView,
+    /// Procurar versão nova no GitHub uma vez por dia (ADR 0028).
+    #[serde(default)]
+    pub check_updates: bool,
 }
 
 /// Filtro, conta, pasta e pasta do servidor escolhidos na lista de conversas.

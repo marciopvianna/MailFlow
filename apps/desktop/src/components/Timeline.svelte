@@ -338,7 +338,7 @@
 <section class="conv" aria-label="Conversa">
   <header class="th">
     <div class="grow">
-      <h3>{conversation.title}</h3>
+      <h2>{conversation.title}</h2>
       <p>{conversation.participants}, {conversation.msg_count} {conversation.msg_count === 1 ? 'mensagem' : 'mensagens'}</p>
     </div>
     <button class="ib" title="Opções da conversa" aria-label="Opções da conversa" aria-haspopup="menu" aria-expanded={convMenu !== null}

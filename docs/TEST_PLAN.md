@@ -18,6 +18,8 @@
 | 4 | Backup | interrompido, manifesto ausente, corrupção, chave errada, quota |
 | 4 | Retenção | GreenMail e servidores falsos (`retention_*`): só o alvo sai; cópia danificada, pasta renumerada, estrela nova e queda no meio seguram a mensagem |
 | 5 | Sync | 2–3 dispositivos, fora de ordem, duplicados, relógios diferentes |
+| 6 | Android | Emulador 15 com GreenMail: receber com o app fechado, congelado e aberto no meio (ADR 0027) |
+| 7 | Acessibilidade | `scripts/acessibilidade.mjs`: axe-core e foco do teclado no app real |
 | 3+ | Segurança | XSS, CSS exfil, pixel de rastreio, IPC a partir do conteúdo, path traversal |
 
 ## Fixtures

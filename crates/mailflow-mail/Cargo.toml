@@ -25,6 +25,7 @@ ammonia = "4"
 base64 = "0.22"
 # Já vinha pelo async-imap; "clock" lê o fuso do sistema (convites sem fuso).
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+serde_json.workspace = true
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 
 [dev-dependencies]

@@ -185,10 +185,11 @@ fn no_browser() -> CmdError {
 }
 
 /// Abre o navegador padrão. Só recebe endereços montados pelo MailFlow.
-fn open_browser(url: &str) -> bool {
+pub fn open_browser(url: &str) -> bool {
     let ours = [
         "https://accounts.google.com/",
         "https://console.cloud.google.com/",
+        mailflow_mail::update::RELEASES_PAGE,
     ];
     if !ours.iter().any(|o| url.starts_with(o)) {
         return false;

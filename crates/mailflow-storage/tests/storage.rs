@@ -308,6 +308,7 @@ fn settings_roundtrip() {
         rail_collapsed: true,
         context_open: true,
         list_width: 480,
+        check_updates: true,
         list: ListView {
             filter: ConversationFilter::Unread,
             ..ListView::default()

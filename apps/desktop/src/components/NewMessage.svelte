@@ -178,7 +178,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section class="conv nm-pane" aria-label="Nova mensagem" {onkeydown}>
   <header class="th">
-    <div class="grow"><h3>Nova mensagem</h3><p>{from ? `De ${from.settings.email}` : ' '}</p></div>
+    <div class="grow"><h2>Nova mensagem</h2><p>{from ? `De ${from.settings.email}` : ' '}</p></div>
     <button class="tb" title="O rascunho fica guardado no filtro da lista, em Rascunhos" onclick={close}>Fechar</button>
   </header>
   <div class="cmp-fields">

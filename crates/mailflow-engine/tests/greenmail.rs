@@ -270,6 +270,41 @@ async fn imap_sync_twice_never_duplicates() {
 /// removida, trocada e localização que faltou registrar são percebidas.
 #[tokio::test]
 #[ignore]
+async fn new_mail_is_announced_without_asking() {
+    let c = ctx();
+    let user = fresh_user("aviso");
+    send_raw(&user, "antes").await;
+    let id = c
+        .account(&user, &user, IncomingProtocol::Imap, SentCopy::None)
+        .await;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let (engine, wid) = (c.engine.clone(), id.clone());
+    let task = tokio::spawn(async move {
+        engine
+            .watch_inbox(&wid, &move || {
+                let _ = tx.send(());
+            })
+            .await
+    });
+    let wait = Duration::from_secs(10);
+    // Um aviso ao conectar, para o que chegou enquanto ninguém ouvia.
+    tokio::time::timeout(wait, rx.recv()).await.unwrap();
+    for n in 0..2 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        while rx.try_recv().is_ok() {}
+        send_raw(&user, &format!("nova {n}")).await;
+        tokio::time::timeout(wait, rx.recv()).await.expect("aviso");
+    }
+    task.abort();
+    // Conta sem IDLE (POP3) responde que não há o que ouvir.
+    let pop = c
+        .account(&user, &user, IncomingProtocol::Pop3, SentCopy::None)
+        .await;
+    assert!(!c.engine.watch_inbox(&pop, &|| ()).await.unwrap());
+}
+
+#[tokio::test]
+#[ignore]
 async fn sync_opens_only_changed_mailboxes() {
     let c = ctx();
     let user = fresh_user("delta");

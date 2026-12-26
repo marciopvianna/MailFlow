@@ -7,12 +7,13 @@
 //! `mail_queue_done`, `mail_outgoing_recovered`, `mail_accounts_changed`,
 //! `mail_actions_done`, `mail_index_progress`, `conversations_changed`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mailflow_core::ConversationAction;
-use mailflow_core::account::{AccountSettings, MailAccount};
+use mailflow_core::account::{AccountSettings, IncomingProtocol, MailAccount};
 use mailflow_engine::{
     ActionReport, ConnectionCheck, Engine, EngineError, IndexProgress, OutgoingDraft, QueueReport,
     Queued, Secrets, SyncReport,
@@ -755,6 +756,92 @@ pub async fn mail_outgoing_decide(
     Ok(report)
 }
 
+/// Entre tentativas de voltar a ouvir uma caixa.
+const WATCH_RETRY: Duration = Duration::from_secs(60);
+const WATCH_RETRY_MAX: Duration = Duration::from_secs(15 * 60);
+
+/// Uma caixa ouvida: aborta quando a conta sai ou muda.
+struct Watch {
+    settings: AccountSettings,
+    task: tauri::async_runtime::JoinHandle<()>,
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Mantém uma conexão por conta IMAP esperando o aviso do servidor (IDLE). O
+/// aviso só antecipa a sincronização; sem ele, vale a de 15 em 15 minutos.
+fn watch_accounts(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut open: HashMap<String, Watch> = HashMap::new();
+        loop {
+            let accounts = match app.state::<AppState>().store.lock() {
+                Ok(s) => s.mail_accounts().unwrap_or_default(),
+                Err(_) => return,
+            };
+            let wanted: HashMap<_, _> = accounts
+                .into_iter()
+                .filter(|a| {
+                    a.account.enabled
+                        && a.last_sync_at.is_some()
+                        && a.account.settings.incoming_protocol == IncomingProtocol::Imap
+                        && !needs_user(a.last_error.as_deref())
+                })
+                .map(|a| (a.account.id, a.account.settings))
+                .collect();
+            open.retain(|id, w| wanted.get(id) == Some(&w.settings));
+            for (id, settings) in wanted {
+                open.entry(id.clone()).or_insert_with(|| Watch {
+                    settings,
+                    task: tauri::async_runtime::spawn(watch(app.clone(), id)),
+                });
+            }
+            tokio::time::sleep(QUEUE_TICK).await;
+        }
+    });
+}
+
+async fn watch(app: AppHandle, id: String) {
+    let engine = app.state::<AppState>().engine.clone();
+    let waiting = Arc::new(AtomicBool::new(false));
+    let mut pause = WATCH_RETRY;
+    loop {
+        let started = Instant::now();
+        let news = || {
+            // Vários avisos seguidos viram uma sincronização só.
+            if waiting.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let (app, id, waiting) = (app.clone(), id.clone(), Arc::clone(&waiting));
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                for _ in 0..40 {
+                    waiting.store(false, Ordering::SeqCst);
+                    let st = app.state::<AppState>();
+                    let r = run_sync(&app, &st.engine, &st.mail_busy, &id).await;
+                    // Já havia outra em andamento, que pode ter passado desta pasta.
+                    if !r.is_err_and(|e| e.code() == "busy") {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                }
+            });
+        };
+        if let Ok(false) = engine.watch_inbox(&id, &news).await {
+            return;
+        }
+        if started.elapsed() > WATCH_RETRY_MAX {
+            pause = WATCH_RETRY;
+        }
+        tokio::time::sleep(pause).await;
+        pause = (pause * 2).min(WATCH_RETRY_MAX);
+    }
+}
+
 /// No início: itens que estavam sendo enviados viram incertos; depois um
 /// laço leve repete a fila e sincroniza contas paradas há mais de 15 min.
 pub fn start_background(app: &AppHandle) {
@@ -783,6 +870,7 @@ pub fn start_background(app: &AppHandle) {
             spawn_index(&handle, &engine, &busy, &id);
         }
     }
+    watch_accounts(app);
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(QUEUE_TICK).await;

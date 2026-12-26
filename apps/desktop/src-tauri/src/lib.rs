@@ -13,6 +13,7 @@ mod mail_cmds;
 mod retention_cmds;
 mod selftest;
 mod sync_cmds;
+mod update_cmds;
 mod viewer;
 
 use std::fs::{File, OpenOptions};
@@ -269,6 +270,7 @@ pub fn run() {
                 export_cmds::start_background(app.handle());
                 retention_cmds::start_background(app.handle());
                 sync_cmds::start_background(app.handle());
+                update_cmds::start_background(app.handle());
             }
             // Recuperação fora da thread da janela; o resultado vira evento.
             let st = app.state::<AppState>();
@@ -404,6 +406,8 @@ pub fn run() {
             sync_cmds::sync_clear_conflicts,
             sync_cmds::sync_revoke,
             sync_cmds::sync_receive_here,
+            update_cmds::update_check,
+            update_cmds::update_page,
             background::background_get,
             background::background_set,
             commands::selftest_info,

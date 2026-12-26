@@ -127,6 +127,8 @@ export interface Settings {
   /** Largura da lista em pixels; 0 = padrão. */
   list_width: number;
   list: ListView;
+  /** Procurar versão nova uma vez por dia. */
+  check_updates: boolean;
 }
 
 /** O que a lista mostra; guardado para reabrir como estava. */
@@ -894,3 +896,8 @@ export interface BackgroundState {
 }
 export const backgroundGet = () => invoke<BackgroundState>('background_get');
 export const backgroundSet = (on: boolean) => invoke<void>('background_set', { on });
+
+// Versão nova (ADR 0028). Só avisa; nada é baixado.
+/** Número da versão nova, ou `null` se esta é a última. */
+export const updateCheck = () => invoke<string | null>('update_check');
+export const updatePage = () => invoke<void>('update_page');

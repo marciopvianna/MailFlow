@@ -22,6 +22,7 @@ mod received;
 mod retention;
 mod send;
 mod sync;
+mod watch;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};

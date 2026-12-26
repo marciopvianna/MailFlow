@@ -96,7 +96,7 @@
 
 <section class="list" aria-label="Agenda">
   <div class="lh">
-    <div class="lt"><h2>Agenda</h2></div>
+    <div class="lt"><h1>Agenda</h1></div>
   </div>
   <div class="agt">
     <div class="seg2" role="group" aria-label="Visualização">
@@ -124,7 +124,7 @@
       <div class="mon">
         <div class="monh">
           <button class="ib" title="Mês anterior" onclick={() => { month = addMonths(month, -1); selDay = null; }}><Icon name="left" /></button>
-          <h4>{MONTHS[month.month].charAt(0).toUpperCase() + MONTHS[month.month].slice(1)} de {month.year}</h4>
+          <h2>{MONTHS[month.month].charAt(0).toUpperCase() + MONTHS[month.month].slice(1)} de {month.year}</h2>
           {#if !isThisMonth}
             <button class="xb" onclick={() => { month = monthOf(today); selDay = today.getDate(); }}>Hoje</button>
           {/if}

@@ -128,7 +128,7 @@
 
 <section class="list" aria-label="Contatos">
   <div class="lh">
-    <div class="lt"><h2>Contatos</h2></div>
+    <div class="lt"><h1>Contatos</h1></div>
     <label class="search">
       <Icon name="search" size={17} />
       <input placeholder="Buscar nome ou endereço" aria-label="Buscar contato" maxlength="200" bind:value={q} {oninput}
@@ -141,7 +141,7 @@
     </div>
   </div>
   {#if error}<div class="empty" role="alert">{error}</div>{/if}
-  <div class="scroller" bind:this={scroller} bind:clientHeight={viewport} {onscroll} {onkeydown} tabindex="0" role="listbox" aria-label="Contatos">
+  <div class="scroller" bind:this={scroller} bind:clientHeight={viewport} {onscroll} {onkeydown} {...items.length ? { role: 'listbox', tabindex: 0 } : { role: 'group' }} aria-label="Contatos">
     <div class="spacer-box" style:height="{items.length * ROW}px">
       {#each items.slice(range.start, range.end) as c, i (c.address)}
         {@const [bg, fg] = personTint(label(c))}
@@ -167,14 +167,14 @@
     {@const [bg, fg] = personTint(label(c))}
     <header class="th">
       <span class="av" style:background={bg} style:color={fg}>{personInitials(label(c))}</span>
-      <div class="grow"><h3>{label(c)}</h3><p>{c.address}</p></div>
+      <div class="grow"><h2>{label(c)}</h2><p>{c.address}</p></div>
     </header>
     <div class="ctb">
       <p>
         {c.sent_to ? `Você escreveu ${times(c.sent_to)}` : 'Você nunca escreveu'}{c.received ? ` e recebeu ${times(c.received)}` : ''}.
       </p>
       <button class="rb pri" onclick={() => onwrite(c)}>Escrever para {c.name ? c.name.split(' ')[0] : 'este endereço'}</button>
-      <h4>Conversas</h4>
+      <h3>Conversas</h3>
       {#if convs === null}<p>Carregando…</p>{:else if !convs.length}<p>Nenhuma conversa visível.</p>{/if}
       {#each convs ?? [] as v (v.id)}
         <button class="ctv" onclick={() => onopen(v.id)}>

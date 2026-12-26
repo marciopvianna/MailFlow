@@ -12,6 +12,8 @@
     storageResetLocation,
     storageSetLocation,
     storageStatus,
+    updateCheck,
+    updatePage,
     vaultStatus,
     type AppInfo,
     type BackgroundState,
@@ -106,6 +108,17 @@
   const syncState = $derived(
     !sync?.state ? 'Só este dispositivo' : sync.state.last_error ? 'Precisa de você' : sync.running ? 'Em andamento' : `${sync.devices.filter((d) => !d.revoked).length} na sincronização`,
   );
+
+  let update = $state<{ busy: boolean; version: string | null; text: string; bad?: boolean }>({ busy: false, version: null, text: '' });
+  async function lookForUpdate() {
+    update = { ...update, busy: true };
+    try {
+      const v = await updateCheck();
+      update = { busy: false, version: v, text: v ? '' : 'Você já tem a versão mais nova.' };
+    } catch (e) {
+      update = { busy: false, version: null, text: errorMessage(e), bad: true };
+    }
+  }
 
   let background = $state<BackgroundState | null>(null);
   let backgroundError = $state('');
@@ -389,10 +402,15 @@
         <button class="tb" disabled={vaultBusy} title="Grava, lê e apaga um valor descartável, sem tocar nas senhas das contas" onclick={testVault}>{vaultBusy ? 'Testando…' : 'Testar cofre'}</button></div>
       <div class="rw"><span class="rl">Imagens externas</span><span class="rv">Bloqueadas até você permitir na mensagem ou para o remetente.</span></div>
       <div class="rw"><span class="rl">Convites</span><span class="rv">A resposta só é enviada quando você clica.</span></div>
-      <div class="rw"><span class="rl">Uso do app</span><span class="rv">Nenhum dado é coletado. Conteúdo de e-mail nunca vai para logs.</span></div>
+      <div class="rw"><span class="rl">Uso do app</span><span class="rv">Nenhum dado é coletado. A busca por versão nova vem desligada. Conteúdo de e-mail nunca vai para logs.</span></div>
     {:else}
       <header class="sh"><div><h2>Sobre</h2><p>Cliente de e-mail livre, feito para conversas.</p></div></header>
       <div class="rw"><span class="rl">Versão</span><span class="rv">{info?.version ?? '…'}</span></div>
+      <div class="rw"><span class="rl">Versão nova</span>
+        <span class="rv" class:bad={update.bad} role="status">{update.busy ? 'Procurando…' : update.version ? `A versão ${update.version} está no GitHub.` : update.text || 'O MailFlow avisa, mas não baixa nem instala nada sozinho.'}</span>
+        {#if update.version}<button class="tb" onclick={() => void updatePage().catch((e) => (update = { busy: false, version: null, text: errorMessage(e), bad: true }))}>Ver no GitHub</button>
+        {:else}<button class="tb" disabled={update.busy} onclick={lookForUpdate}>Procurar agora</button>{/if}</div>
+      <label class="ck" style:margin-bottom="16px"><input type="checkbox" checked={settings.check_updates} onchange={(e) => onsettings({ check_updates: e.currentTarget.checked })} /> <span>Procurar uma vez por dia. A consulta vai ao GitHub, sem dados seus além do endereço de internet.</span></label>
       <div class="rw"><span class="rl">Banco de dados</span><span class="rv">Esquema {info?.schema_version ?? '…'}{info?.synthetic_data ? ', dados sintéticos' : ''}</span></div>
       <div class="rw"><span class="rl">Licença</span><span class="rv">GNU GPL v3.0, software livre e sem garantia</span></div>
     {/if}

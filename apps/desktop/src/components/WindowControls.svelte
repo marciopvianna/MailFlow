@@ -42,7 +42,7 @@
 <svelte:window {onmousedown} />
 
 <!-- Fora da ordem do Tab, como os botões nativos; o teclado usa Alt+F4 e Win+setas. -->
-<div class="wc" role="group" aria-label="Janela">
+<header class="wc" aria-label="Janela">
   <button tabindex="-1" title="Minimizar" aria-label="Minimizar" onclick={() => run(win.minimize())}>
     <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10" /></svg>
   </button>
@@ -52,4 +52,4 @@
   <button class="cl" tabindex="-1" title="Fechar" aria-label="Fechar" onclick={() => run(close())}>
     <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M.5.5l9 9M9.5.5l-9 9" /></svg>
   </button>
-</div>
+</header>

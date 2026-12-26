@@ -14,6 +14,7 @@ pub mod pop3;
 pub mod remote;
 pub mod smtp;
 pub mod tls;
+pub mod update;
 
 use std::io;
 

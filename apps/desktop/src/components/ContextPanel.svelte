@@ -28,12 +28,12 @@
 
 <aside class="ctx" aria-label="Detalhes da conversa">
   <div class="dragbar" data-drag></div>
-  <h4>Participantes</h4>
+  <h3>Participantes</h3>
   {#each people as p, i (p + i)}
     {@const [bg, fg] = tint(i + conversation.id)}
     <div class="pp"><span class="av" style:background={bg} style:color={fg}>{initials(p)}</span>{p}</div>
   {/each}
-  <h4>Detalhes</h4>
+  <h3>Detalhes</h3>
   <dl class="kv">
     <dt>Conta</dt><dd>{account ? `${account.name} (${account.address})` : 'Desconhecida'}</dd>
     <dt>Pasta</dt><dd>{folder ? `${folder.name}${folder.kind === 'imap' ? ' (servidor)' : ' (local)'}` : 'Nenhuma'}</dd>

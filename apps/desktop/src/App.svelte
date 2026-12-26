@@ -76,7 +76,7 @@
   let ready = $state(false);
   let fatal = $state<string | null>(null);
   let dataset = $state<DatasetInfo | null>(null);
-  let settings = $state<AppSettings>({ theme: 'system', palette: 'cobalt', density: 'normal', rail_collapsed: false, context_open: false, list_width: 0, list: ALL_CONVERSATIONS });
+  let settings = $state<AppSettings>({ theme: 'system', palette: 'cobalt', density: 'normal', rail_collapsed: false, context_open: false, list_width: 0, list: ALL_CONVERSATIONS, check_updates: false });
   let resizing = $state(false);
   let folders = $state<Folder[]>([]);
   let accounts = $state<Account[]>([]);
@@ -469,6 +469,7 @@
         mail.syncing = true;
         mail.progress = e.payload;
       }),
+      listen<string>('update_available', (e) => notify(`O MailFlow ${e.payload} está disponível. Veja em Configurações, Sobre.`)),
       listen(MAIL_EVENTS.syncDone, () => (mail.progress = null)),
       listen<IndexProgress>(MAIL_EVENTS.indexProgress, (e) => (mail.index = e.payload)),
       listen<ConversationsChanged>(MAIL_EVENTS.conversationsChanged, () => {
@@ -598,11 +599,11 @@
         A verificação de integridade dos arquivos falhou. Nada foi apagado; feche e abra o MailFlow de novo.
       </div>
     {:else if dataset?.synthetic && mail.count > 0}
-      <div class="synthetic" role="note">
+      <div class="synthetic" role="status">
         Organizando as conversas das contas reais. Até terminar, a lista mostra dados sintéticos.
       </div>
     {:else if dataset?.synthetic}
-      <div class="synthetic" role="note">
+      <div class="synthetic" role="status">
         Dados sintéticos para avaliar desempenho. Nenhuma conta conectada; nada é enviado.
       </div>
     {:else}
@@ -633,6 +634,7 @@
         onsync={syncNow}
       />
 
+      <main class="mn">
       {#if view === 'conv'}
         <ConversationList
           bind:this={listRef}
@@ -719,6 +721,7 @@
           </div>
         </section>
       {/if}
+      </main>
       {#if ANDROID}
         {#if drawer}<button class="scrim" aria-label="Fechar menu" onclick={() => (drawer = false)}></button>{/if}
         <button class="ib mbk" aria-label={detail ? 'Voltar' : 'Menu'} onclick={() => (detail ? history.back() : (drawer = true))}>

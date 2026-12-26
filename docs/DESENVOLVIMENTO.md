@@ -74,7 +74,7 @@ O projeto avança por fases, cada uma com critérios de aceite e medições. As 
 
 MailFlow é software livre, distribuído sob a [GNU General Public License v3.0](../LICENSE) (`GPL-3.0-only`). Você pode usar, estudar, modificar e redistribuir o programa; versões modificadas distribuídas precisam manter a mesma licença e disponibilizar o código-fonte. Não há garantia de qualquer tipo (ver seções 15 e 16 da licença).
 
-Componentes de terceiros mantêm suas próprias licenças. Exemplo: a fonte Atkinson Hyperlegible Next, embutida via `@fontsource/atkinson-hyperlegible-next`, é distribuída sob a SIL Open Font License 1.1. O inventário completo de licenças (SBOM) será gerado antes da primeira distribuição (Fase 7).
+Componentes de terceiros mantêm suas próprias licenças. Exemplo: a fonte Atkinson Hyperlegible Next, embutida via `@fontsource/atkinson-hyperlegible-next`, é distribuída sob a SIL Open Font License 1.1. O inventário completo de licenças sai em cada release (`TERCEIROS.md` e `SBOM.cdx.json`, por `scripts/licencas.py`).
 
 ## Chave de assinatura do Android
 

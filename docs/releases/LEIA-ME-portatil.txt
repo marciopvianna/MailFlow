@@ -1,0 +1,14 @@
+MailFlow portátil
+
+1. Extraia a pasta MailFlow inteira para o seu disco, por exemplo em Documentos.
+2. Abra MailFlow.exe.
+
+Seus e-mails ficam na pasta "data", ao lado do programa. Não apague o arquivo
+"portable": sem ele, o MailFlow procura os e-mails em outro lugar.
+
+- As senhas ficam no cofre do Windows deste computador e não vão junto com a
+  pasta. Em outro computador, digite a senha de cada conta de novo.
+- Pen drive, unidade de rede e pastas do OneDrive, Google Drive ou Dropbox não
+  são aceitos: o banco de dados pode estragar neles.
+- É preciso ter o WebView2, que já vem no Windows 11 e na maioria dos Windows 10.
+- Para atualizar, feche o MailFlow e troque só o MailFlow.exe.

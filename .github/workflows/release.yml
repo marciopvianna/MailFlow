@@ -36,12 +36,25 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter mailflow-desktop tauri build --bundles ${{ matrix.bundles }}
+      # O arquivo "portable" faz os dados ficarem na pasta "data", ao lado do programa.
+      - name: Versão portátil (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $v = (Get-Content apps/desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          New-Item -ItemType Directory portatil/MailFlow | Out-Null
+          Copy-Item target/release/mailflow-desktop.exe portatil/MailFlow/MailFlow.exe
+          Copy-Item LICENSE portatil/MailFlow/LICENSE.txt
+          Copy-Item docs/releases/LEIA-ME-portatil.txt portatil/MailFlow/LEIA-ME.txt
+          New-Item -ItemType File portatil/MailFlow/portable | Out-Null
+          Compress-Archive portatil/MailFlow "portatil/MailFlow_${v}_x64-portatil.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: pacote-${{ matrix.name }}
           if-no-files-found: error
           path: |
             target/release/bundle/nsis/*.exe
+            portatil/*.zip
             target/release/bundle/deb/*.deb
             target/release/bundle/appimage/*.AppImage
 
@@ -122,6 +135,6 @@ jobs:
         run: |
           mkdir final
           find pacotes -type f -exec mv {} final/ \;
-          python3 scripts/licencas.py . final/TERCEIROS.md
+          python3 scripts/licencas.py . final/TERCEIROS.md final/SBOM.cdx.json
           (cd final && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
           gh release create "$TAG" final/* --prerelease --verify-tag --title "MailFlow ${TAG#v}" --notes-file "docs/releases/$TAG.md"

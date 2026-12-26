@@ -25,8 +25,8 @@
 ## Consequências
 - **Chave definitiva do APK criada em 2026-12-26** (RSA 4096, certificado SHA-256 `ffeb276f…c222ab`, conferido a cada release). Quem tem a 0.1.0 ou a 0.1.1 ainda precisa desinstalar uma vez, e com isso os dados locais somem; depois disso o app atualiza por cima. Perder a chave ou a senha obriga a desinstalar de novo.
 - A chave fica fora do repositório, com a senha no Gerenciador de Credenciais, e nos segredos do GitHub. Quem controla a conta do GitHub consegue assinar um APK como MailFlow.
-- Não há atualização automática.
-- No Android, a cópia de um arquivo anexado fica na pasta privada do app e ainda não é apagada depois do envio.
+- Não há atualização automática; desde a 0.2.0 o app pode avisar de versão nova (ADR 0028).
+- No Android, a cópia de um arquivo anexado fica na pasta privada do app até o app abrir de novo sem rascunho que a use (ADR 0027).
 - **Memória acima da meta de 150 MB no Linux e no Android.** Fica para as fases 6 e 7.
 - As releases são geradas e publicadas pelo GitHub Actions quando uma tag `v*` é enviada. O APK é assinado num job separado da compilação, para que nenhum código de dependência rode junto da chave.
 

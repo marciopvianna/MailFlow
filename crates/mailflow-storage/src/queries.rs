@@ -718,6 +718,7 @@ impl Store {
                     Some(("density", "compact")) => s.density = Density::Compact,
                     Some(("density", "comfortable")) => s.density = Density::Comfortable,
                     Some(("density", _)) => s.density = Density::Normal,
+                    Some(("updates", v)) => s.check_updates = v == "1",
                     Some(("rail", v)) => s.rail_collapsed = v == "1",
                     Some(("context", v)) => s.context_open = v == "1",
                     Some(("list", v)) => s.list_width = clamp_list_width(v.parse().unwrap_or(0)),
@@ -771,14 +772,15 @@ impl Store {
         };
         let id = |v: Option<i64>| v.map(|v| v.to_string()).unwrap_or_default();
         let raw = format!(
-            "theme={theme};palette={palette};density={density};rail={};context={};list={};filter={};account={};folder={};mailbox={}",
+            "theme={theme};palette={palette};density={density};rail={};context={};list={};filter={};account={};folder={};mailbox={};updates={}",
             u8::from(s.rail_collapsed),
             u8::from(s.context_open),
             clamp_list_width(s.list_width),
             s.list.filter.as_str(),
             id(s.list.account_id),
             id(s.list.folder_id),
-            id(s.list.mailbox_id)
+            id(s.list.mailbox_id),
+            u8::from(s.check_updates)
         );
         self.conn
             .execute(
