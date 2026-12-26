@@ -75,3 +75,16 @@ O projeto avança por fases, cada uma com critérios de aceite e medições. As 
 MailFlow é software livre, distribuído sob a [GNU General Public License v3.0](../LICENSE) (`GPL-3.0-only`). Você pode usar, estudar, modificar e redistribuir o programa; versões modificadas distribuídas precisam manter a mesma licença e disponibilizar o código-fonte. Não há garantia de qualquer tipo (ver seções 15 e 16 da licença).
 
 Componentes de terceiros mantêm suas próprias licenças. Exemplo: a fonte Atkinson Hyperlegible Next, embutida via `@fontsource/atkinson-hyperlegible-next`, é distribuída sob a SIL Open Font License 1.1. O inventário completo de licenças (SBOM) será gerado antes da primeira distribuição (Fase 7).
+
+## Chave de assinatura do Android
+
+`scripts/chave-android.ps1` cria e confere a chave. O arquivo fica em `%USERPROFILE%\MailFlow-chave-android`, e a senha, no Gerenciador de Credenciais do Windows. Nenhum dos dois entra no repositório.
+
+Para o GitHub Actions assinar, cadastre dois segredos em **Settings → Secrets and variables → Actions**:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\chave-android.ps1 copiar-chave   # ANDROID_KEYSTORE_BASE64
+powershell -ExecutionPolicy Bypass -File scripts\chave-android.ps1 copiar-senha   # ANDROID_KEYSTORE_PASSWORD
+```
+
+Sem eles, a release para antes de publicar. Guarde uma cópia do arquivo e da senha fora deste computador, em lugares diferentes: sem os dois, o app instalado não pode mais ser atualizado.

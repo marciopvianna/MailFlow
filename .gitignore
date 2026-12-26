@@ -18,6 +18,8 @@ dumps/
 .env.*
 *.pem
 *.key
+*.p12
+*.jks
 tokens/
 client_secret*.json
 

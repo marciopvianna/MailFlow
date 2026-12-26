@@ -7,7 +7,7 @@
 |---|---|---|
 | Windows 10/11 x64 | Instalador NSIS por usuário, sem pedir administrador | Baixa o WebView2 se faltar. Sem assinatura digital: o SmartScreen avisa |
 | Linux x64 | `.deb` e AppImage | Compilado no Ubuntu 22.04, por causa da glibc |
-| Android 7+ (arm64) | APK, **prévia** | Assinado com chave de teste |
+| Android 7+ (arm64) | APK, **prévia** | Assinado com a chave definitiva a partir da próxima versão; 0.1.0 e 0.1.1 usaram chaves de teste |
 
 - O app distribuído guarda os dados em `%LOCALAPPDATA%\MailFlow-perfil` (Windows) e `~/.local/share/mailflow` (Linux). No Windows o nome não é `MailFlow` porque o instalador põe o programa ali, e desinstalar não pode encostar nos e-mails. O modo de desenvolvimento continua em `MailFlow-dev`. As duas pastas nunca se misturam.
 - Um perfil novo começa vazio. Conversas fictícias só no desenvolvimento e no benchmark.
@@ -23,11 +23,12 @@
 - **Fora da prévia:** backup, importação, exportação, sincronização com o app fechado e notificações. As três primeiras dependem de escolher pastas, o que o diálogo do Tauri não oferece no Android. Sem backup, a política de retenção não pode ser ligada, o que é o comportamento seguro.
 
 ## Consequências
-- Trocar a chave de teste do APK por uma definitiva obriga a desinstalar o app, e com isso os dados locais somem. A chave definitiva precisa existir antes de recomendar o Android para uso diário.
+- **Chave definitiva do APK criada em 2026-12-26** (RSA 4096, certificado SHA-256 `ffeb276f…c222ab`, conferido a cada release). Quem tem a 0.1.0 ou a 0.1.1 ainda precisa desinstalar uma vez, e com isso os dados locais somem; depois disso o app atualiza por cima. Perder a chave ou a senha obriga a desinstalar de novo.
+- A chave fica fora do repositório, com a senha no Gerenciador de Credenciais, e nos segredos do GitHub. Quem controla a conta do GitHub consegue assinar um APK como MailFlow.
 - Não há atualização automática.
 - No Android, a cópia de um arquivo anexado fica na pasta privada do app e ainda não é apagada depois do envio.
 - **Memória acima da meta de 150 MB no Linux e no Android.** Fica para as fases 6 e 7.
-- As releases são geradas e publicadas pelo GitHub Actions quando uma tag `v*` é enviada. A chave do APK é criada a cada vez.
+- As releases são geradas e publicadas pelo GitHub Actions quando uma tag `v*` é enviada. O APK é assinado num job separado da compilação, para que nenhum código de dependência rode junto da chave.
 
 ## Evidência (2026-12-24, pacotes gerados nesta máquina)
 | | Testado | Não testado |
