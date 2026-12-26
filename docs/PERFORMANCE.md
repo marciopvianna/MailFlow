@@ -147,6 +147,18 @@ Motor em release, sem a interface, com 14.602 mensagens reais (3,9 GB): primeira
 
 Com os filtros novos e a importação, mesmo cenário (2.000 mensagens sintéticas, três leituras por execução, 2026-12-19): 104,5 a 106,5 MB, 95,7 a 100,8 MB e 115,5 a 117,2 MB em três execuções. O executável de 2026-12-18, medido alternadamente na mesma hora, deu 93,3 a 106,8 MB e 83,5 MB em duas. A variação entre execuções é grande; a alta é provável, sem causa isolada, e fica abaixo da meta de 150 MB. Memória durante uma importação pela interface: não medida.
 
+### Alta de memória desde a Fase 3 (item 4.9, 2026-12-26)
+
+Fim da Fase 3 (`3b93845`) contra a versão atual (`f72ed0d`), no mesmo computador, cenário `small` (1 conta, 1.000 mensagens). Seis execuções de cada, na ordem antiga, atual, atual, antiga.
+
+| Working set privado, todos os processos | Fim da Fase 3 | Atual |
+|---|---|---|
+| Ocioso, mediana (faixa) | 118,9 MB (116,8 a 121,6) | **124,3 MB** (120,4 a 130,1) |
+| Pico na busca, mediana | 138,2 MB | 146,6 MB |
+| Pico total, mediana (máximo) | 148,7 MB (159,8) | 152,6 MB (163,7) |
+
+A alta existe e é de cerca de 5 MB em repouso, muito menor que a suspeita de 2026-12-19. **O cenário `small` passou da meta de 120 MB** e continua abaixo da meta geral de 150 MB em repouso; os picos passam dela por instantes nas duas versões. A causa não foi isolada por processo.
+
 ## Consultas SQLite
 
 [`mailflow-sqlbench`](../crates/mailflow-storage/src/bin/mailflow-sqlbench.rs), em release, 50 execuções por consulta depois de um aquecimento. Saídas completas: [50k](../benchmarks/results/sqlbench-50k-20261218.txt) e [100k](../benchmarks/results/sqlbench-100k-20261218.txt).

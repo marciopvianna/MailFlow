@@ -7,7 +7,7 @@
 |---|---|---|
 | Windows 10/11 x64 | Instalador NSIS por usuário, sem pedir administrador | Baixa o WebView2 se faltar. Sem assinatura digital: o SmartScreen avisa |
 | Linux x64 | `.deb` e AppImage | Compilado no Ubuntu 22.04, por causa da glibc |
-| Android 7+ (arm64) | APK, **prévia** | Assinado com a chave definitiva a partir da próxima versão; 0.1.0 e 0.1.1 usaram chaves de teste |
+| Android 7+ (arm64) | APK, **prévia** | Assinado com a chave definitiva a partir da 0.1.2; 0.1.0 e 0.1.1 usaram chaves de teste |
 
 - O app distribuído guarda os dados em `%LOCALAPPDATA%\MailFlow-perfil` (Windows) e `~/.local/share/mailflow` (Linux). No Windows o nome não é `MailFlow` porque o instalador põe o programa ali, e desinstalar não pode encostar nos e-mails. O modo de desenvolvimento continua em `MailFlow-dev`. As duas pastas nunca se misturam.
 - Um perfil novo começa vazio. Conversas fictícias só no desenvolvimento e no benchmark.
