@@ -485,6 +485,22 @@ pub async fn folder_rename(state: State<'_, AppState>, id: i64, name: String) ->
     with_store(&state, |s| s.folder_rename(id, &name))
 }
 
+#[derive(Debug, Serialize)]
+pub struct FolderDeleted {
+    folders: u32,
+    conversations: u32,
+}
+
+/// Exclui a pasta do app e as subpastas; as conversas continuam na lista.
+#[tauri::command]
+pub async fn folder_delete(state: State<'_, AppState>, id: i64) -> Res<FolderDeleted> {
+    let (folders, conversations) = with_store(&state, |s| s.folder_delete(id))?;
+    Ok(FolderDeleted {
+        folders,
+        conversations,
+    })
+}
+
 /// Tempo máximo lendo `.eml` para montar trechos; o que sobrar fica com a
 /// prévia guardada.
 const SNIPPET_BUDGET: std::time::Duration = std::time::Duration::from_millis(250);

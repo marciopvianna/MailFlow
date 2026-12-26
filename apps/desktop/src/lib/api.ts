@@ -6,7 +6,7 @@ export interface Page<T> {
   next_cursor: string | null;
 }
 
-export type ConversationFilter = 'all' | 'unread' | 'pinned' | 'follow_up' | 'attachment' | 'archived';
+export type ConversationFilter = 'all' | 'unread' | 'pinned' | 'follow_up' | 'attachment' | 'archived' | 'starred';
 export type InviteResponse = 'accepted' | 'tentative' | 'declined';
 export type Theme = 'system' | 'light' | 'dark';
 export type Palette = 'cobalt' | 'graphite' | 'pine';
@@ -32,6 +32,8 @@ export interface ConversationSummary {
   has_attachment: boolean;
   folder_id: number | null;
   msg_count: number;
+  /** Alguma mensagem com estrela no servidor. */
+  starred: boolean;
 }
 
 export interface Attendee {
@@ -86,6 +88,8 @@ export interface MessageItem {
   invite: Invite | null;
   /** A mensagem é a resposta de alguém a um convite. */
   invite_reply: Attendee | null;
+  /** A mensagem propõe outro horário para uma reunião. */
+  invite_counter: { name: string; starts_at: number; all_day: boolean } | null;
 }
 
 export interface Folder {
@@ -187,7 +191,7 @@ export interface ConversationPatch {
 export const conversationUpdate = (id: number, patch: ConversationPatch) =>
   invoke<ConversationSummary>('conversation_update', { id, patch });
 /** Ações no servidor (ADR 0019): entram numa fila; mover espera `wait` segundos. */
-export type ConversationAction = 'read' | 'unread' | 'archive' | 'trash' | 'restore';
+export type ConversationAction = 'read' | 'unread' | 'archive' | 'trash' | 'restore' | 'star' | 'unstar' | 'move';
 export interface QueuedAction {
   /** Nulo: só a lista daqui mudou. */
   batch: number | null;
@@ -200,8 +204,15 @@ export interface ActionsDone {
   error: string | null;
   report: { done: number; moved: number; failed: number };
 }
-export const conversationAction = (id: number, action: ConversationAction) =>
-  invoke<QueuedAction>('conversation_action', { id, action });
+/** `mailboxId`: pasta do servidor de destino, só em `move`. */
+export const conversationAction = (id: number, action: ConversationAction, mailboxId: number | null = null) =>
+  invoke<QueuedAction>('conversation_action', { id, action, mailboxId });
+export interface FolderChoice {
+  id: number;
+  label: string;
+}
+/** Pastas do servidor para onde a conversa pode ir. */
+export const moveTargets = (id: number) => invoke<FolderChoice[]>('conversation_move_targets', { id });
 export const messageTrash = (id: number) => invoke<QueuedAction>('message_trash', { id });
 /** `archived`: conversa a devolver à lista, ao desfazer "Arquivar". */
 export const conversationActionUndo = (batch: number | null, archived: number | null) =>
@@ -321,6 +332,9 @@ export const foldersList = () => invoke<Folder[]>('folders_list');
 export const folderCreate = (name: string, parentId: number | null) =>
   invoke<Folder>('folder_create', { name, parentId });
 export const folderRename = (id: number, name: string) => invoke<Folder>('folder_rename', { id, name });
+/** Leva as subpastas junto; as conversas ficam, sem pasta. */
+export const folderDelete = (id: number) =>
+  invoke<{ folders: number; conversations: number }>('folder_delete', { id });
 export const search = (query: {
   text: string;
   cursor: string | null;

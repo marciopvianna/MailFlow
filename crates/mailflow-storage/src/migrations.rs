@@ -24,10 +24,14 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (14, include_str!("../migrations/0014_archive_flags.sql")),
     (15, include_str!("../migrations/0015_retention.sql")),
     (16, include_str!("../migrations/0016_folder_roles.sql")),
+    (
+        17,
+        include_str!("../migrations/0017_stars_pop3_counter.sql"),
+    ),
 ];
 
 /// Versão mais nova que este programa conhece.
-pub const LATEST: i64 = 16;
+pub const LATEST: i64 = 17;
 
 pub fn apply(conn: &Connection) -> Result<(), CoreError> {
     conn.execute_batch(

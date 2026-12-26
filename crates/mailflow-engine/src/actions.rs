@@ -1,5 +1,5 @@
 //! Ações do usuário no servidor (ADR 0019). Únicas escritas em mensagens que
-//! já existem lá: `UID STORE` de `\Seen` e `UID MOVE`. Nunca EXPUNGE, DELETE
+//! já existem lá: `UID STORE` de `\Seen` e `\Flagged` e `UID MOVE`. Nunca EXPUNGE, DELETE
 //! nem `\Deleted`.
 
 use mailflow_core::ConversationAction;
@@ -47,9 +47,10 @@ impl Engine {
         &self,
         conversation_id: i64,
         action: ConversationAction,
+        to: Option<i64>,
         now: i64,
     ) -> Result<Queued, EngineError> {
-        let server = self.queue_on_server(conversation_id, action, None, now);
+        let server = self.queue_on_server(conversation_id, action, None, to, now);
         // Arquivar vale também para o que não está na Caixa de entrada, em
         // conta POP3 ou importado: aí muda só a lista.
         let local = match action {
@@ -58,6 +59,12 @@ impl Engine {
             }
             ConversationAction::Restore => {
                 self.db()?.conversation_archive(conversation_id, false)?
+            }
+            ConversationAction::Read | ConversationAction::Unread
+                if matches!(server, Err(EngineError::NotImap)) =>
+            {
+                let seen = action == ConversationAction::Read;
+                self.db()?.pop3_set_seen(conversation_id, seen)?
             }
             _ => false,
         };
@@ -83,6 +90,7 @@ impl Engine {
             conversation,
             ConversationAction::Trash,
             Some(message_id),
+            None,
             now,
         )
     }
@@ -92,11 +100,12 @@ impl Engine {
         conversation_id: i64,
         action: ConversationAction,
         message: Option<i64>,
+        to: Option<i64>,
         now: i64,
     ) -> Result<Queued, EngineError> {
         let plan = self
             .db()?
-            .action_plan(conversation_id, action, message)?
+            .action_plan(conversation_id, action, message, to)?
             .ok_or(EngineError::NotOnServer)?;
         if self.account(&plan.account_id)?.settings.incoming_protocol != IncomingProtocol::Imap {
             return Err(EngineError::NotImap);
@@ -119,7 +128,7 @@ impl Engine {
         // Desfazer só existe para o que tira algo do lugar.
         let wait = if matches!(
             action,
-            ConversationAction::Trash | ConversationAction::Archive
+            ConversationAction::Trash | ConversationAction::Archive | ConversationAction::Move
         ) {
             UNDO_SECS
         } else {
@@ -246,6 +255,8 @@ async fn apply(
     match (first.op, &first.destination) {
         (ActionOp::Seen, _) => session.set_seen(&uids, true).await,
         (ActionOp::Unseen, _) => session.set_seen(&uids, false).await,
+        (ActionOp::Star, _) => session.set_star(&uids, true).await,
+        (ActionOp::Unstar, _) => session.set_star(&uids, false).await,
         // Sair de "Todos os e-mails" para um marcador é só acrescentá-lo.
         (ActionOp::Move, Some((_, name))) if first.from_all && !first.to_trash => {
             session.add_label(&uids, name).await

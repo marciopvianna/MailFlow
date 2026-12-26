@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { folderTree } from './lib/folders';
+  import { folderTree, isInside } from './lib/folders';
   import { isPending } from './lib/calendar';
   import { onMount, tick, untrack } from 'svelte';
   import Icon from './lib/Icon.svelte';
@@ -9,7 +9,7 @@
   import Timeline from './components/Timeline.svelte';
   import Contacts from './components/Contacts.svelte';
   import NewMessage from './components/NewMessage.svelte';
-  import type { MenuItem } from './components/MessageMenu.svelte';
+  import MessageMenu, { type MenuItem } from './components/MessageMenu.svelte';
   import { drag } from './lib/drag.svelte';
   import { formatAddress } from './lib/compose';
   import Agenda from './components/Agenda.svelte';
@@ -30,6 +30,9 @@
     errorMessage,
     folderCreate,
     folderRename,
+    folderDelete,
+    moveTargets,
+    type FolderChoice,
     foldersList,
     invitesRange,
     unreadConversations,
@@ -191,15 +194,18 @@
     archive: 'Conversa arquivada. Ela volta quando chegar mensagem nova.',
     trash: 'Conversa excluída: vai para a Lixeira do servidor.',
     restore: 'A conversa vai voltar para a lista.',
+    star: 'Marcada com estrela.',
+    unstar: 'Estrela retirada.',
+    move: 'Conversa movida no servidor.',
   };
 
   /** Muda a conversa também no servidor. Mover pode ser desfeito enquanto espera. */
-  async function serverAction(c: ConversationSummary, action: ConversationAction) {
+  async function serverAction(c: ConversationSummary, action: ConversationAction, mailboxId: number | null = null) {
     try {
-      const q = await conversationAction(c.id, action);
+      const q = await conversationAction(c.id, action, mailboxId);
       if ((action === 'trash' || action === 'archive') && conversation?.id === c.id) conversation = null;
       else if (conversation?.id === c.id) Object.assign(conversation, await conversationGet(c.id));
-      const undo = action === 'archive' || action === 'trash';
+      const undo = action === 'archive' || action === 'trash' || action === 'move';
       notify(ACTION_NOTICE[action], undo ? () => void undoServerAction(q.batch, action === 'archive' ? c.id : null) : undefined);
       await Promise.all([refreshPending(), listRef?.reload()]);
     } catch (e) {
@@ -251,6 +257,19 @@
     void updateConversation(c, { folder_id: id }, name ? `Movida para ${name}.` : 'Tirada da pasta.');
   }
 
+  /** Escolha da pasta do servidor para onde vai a conversa. */
+  let serverMove = $state.raw<{ c: ConversationSummary; options: FolderChoice[] } | null>(null);
+
+  async function pickServerFolder(c: ConversationSummary) {
+    try {
+      const options = await moveTargets(c.id);
+      if (options.length === 0) notify('Esta conversa não tem outra pasta do servidor para onde ir.');
+      else serverMove = { c, options };
+    } catch (e) {
+      notify(errorMessage(e));
+    }
+  }
+
   function serverItems(c: ConversationSummary): MenuItem[] {
     const role = view === 'conv' ? (listRef?.place() ?? null) : null;
     const out = role === 'trash' || role === 'junk' || role === 'archived';
@@ -262,6 +281,10 @@
         ? { label: 'Voltar para a lista', run: () => void serverAction(c, 'restore') }
         : { label: 'Arquivar', title: 'Tira da lista e da Caixa de entrada do servidor', run: () => void serverAction(c, 'archive') },
     ];
+    items.push(c.starred
+      ? { label: 'Tirar estrela', run: () => void serverAction(c, 'unstar') }
+      : { label: 'Marcar com estrela', title: 'A estrela aparece também nos outros programas', run: () => void serverAction(c, 'star') });
+    if (!out) items.push({ label: 'Mover no servidor…', title: 'Para uma pasta ou marcador da conta de e-mail', run: () => void pickServerFolder(c) });
     if (role !== 'trash') items.push({ label: 'Excluir conversa', title: 'Vai para a Lixeira do servidor', run: () => void serverAction(c, 'trash') });
     items[0].group = '';
     return items;
@@ -373,6 +396,22 @@
       return null;
     } catch (e) {
       return errorMessage(e);
+    }
+  }
+
+  async function deleteFolder(f: Folder) {
+    const inside = folderTree(folders).filter((n) => n.folder.id !== f.id && isInside(folders, n.folder.id, f.id)).length;
+    const extra = inside === 0 ? '' : inside === 1 ? ' e a subpasta dela' : ` e as ${inside} subpastas dela`;
+    if (!confirm(`Excluir a pasta "${f.name}"${extra}? As conversas não são apagadas: continuam em Conversas, sem pasta.`)) return;
+    try {
+      if (isInside(folders, folderId, f.id)) await setList({ folder_id: null });
+      await folderDelete(f.id);
+      await refreshFolders();
+      if (conversation) Object.assign(conversation, await conversationGet(conversation.id));
+      await listRef?.reload();
+      notify('Pasta excluída. As conversas continuam na lista.');
+    } catch (e) {
+      notify(errorMessage(e));
     }
   }
 
@@ -590,6 +629,7 @@
         ontoggle={() => (ANDROID ? (drawer = false) : void patchSettings({ rail_collapsed: !settings.rail_collapsed }))}
         oncreate={createFolder}
         onrename={renameFolder}
+        ondelete={deleteFolder}
         onsync={syncNow}
       />
 
@@ -688,7 +728,22 @@
       {:else}
         <WindowControls />
       {/if}
-      {#if toast}
+      {#if serverMove}
+      {@const m = serverMove}
+      <MessageMenu
+        anchor={document.body}
+        at={{ x: Math.max(8, window.innerWidth / 2 - 150), y: 90 }}
+        width={300}
+        label="Mover para uma pasta do servidor"
+        items={m.options.map((o, i): MenuItem => ({
+          group: i === 0 ? 'Mover no servidor para' : undefined,
+          label: o.label,
+          run: () => void serverAction(m.c, 'move', o.id),
+        }))}
+        onclose={() => (serverMove = null)}
+      />
+    {/if}
+    {#if toast}
         <div class="toast" role="status">
           <span>{toast.text}</span>
           {#if toast.undo}<button onclick={() => toast?.undo?.()}>Desfazer</button>{/if}

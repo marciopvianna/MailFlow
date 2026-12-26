@@ -607,14 +607,43 @@ pub async fn conversation_action(
     state: State<'_, AppState>,
     id: i64,
     action: ConversationAction,
+    mailbox_id: Option<i64>,
 ) -> Res<Queued> {
     let worker = engine(&state);
-    let queued =
-        tauri::async_runtime::spawn_blocking(move || worker.queue_action(id, action, now()))
-            .await
-            .map_err(|_| CmdError::from(EngineError::Poisoned))??;
+    let queued = tauri::async_runtime::spawn_blocking(move || {
+        worker.queue_action(id, action, mailbox_id, now())
+    })
+    .await
+    .map_err(|_| CmdError::from(EngineError::Poisoned))??;
     run_actions_later(&app, &state, &queued);
     Ok(queued)
+}
+
+/// Pastas e marcadores do servidor para onde a conversa pode ir. Vazio se a
+/// conta não é IMAP ou não está conectada.
+#[tauri::command]
+pub async fn conversation_move_targets(
+    state: State<'_, AppState>,
+    id: i64,
+) -> Res<Vec<FolderChoice>> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|_| CmdError::new("storage", "Banco indisponível.".into()))?;
+    let mut v: Vec<(bool, FolderChoice)> = store
+        .move_targets(id)?
+        .into_iter()
+        .map(|m| {
+            let label = mailflow_mail::imap::mailbox_label(
+                &m.name,
+                m.delimiter.as_deref(),
+                m.role.as_deref(),
+            );
+            (m.role.is_none(), FolderChoice { id: m.id, label })
+        })
+        .collect();
+    v.sort_by_key(|(plain, f)| (*plain, f.label.to_lowercase()));
+    Ok(v.into_iter().map(|(_, f)| f).collect())
 }
 
 /// Exclui uma mensagem da conversa: vai para a Lixeira do servidor.

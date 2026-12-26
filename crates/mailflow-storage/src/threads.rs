@@ -258,8 +258,8 @@ impl Store {
             let mut cal_ins = tx
                 .prepare(
                     "INSERT INTO calendar_parts(eml_id, account_id, method, uid, event_json,
-                                                reply_name, reply_status)
-                     SELECT eml_id, account_id, ?2, ?3, ?4, ?5, ?6 FROM mail_messages WHERE eml_id = ?1",
+                                                reply_name, reply_status, counter_start, counter_all_day)
+                     SELECT eml_id, account_id, ?2, ?3, ?4, ?5, ?6, ?7, ?8 FROM mail_messages WHERE eml_id = ?1",
                 )
                 .map_err(db_err)?;
             for (id, row) in rows {
@@ -271,8 +271,13 @@ impl Store {
                             c.method,
                             c.uid,
                             c.event_json,
-                            c.reply.as_ref().map(|r| r.0.as_str()),
+                            c.reply
+                                .as_ref()
+                                .map(|r| r.0.as_str())
+                                .or(c.counter.as_ref().map(|k| k.name.as_str())),
                             c.reply.as_ref().map(|r| r.1.as_str()),
+                            c.counter.as_ref().map(|k| k.start),
+                            c.counter.as_ref().is_some_and(|k| k.all_day),
                         ])
                         .map_err(db_err)?;
                 }
@@ -319,11 +324,13 @@ impl Store {
                         e.stored_at, mm.snippet, mm.attachment_name, mm.attachment_size, mm.has_attachments,
                         -- Importadas contam como lidas.
                         i.eml_id IS NOT NULL
-                          OR EXISTS(SELECT 1 FROM message_locations l WHERE l.eml_id = mm.eml_id AND (l.flags & 1) = 1),
+                          OR EXISTS(SELECT 1 FROM message_locations l WHERE l.eml_id = mm.eml_id AND (l.flags & 1) = 1)
+                          OR EXISTS(SELECT 1 FROM pop3_messages p WHERE p.eml_id = mm.eml_id AND p.seen = 1),
                         coalesce(i.in_sent, 0)
                           OR EXISTS(SELECT 1 FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
                                 WHERE l.eml_id = mm.eml_id AND b.role = 'sent'),
-                        EXISTS(SELECT 1 FROM message_locations l WHERE l.eml_id = mm.eml_id),
+                        EXISTS(SELECT 1 FROM message_locations l WHERE l.eml_id = mm.eml_id)
+                          OR EXISTS(SELECT 1 FROM pop3_messages p WHERE p.eml_id = mm.eml_id),
                         -- Só em Spam ou Lixeira: vale onde a mensagem está agora. Se
                         -- sumiu do servidor, vale o último lugar conhecido.
                         i.eml_id IS NULL AND (
@@ -351,6 +358,7 @@ impl Store {
                   WHERE mm.account_id = ?1
                     -- Rascunhos ficam de fora (são do compositor).
                     AND (i.eml_id IS NOT NULL
+                         OR EXISTS(SELECT 1 FROM pop3_messages p WHERE p.eml_id = mm.eml_id)
                          OR EXISTS(SELECT 1 FROM message_locations l JOIN mailboxes b ON b.id = l.mailbox_id
                                  WHERE l.eml_id = mm.eml_id AND coalesce(b.role, '') <> 'drafts')
                          OR EXISTS(SELECT 1 FROM outgoing_queue o
@@ -802,6 +810,43 @@ impl Store {
         }
         rows.retain(|r| r.conversations > 0 || r.mailbox.role.as_deref() == Some("inbox"));
         Ok(rows)
+    }
+
+    /// Pastas comuns da conta para onde a conversa pode ir (ação `Move`).
+    /// Lixeira, Spam, Enviados e Rascunhos ficam de fora.
+    pub fn move_targets(&self, conversation_id: i64) -> Result<Vec<MailboxRef>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT b.id, a.id, b.name, b.delimiter, b.role
+                   FROM conversations c
+                   JOIN accounts a ON a.id = c.account_id
+                   JOIN mail_accounts ma ON ma.id = a.mail_account_id
+                   JOIN mailboxes b ON b.account_id = ma.id
+                  WHERE c.id = ?1 AND ma.removed_at IS NULL AND ma.enabled = 1
+                    AND b.present = 1 AND b.selectable = 1
+                    AND coalesce(b.role, 'archive') IN ('archive', 'inbox')
+                    -- Já está toda lá.
+                    AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id
+                         AND m.eml_id IS NOT NULL AND m.is_sent = 0
+                         AND NOT EXISTS (SELECT 1 FROM message_locations l
+                              WHERE l.eml_id = m.eml_id AND l.mailbox_id = b.id
+                                AND l.remote_state = 'present'))
+                  ORDER BY b.id",
+            )
+            .map_err(db_err)?;
+        stmt.query_map([conversation_id], |r| {
+            Ok(MailboxRef {
+                id: r.get(0)?,
+                account_id: r.get(1)?,
+                name: r.get(2)?,
+                delimiter: r.get(3)?,
+                role: r.get(4)?,
+            })
+        })
+        .map_err(db_err)?
+        .collect::<Result<_, _>>()
+        .map_err(db_err)
     }
 
     /// Pastas do servidor onde a conversa está (inclui "Com estrela" quando

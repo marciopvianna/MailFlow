@@ -1,8 +1,9 @@
 use mailflow_core::{
     Account, Attachment, Attendee, ConversationFilter, ConversationPatch, ConversationQuery,
     ConversationSummary, CoreError, Cursor, DatasetInfo, Density, FilterCounts, Folder, FolderKind,
-    Invite, InviteResponse, LIST_WIDTH_COMPACT, LIST_WIDTH_RANGE, MAX_AGENDA_RANGE_SECS, MAX_PAGE,
-    MessageItem, Page, Palette, Settings, Theme, clamp_limit, validate_folder_name,
+    Invite, InviteCounter, InviteResponse, LIST_WIDTH_COMPACT, LIST_WIDTH_RANGE,
+    MAX_AGENDA_RANGE_SECS, MAX_PAGE, MessageItem, Page, Palette, Settings, Theme, clamp_limit,
+    validate_folder_name,
 };
 use rusqlite::types::Value;
 use rusqlite::{OptionalExtension, Row, params, params_from_iter};
@@ -17,7 +18,10 @@ pub(crate) const FOLDER_AND_BELOW: &str = "WITH RECURSIVE below(id) AS (SELECT ?
 pub const MAX_FOLDER_DEPTH: u32 = 5;
 
 pub(crate) const CONV_COLS: &str = "id, account_id, title, participants, last_preview, last_at, unread, pinned, \
-                         follow_up, has_attachment, folder_id, msg_count";
+                         follow_up, has_attachment, folder_id, msg_count, \
+                         EXISTS (SELECT 1 FROM messages sm JOIN message_locations sl ON sl.eml_id = sm.eml_id \
+                                  WHERE sm.conversation_id = conversations.id AND (sl.flags & 4) = 4 \
+                                    AND (sl.remote_state = 'present' OR sl.retired_at IS NOT NULL))";
 
 const INVITE_COLS: &str = "i.id, i.conversation_id, i.message_id, i.title, i.starts_at, i.ends_at, \
                            i.location, i.organizer, i.attendees_json, i.my_response, i.is_current, \
@@ -39,6 +43,7 @@ pub(crate) fn conv_from_row(r: &Row<'_>) -> rusqlite::Result<ConversationSummary
         has_attachment: r.get(9)?,
         folder_id: r.get(10)?,
         msg_count: r.get(11)?,
+        starred: r.get(12)?,
     })
 }
 
@@ -80,6 +85,12 @@ pub(crate) fn filter_sql(f: ConversationFilter) -> &'static str {
         ConversationFilter::FollowUp => "follow_up = 1",
         ConversationFilter::Attachment => "has_attachment = 1",
         ConversationFilter::Archived => "coalesce(archived_through >= last_at, 0)",
+        ConversationFilter::Starred => {
+            "id IN (SELECT sm.conversation_id FROM message_locations sl
+                      JOIN messages sm ON sm.eml_id = sl.eml_id
+                     WHERE (sl.flags & 4) = 4
+                       AND (sl.remote_state = 'present' OR sl.retired_at IS NOT NULL))"
+        }
     }
 }
 
@@ -88,7 +99,12 @@ pub(crate) fn filter_sql(f: ConversationFilter) -> &'static str {
 const NOT_ARCHIVED: &str = "(archived_through IS NULL OR archived_through < last_at)";
 
 fn archived_sql(q: &ConversationQuery, f: ConversationFilter) -> &'static str {
-    if f == ConversationFilter::Archived || q.mailbox_id.is_some() || q.folder_id.is_some() {
+    if matches!(
+        f,
+        ConversationFilter::Archived | ConversationFilter::Starred
+    ) || q.mailbox_id.is_some()
+        || q.folder_id.is_some()
+    {
         "1 = 1"
     } else {
         NOT_ARCHIVED
@@ -192,12 +208,13 @@ impl Store {
             )
         };
         let sql = format!(
-            "SELECT {}, {}, {}, {}, {} FROM conversations WHERE 1 = 1{scope}",
+            "SELECT {}, {}, {}, {}, {}, {} FROM conversations WHERE 1 = 1{scope}",
             n(F::Unread),
             n(F::Pinned),
             n(F::FollowUp),
             n(F::Attachment),
-            n(F::Archived)
+            n(F::Archived),
+            n(F::Starred)
         );
         self.conn
             .prepare_cached(&sql)
@@ -209,6 +226,7 @@ impl Store {
                         follow_up: r.get(2)?,
                         attachment: r.get(3)?,
                         archived: r.get(4)?,
+                        starred: r.get(5)?,
                     })
                 })
             })
@@ -329,10 +347,10 @@ impl Store {
         let sql = format!(
             "SELECT m.id, m.conversation_id, m.account_id, m.sender, m.is_sent, m.sent_at, m.body_text,
                     m.attachment_name, m.attachment_size, {INVITE_COLS},
-                    cp.reply_name, cp.reply_status
+                    cp.reply_name, cp.reply_status, cp.counter_start, cp.counter_all_day
                FROM messages m
                LEFT JOIN invites i ON i.message_id = m.id
-               LEFT JOIN calendar_parts cp ON cp.eml_id = m.eml_id AND cp.method = 'reply'
+               LEFT JOIN calendar_parts cp ON cp.eml_id = m.eml_id AND cp.method IN ('reply', 'counter')
               WHERE m.conversation_id = ?1
                 AND (?2 IS NULL OR m.sent_at < ?2 OR (m.sent_at = ?2 AND m.id < ?3))
               ORDER BY m.sent_at DESC, m.id DESC
@@ -368,7 +386,21 @@ impl Store {
                             .into_iter()
                             .collect(),
                         invite: invite_from_row(r, 9)?,
+                        invite_counter: match (
+                            r.get::<_, Option<String>>(9 + INVITE_COLS_N)?,
+                            r.get::<_, Option<i64>>(11 + INVITE_COLS_N)?,
+                        ) {
+                            (Some(name), Some(starts_at)) => Some(InviteCounter {
+                                name,
+                                starts_at,
+                                all_day: r.get(12 + INVITE_COLS_N)?,
+                            }),
+                            _ => None,
+                        },
                         invite_reply: match r.get::<_, Option<String>>(9 + INVITE_COLS_N)? {
+                            Some(_) if r.get::<_, Option<i64>>(11 + INVITE_COLS_N)?.is_some() => {
+                                None
+                            }
                             Some(name) => Some(Attendee {
                                 name,
                                 response: r
@@ -489,6 +521,37 @@ impl Store {
             kind: FolderKind::Local,
             conversation_count: 0,
         })
+    }
+
+    /// Exclui a pasta local e as subpastas. As conversas ficam, sem pasta.
+    /// Devolve quantas pastas saíram e quantas conversas estavam nelas.
+    pub fn folder_delete(&mut self, id: i64) -> Result<(u32, u32), CoreError> {
+        let tx = self.conn.transaction().map_err(db_err)?;
+        let kind: Option<String> = tx
+            .query_row("SELECT kind FROM folders WHERE id = ?1", [id], |r| r.get(0))
+            .optional()
+            .map_err(db_err)?;
+        match kind.as_deref() {
+            None => return Err(CoreError::NotFound),
+            Some("local") => {}
+            Some(_) => {
+                return Err(CoreError::InvalidInput(
+                    "só é possível excluir pastas deste computador".into(),
+                ));
+            }
+        }
+        let count = |sql: &str| -> Result<u32, CoreError> {
+            tx.query_row(sql, [id], |r| r.get(0)).map_err(db_err)
+        };
+        let folders = count(&format!("SELECT count(*) FROM ({FOLDER_AND_BELOW})"))?;
+        let conversations = count(&format!(
+            "SELECT count(*) FROM conversations WHERE folder_id IN ({FOLDER_AND_BELOW})"
+        ))?;
+        // As chaves estrangeiras cuidam das subpastas e soltam as conversas.
+        tx.execute("DELETE FROM folders WHERE id = ?1", [id])
+            .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        Ok((folders, conversations))
     }
 
     pub fn folder_rename(&self, id: i64, name: &str) -> Result<Folder, CoreError> {

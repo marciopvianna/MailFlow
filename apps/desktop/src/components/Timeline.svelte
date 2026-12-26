@@ -136,11 +136,15 @@
     const r = m.invite_reply!;
     return `${m.is_sent ? 'Você' : r.name} ${r.response ? ANSWER[r.response] : 'respondeu ao convite'}`;
   }
+  function counterLine(m: MessageItem): string {
+    const c = m.invite_counter!;
+    return `${m.is_sent ? 'Você' : c.name} propôs outro horário: ${dayLabel(c.starts_at)}${c.all_day ? ', dia inteiro' : `, ${timeHM(c.starts_at)}`}`;
+  }
   /** Com convite no cartão, o próprio convite.ics não se repete como anexo. */
   const shownAttachments = (m: MessageItem) =>
     m.attachments
       .map((a, index) => ({ ...a, index }))
-      .filter((a) => !((m.invite || m.invite_reply) && /\.ics$/i.test(a.name)));
+      .filter((a) => !((m.invite || m.invite_reply || m.invite_counter) && /\.ics$/i.test(a.name)));
 
   const list = new VarList(84);
   let version = $state(0);
@@ -360,6 +364,9 @@
               <div class="mh">
                 {#if !m.is_sent}<b>{m.sender}</b>{/if}<time>{timeHM(m.sent_at)}</time>
               </div>
+            {/if}
+            {#if m.invite_counter}
+              <div class="bw"><div class="ev" title="Quem organiza a reunião decide; nada muda na Agenda"><Icon name="cal" size={14} />{counterLine(m)}</div></div>
             {/if}
             {#if m.invite_reply}
               <div class="bw">

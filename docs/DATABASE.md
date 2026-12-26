@@ -90,6 +90,11 @@ Chaves estrangeiras para `eml_objects` usam `ON UPDATE CASCADE`: quando um gême
 - `mailboxes.user_role`: pasta indicada pelo usuário como Lixeira ou Arquivo; vale só onde o servidor não informa. Quem age lê `role`, reposto a cada listagem.
 - `conversations.hidden` é máscara: 1 = só Spam ou Lixeira; 2 = conta fora da lista; 0 = visível. Ver [ADR 0025](adr/0025-contas-guardadas-e-pastas-indicadas.md).
 
+## Esquema v17 (Fase 4, migration `0017_stars_pop3_counter.sql`)
+- `server_actions.op` aceita também `star`, `unstar` e mover para uma pasta escolhida.
+- `pop3_messages.seen`: lida ou não lida, só local, porque POP3 não tem marcas.
+- `calendar_parts` guarda propostas de outro horário (`counter`, `counter_start`, `counter_all_day`).
+
 ## Esquema alvo (Fases 2–5, proposta)
 identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts. Convites: feitos no esquema v9.
 

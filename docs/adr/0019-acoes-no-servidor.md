@@ -32,8 +32,7 @@ Até aqui o MailFlow só lia o servidor (ADR 0010). O item 4.5 pede marcar como 
 
 ## Consequências e limites
 - Arquivar em outro aparelho não esconde a conversa aqui.
-- Estrela ainda não é sincronizada; só lida e não lida.
-- Mensagens de conta POP3 ou importadas não podem ser marcadas nem excluídas no servidor.
+- Mensagens de conta POP3 ou importadas não podem ser movidas nem excluídas no servidor. Marcar como lida em conta POP3 vale só no MailFlow.
 - Restaurar leva tudo para a Caixa de entrada, inclusive mensagens enviadas.
 - Servidor que não informa qual pasta é a Lixeira ou o Arquivo (SPECIAL-USE): ação recusada, com aviso. Falta deixar o usuário indicar a pasta (backlog 4.11).
 
@@ -43,3 +42,8 @@ Até aqui o MailFlow só lia o servidor (ADR 0010). O item 4.5 pede marcar como 
 - Cópia do banco real (só contagens): 14.673 mensagens, 0 mudanças de visibilidade; consulta do agrupamento de 235 para 247 ms (mediana de 5). Migrations 13 e 14: 7 ms, `quick_check` ok. Lista 0,18 ms antes e depois; "Arquivadas" 8,43 ms; conferir marcas de 14.658 mensagens 119 ms.
 - Janela do app (compilação de desenvolvimento, GreenMail, conta fictícia): abrir marca como lida; arquivar e desfazer; excluir uma mensagem, desfazer e excluir de vez, com a mensagem conferida na Lixeira do servidor. O GreenMail não anuncia a Lixeira, então o papel da pasta foi fixado no banco de teste; sem isso, a recusa com aviso apareceu como previsto.
 - **Não testado:** Gmail real (nenhuma escrita foi feita nele) e a memória com a mudança.
+
+## Adendo (2026-12-26): estrela e mover para uma pasta do servidor
+- Estrela é `\Flagged`, pela mesma fila. Marcar põe a estrela na mensagem mais recente; tirar limpa a conversa toda. Estrela e lida não se cancelam entre si.
+- Mover para uma pasta: o usuário escolhe na lista das pastas da própria conta e tem 10 s para desfazer. No Gmail os outros marcadores ficam.
+- Evidência: GreenMail `star_and_move_to_a_server_folder`; unitário `gmail_move_keeps_other_labels_and_star_does_not_cancel_read`. **Não testado** no Gmail real.

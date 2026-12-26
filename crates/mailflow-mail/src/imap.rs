@@ -385,11 +385,21 @@ impl ImapSession {
 
     /// Marca como lida ou não lida na pasta aberta com [`Self::select`].
     pub async fn set_seen(&mut self, uids: &[u32], seen: bool) -> Result<(), MailError> {
-        let query = if seen {
-            "+FLAGS.SILENT (\\Seen)"
-        } else {
-            "-FLAGS.SILENT (\\Seen)"
-        };
+        self.set_flag(uids, "\\Seen", seen).await
+    }
+
+    /// Põe ou tira a estrela na pasta aberta com [`Self::select`].
+    pub async fn set_star(&mut self, uids: &[u32], on: bool) -> Result<(), MailError> {
+        self.set_flag(uids, "\\Flagged", on).await
+    }
+
+    async fn set_flag(
+        &mut self,
+        uids: &[u32],
+        flag: &'static str,
+        on: bool,
+    ) -> Result<(), MailError> {
+        let query = format!("{}FLAGS.SILENT ({flag})", if on { '+' } else { '-' });
         timed(async {
             let s = self.inner.uid_store(uid_set(uids), query).await?;
             pin!(s).try_collect::<Vec<_>>().await

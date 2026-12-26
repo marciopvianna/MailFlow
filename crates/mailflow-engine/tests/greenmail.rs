@@ -423,6 +423,18 @@ async fn pop3_sync_twice_never_duplicates_or_deletes() {
         (0, 0, 0)
     );
     assert_eq!(c.eml_count(), 2);
+    // Aparecem nas conversas; lida é guardada só aqui e resiste a reindexar.
+    use mailflow_core::ConversationAction as A;
+    c.engine.index_account(&id, &|_| {}).unwrap();
+    let (p1, hidden, unread) = conv(&c, "p1");
+    assert_eq!((hidden, unread), (false, 1));
+    let q = c.engine.queue_action(p1, A::Read, None, now()).unwrap();
+    assert_eq!(q.batch, None);
+    c.sync(&id).await;
+    c.engine.index_account(&id, &|_| {}).unwrap();
+    assert_eq!((conv(&c, "p1").2, conv(&c, "p2").2), (0, 1));
+    c.engine.queue_action(p1, A::Unread, None, now()).unwrap();
+    assert_eq!(conv(&c, "p1").2, 1);
     // Continuam no servidor.
     let cfg = settings(&user, IncomingProtocol::Pop3, SentCopy::None)
         .await
@@ -1427,7 +1439,7 @@ async fn actions_touch_only_the_chosen_message_and_can_be_undone() {
     assert_eq!(unread, 1);
 
     // Lida e de volta a não lida.
-    c.engine.queue_action(target, A::Read, now()).unwrap();
+    c.engine.queue_action(target, A::Read, None, now()).unwrap();
     assert_eq!(conv(&c, "alvo").2, 0, "a lista muda na hora");
     let r = c.engine.run_actions(&id, now()).await.unwrap();
     assert_eq!((r.done, r.moved, r.failed), (1, 0, 0));
@@ -1435,7 +1447,9 @@ async fn actions_touch_only_the_chosen_message_and_can_be_undone() {
         on_server(&user, "INBOX").await,
         boxed(&[("alvo", true), ("vizinha", false)])
     );
-    c.engine.queue_action(target, A::Unread, now()).unwrap();
+    c.engine
+        .queue_action(target, A::Unread, None, now())
+        .unwrap();
     c.engine.run_actions(&id, now()).await.unwrap();
     assert_eq!(
         on_server(&user, "INBOX").await,
@@ -1445,7 +1459,10 @@ async fn actions_touch_only_the_chosen_message_and_can_be_undone() {
     assert_eq!(conv(&c, "alvo").2, 1);
 
     // Desfeita dentro do prazo: o servidor nem fica sabendo.
-    let q = c.engine.queue_action(target, A::Trash, now()).unwrap();
+    let q = c
+        .engine
+        .queue_action(target, A::Trash, None, now())
+        .unwrap();
     assert!(conv(&c, "alvo").1, "some da lista na hora");
     c.engine.index_account(&id, &|_| {}).unwrap();
     assert!(conv(&c, "alvo").1, "reindexar não a traz de volta");
@@ -1458,7 +1475,10 @@ async fn actions_touch_only_the_chosen_message_and_can_be_undone() {
     assert_eq!(c.engine.run_actions(&id, later).await.unwrap().done, 0);
 
     // Lixeira: só o alvo sai, e a cópia local fica.
-    let q = c.engine.queue_action(target, A::Trash, now()).unwrap();
+    let q = c
+        .engine
+        .queue_action(target, A::Trash, None, now())
+        .unwrap();
     let r = c.engine.run_actions(&id, later + 1).await.unwrap();
     assert_eq!((r.moved, r.failed, r.error), (1, 0, None));
     assert!(
@@ -1478,12 +1498,79 @@ async fn actions_touch_only_the_chosen_message_and_can_be_undone() {
 
     // Restaurar.
     let (target, ..) = conv(&c, "alvo");
-    c.engine.queue_action(target, A::Restore, now()).unwrap();
+    c.engine
+        .queue_action(target, A::Restore, None, now())
+        .unwrap();
     c.engine.run_actions(&id, later + 1).await.unwrap();
     resync(&c, &id).await;
     assert!(!conv(&c, "alvo").1);
     assert_eq!(on_server(&user, "INBOX").await.len(), 2);
     assert!(on_server(&user, "Lixeira").await.is_empty());
+    assert_eq!(c.eml_count(), files);
+}
+
+/// Estrela vai e volta, e mover para uma pasta do servidor leva só o alvo.
+#[tokio::test]
+#[ignore]
+async fn star_and_move_to_a_server_folder() {
+    use mailflow_core::ConversationAction as A;
+    let (c, id, user) = action_setup("star").await;
+    let (target, ..) = conv(&c, "alvo");
+    let starred = |c: &Ctx, like: &str| {
+        let (id, ..) = conv(c, like);
+        let s = Store::open(&db_path(&c.root)).unwrap();
+        s.conversation_get(id).unwrap().starred
+    };
+    let flagged = |user: String| async move {
+        let mut raw = raw_imap(&user, &user).await;
+        raw.examine("INBOX").await.unwrap();
+        let n = raw.uid_search("FLAGGED").await.unwrap().len();
+        let _ = raw.logout().await;
+        n
+    };
+    c.engine.queue_action(target, A::Star, None, now()).unwrap();
+    assert!(starred(&c, "alvo"), "a lista muda na hora");
+    assert_eq!(c.engine.run_actions(&id, now()).await.unwrap().done, 1);
+    assert_eq!(flagged(user.clone()).await, 1);
+    resync(&c, &id).await;
+    assert!(starred(&c, "alvo") && !starred(&c, "vizinha"));
+    c.engine
+        .queue_action(target, A::Unstar, None, now())
+        .unwrap();
+    c.engine.run_actions(&id, now()).await.unwrap();
+    assert_eq!(flagged(user.clone()).await, 0);
+    assert!(!starred(&c, "alvo"));
+
+    let mut raw = raw_imap(&user, &user).await;
+    raw.create("Clientes").await.unwrap();
+    let _ = raw.logout().await;
+    resync(&c, &id).await;
+    let files = c.eml_count();
+    let boxes = Store::open(&db_path(&c.root))
+        .unwrap()
+        .mailboxes(&id)
+        .unwrap();
+    let of = |n: &str| boxes.iter().find(|m| m.name == n).unwrap().id;
+    let e = c
+        .engine
+        .queue_action(target, A::Move, Some(of("Lixeira")), now())
+        .unwrap_err();
+    assert_eq!(e.code(), "no_server_folder", "a Lixeira tem ação própria");
+    c.engine
+        .queue_action(target, A::Move, Some(of("Clientes")), now())
+        .unwrap();
+    let later = now() + mailflow_engine::UNDO_SECS + 1;
+    assert_eq!(c.engine.run_actions(&id, later).await.unwrap().moved, 1);
+    assert_eq!(
+        on_server(&user, "INBOX").await,
+        boxed(&[("vizinha", false)])
+    );
+    assert_eq!(
+        on_server(&user, "Clientes").await,
+        boxed(&[("alvo", false)])
+    );
+    resync(&c, &id).await;
+    assert!(!conv(&c, "alvo").1, "continua na lista");
     assert_eq!(c.eml_count(), files);
 }
 
@@ -1500,7 +1587,7 @@ async fn actions_never_guess_the_target() {
         "UPDATE mailboxes SET uid_validity = uid_validity - 1 WHERE name = 'INBOX';
          UPDATE message_locations SET uid_validity = uid_validity - 1;",
     );
-    c.engine.queue_action(target, A::Read, now()).unwrap();
+    c.engine.queue_action(target, A::Read, None, now()).unwrap();
     let r = c.engine.run_actions(&id, now()).await.unwrap();
     assert_eq!((r.done, r.failed, r.error), (0, 1, Some("stale_target")));
     assert_eq!(on_server(&user, "INBOX").await, both);
@@ -1512,7 +1599,9 @@ async fn actions_never_guess_the_target() {
     );
 
     // Resposta do MOVE perdida: repetir não falha nem atinge a vizinha.
-    c.engine.queue_action(target, A::Trash, now()).unwrap();
+    c.engine
+        .queue_action(target, A::Trash, None, now())
+        .unwrap();
     let later = now() + 7200;
     assert_eq!(c.engine.run_actions(&id, later).await.unwrap().moved, 1);
     c.sql("UPDATE server_actions SET state = 'pending' WHERE op = 'move'");
@@ -1536,7 +1625,10 @@ async fn actions_never_guess_the_target() {
         )
         .unwrap();
     std::fs::write(c.root.join(path), b"estragado").unwrap();
-    let e = c.engine.queue_action(other, A::Trash, now()).unwrap_err();
+    let e = c
+        .engine
+        .queue_action(other, A::Trash, None, now())
+        .unwrap_err();
     assert_eq!(e.code(), "local_copy");
     assert_eq!(c.engine.run_actions(&id, later).await.unwrap().done, 0);
     assert_eq!(on_server(&user, "INBOX").await.len(), 1);
@@ -1547,7 +1639,7 @@ async fn actions_never_guess_the_target() {
         .lock()
         .unwrap()
         .insert(id.clone(), "errada".into());
-    c.engine.queue_action(other, A::Read, now()).unwrap();
+    c.engine.queue_action(other, A::Read, None, now()).unwrap();
     assert!(c.engine.run_actions(&id, now()).await.is_err());
     c.secrets.0.lock().unwrap().insert(id.clone(), user.clone());
     assert!(!c.engine.has_due_actions(&id, now()).unwrap());
@@ -1601,7 +1693,7 @@ async fn gmail_flags_changed_elsewhere_arrive_through_condstore() {
     // Mudança feita aqui e ainda não enviada vence a do servidor.
     let (id, ..) = conv(&c, "oi");
     c.engine
-        .queue_action(id, mailflow_core::ConversationAction::Read, now())
+        .queue_action(id, mailflow_core::ConversationAction::Read, None, now())
         .unwrap();
     *marks.lock().unwrap() = (103, false);
     assert_eq!(c.sync(&a.id).await.flags_changed, 0);
@@ -1719,7 +1811,10 @@ async fn archived_conversation_leaves_the_list_until_something_new_arrives() {
         )
     };
     assert_eq!(listed(F::All), (true, 0, 2));
-    let q = c.engine.queue_action(target, A::Archive, now()).unwrap();
+    let q = c
+        .engine
+        .queue_action(target, A::Archive, None, now())
+        .unwrap();
     assert_eq!(q.batch, None, "servidor sem pasta de arquivo");
     assert_eq!(listed(F::All), (false, 1, 1));
     assert!(listed(F::Archived).0 && !listed(F::Unread).0);
@@ -1734,7 +1829,9 @@ async fn archived_conversation_leaves_the_list_until_something_new_arrives() {
     choose(&c, &id, "archive", Some("INBOX")).unwrap_err();
     choose(&c, &id, "archive", Some("Lixeira")).unwrap_err();
     choose(&c, &id, "archive", Some("Arquivo")).unwrap();
-    c.engine.queue_action(target, A::Archive, now()).unwrap();
+    c.engine
+        .queue_action(target, A::Archive, None, now())
+        .unwrap();
     let r = c.engine.run_actions(&id, now() + 60).await.unwrap();
     assert_eq!((r.moved, r.failed), (1, 0));
     resync(&c, &id).await;
@@ -1743,13 +1840,17 @@ async fn archived_conversation_leaves_the_list_until_something_new_arrives() {
     assert_eq!(on_server(&user, "INBOX").await.len(), 1);
 
     // Desarquivar devolve à lista e à Caixa de entrada.
-    c.engine.queue_action(target, A::Restore, now()).unwrap();
+    c.engine
+        .queue_action(target, A::Restore, None, now())
+        .unwrap();
     c.engine.run_actions(&id, now()).await.unwrap();
     assert!(listed(F::All).0);
     assert_eq!(on_server(&user, "INBOX").await.len(), 2);
 
     // Resposta nova traz de volta sozinha.
-    c.engine.queue_action(target, A::Archive, now()).unwrap();
+    c.engine
+        .queue_action(target, A::Archive, None, now())
+        .unwrap();
     assert!(!listed(F::All).0);
     c.sql("UPDATE conversations SET last_at = last_at + 1");
     assert!(listed(F::All).0);
@@ -1785,7 +1886,9 @@ async fn reconnecting_the_same_mailbox_reuses_the_account() {
         ),
         "conectada não entra em dobro"
     );
-    c.engine.queue_action(target, A::Trash, now()).unwrap();
+    c.engine
+        .queue_action(target, A::Trash, None, now())
+        .unwrap();
 
     let store = || Store::open(&db_path(&c.root)).unwrap();
     assert!(store().stored_accounts().unwrap().is_empty());

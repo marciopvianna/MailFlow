@@ -16,6 +16,15 @@ pub struct CalendarPart {
     pub uid: String,
     pub event_json: String,
     pub reply: Option<(String, InviteResponse)>,
+    pub counter: Option<Counter>,
+}
+
+/// Proposta de outro horário (iTIP COUNTER).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Counter {
+    pub name: String,
+    pub start: i64,
+    pub all_day: bool,
 }
 
 /// Mensagem visível que traz calendário.

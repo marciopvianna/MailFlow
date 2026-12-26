@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use mailflow_core::{Attendee, CoreError, Invite, InviteResponse};
 use mailflow_mail::ical::{Event, Method, Partstat};
-use mailflow_storage::calendar::{CalendarInput, CalendarPart, InvitePlan};
+use mailflow_storage::calendar::{CalendarInput, CalendarPart, Counter, InvitePlan};
 
 use crate::send::{OutgoingDraft, ReplyContext};
 use crate::{Engine, EngineError};
@@ -30,7 +30,7 @@ fn same(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)
 }
 
-pub(crate) fn part(e: &Event) -> Option<CalendarPart> {
+pub(crate) fn part(e: &Event, from: Option<&str>) -> Option<CalendarPart> {
     let reply = (e.method == Method::Reply)
         .then(|| e.attendees.first())
         .flatten()
@@ -42,6 +42,14 @@ pub(crate) fn part(e: &Event) -> Option<CalendarPart> {
         method: e.method.as_str(),
         uid: e.uid.clone(),
         event_json: serde_json::to_string(e).ok()?,
+        counter: (e.method == Method::Counter)
+            .then_some(e.start.as_ref())
+            .flatten()
+            .map(|s| Counter {
+                name: from.unwrap_or("Um participante").to_string(),
+                start: e.utc(s),
+                all_day: e.all_day(),
+            }),
         reply,
     })
 }
@@ -71,6 +79,10 @@ pub(crate) fn plan(inputs: &[CalendarInput], me: &str, now: i64) -> Vec<InvitePl
         let Ok(event) = serde_json::from_str::<Event>(&input.event_json) else {
             continue;
         };
+        // Proposta de outro horário não altera o convite.
+        if event.method == Method::Counter {
+            continue;
+        }
         let at = event.recurrence_id.as_ref().map(|r| event.utc(r));
         if event.method == Method::Reply {
             // Só vale a resposta enviada pelo próprio participante.

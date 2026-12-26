@@ -3,6 +3,7 @@
   import Icon from '../lib/Icon.svelte';
   import Logo from '../lib/Logo.svelte';
   import type { Folder } from '../lib/api';
+  import MessageMenu, { type MenuItem } from './MessageMenu.svelte';
 
   import { drag } from '../lib/drag.svelte';
 
@@ -21,6 +22,7 @@
     ontoggle,
     oncreate,
     onrename,
+    ondelete,
     onsync,
   }: {
     folders: Folder[];
@@ -43,6 +45,7 @@
     ontoggle: () => void;
     oncreate: (name: string, parentId: number | null) => Promise<string | null>;
     onrename: (id: number, name: string) => Promise<string | null>;
+    ondelete: (f: Folder) => void;
     /** Verifica agora se chegaram e-mails novos em todas as contas. */
     onsync: () => void;
   } = $props();
@@ -102,6 +105,13 @@
 
   /** A mensagem do núcleo sem o prefixo técnico. */
   const plain = (e: string) => e.replace(/^entrada inválida: /, '').replace(/^./, (c) => c.toUpperCase());
+
+  let rowMenu = $state.raw<{ f: Folder; depth: number; anchor: HTMLElement; at: { x: number; y: number } | null } | null>(null);
+  const rowItems = (f: Folder, depth: number): MenuItem[] => [
+    { label: 'Renomear', hint: 'F2', run: () => startRename(f) },
+    ...(depth < MAX_DEPTH ? [{ label: 'Criar subpasta', run: () => startCreate(f.id) }] : []),
+    { group: '', label: 'Excluir pasta', title: 'As conversas continuam na lista', run: () => ondelete(f) },
+  ];
 
   function focus(node: HTMLInputElement) {
     node.focus();
@@ -193,16 +203,25 @@
       class:on={view === 'conv' && folderId === f.id}
       class:drop={drag.active && drag.over === f.id}
       data-folder={f.kind === 'local' ? f.id : undefined}
-      title={f.kind === 'imap' ? `${f.name} (pasta do servidor)` : `${f.name}. Duplo clique ou F2 para renomear`}
+      title={f.kind === 'imap' ? `${f.name} (pasta do servidor)` : `${f.name}. Botão direito: renomear, criar subpasta ou excluir`}
       onclick={() => onnav('conv', f.id)}
       ondblclick={() => f.kind === 'local' && startRename(f)}
-      onkeydown={(e) => e.key === 'F2' && f.kind === 'local' && startRename(f)}
+      onkeydown={(e) => {
+        if (f.kind !== 'local') return;
+        if (e.key === 'F2') startRename(f);
+        if (e.key === 'Delete') ondelete(f);
+      }}
+      oncontextmenu={(e) => {
+        if (f.kind !== 'local') return;
+        e.preventDefault();
+        rowMenu = { f, depth, anchor: e.currentTarget, at: e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : null };
+      }}
     >
       <Icon name="fold" /><span class="lbl">{f.name}</span>
       {#if f.kind === 'imap'}<small class="tag" title="Pasta que existe no servidor IMAP">IMAP</small>{/if}
     </button>
-    {#if f.kind === 'local' && depth < MAX_DEPTH}
-      <button class="ib" title={`Criar subpasta em ${f.name}`} aria-label={`Criar subpasta em ${f.name}`} onclick={() => startCreate(f.id)}><Icon name="plus" size={16} /></button>
+    {#if f.kind === 'local'}
+      <button class="ib" title={`Opções da pasta ${f.name}`} aria-label={`Opções da pasta ${f.name}`} aria-haspopup="menu" onclick={(e) => (rowMenu = { f, depth, anchor: e.currentTarget, at: null })}><Icon name="more" size={16} /></button>
     {/if}
     </div>
   {/if}
@@ -280,4 +299,9 @@
       <b class="bar" aria-hidden="true"><b style:width="{syncPct}%"></b></b>
     {/if}
   </div>
+  {#if rowMenu}
+    {#key rowMenu}
+      <MessageMenu anchor={rowMenu.anchor} at={rowMenu.at} items={rowItems(rowMenu.f, rowMenu.depth)} label="Opções da pasta" onclose={() => (rowMenu = null)} />
+    {/key}
+  {/if}
 </nav>

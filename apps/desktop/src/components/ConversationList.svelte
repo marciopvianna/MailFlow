@@ -67,6 +67,7 @@
     ['unread', 'Não lidas'],
     ['pinned', 'Fixadas'],
     ['follow_up', 'Acompanhar'],
+    ['starred', 'Com estrela'],
     ['attachment', 'Com anexos'],
     ['archived', 'Arquivadas'],
   ];
@@ -119,7 +120,7 @@
   /** Uma conversa mudou (fixada, movida): atualiza a linha sem recarregar a lista. */
   export function patch(c: ConversationSummary, insert = true) {
     const inFolder = folderId === null || isInside(folders, c.folder_id, folderId);
-    const stays = inFolder && (filter !== 'pinned' || c.pinned) && (filter !== 'follow_up' || c.follow_up);
+    const stays = inFolder && (filter !== 'pinned' || c.pinned) && (filter !== 'follow_up' || c.follow_up) && (filter !== 'starred' || c.starred);
     const i = items.findIndex((x) => x.id === c.id);
     if (i >= 0) {
       if (stays) items[i] = c;
@@ -505,6 +506,7 @@
             <span class="pv">{c.last_preview}</span>
             {#if c.unread > 0}<i class="n" aria-label="{c.unread} não lidas">{c.unread}</i>
             {:else if c.pinned}<span class="pin" title="Fixada"><Icon name="pin" size={15} /></span>
+            {:else if c.starred}<span class="pin" title="Com estrela"><Icon name="star" size={15} /></span>
             {:else if c.follow_up}<span class="pin" title="Acompanhando"><Icon name="flag" size={15} /></span>
             {:else}<span></span>{/if}
           </button>

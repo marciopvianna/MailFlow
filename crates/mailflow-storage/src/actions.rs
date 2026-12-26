@@ -11,6 +11,8 @@ use crate::{Store, db_err, mail::now};
 pub enum ActionOp {
     Seen,
     Unseen,
+    Star,
+    Unstar,
     Move,
 }
 
@@ -19,6 +21,8 @@ impl ActionOp {
         match self {
             ActionOp::Seen => "seen",
             ActionOp::Unseen => "unseen",
+            ActionOp::Star => "star",
+            ActionOp::Unstar => "unstar",
             ActionOp::Move => "move",
         }
     }
@@ -27,7 +31,31 @@ impl ActionOp {
         match s {
             "seen" => ActionOp::Seen,
             "unseen" => ActionOp::Unseen,
+            "star" => ActionOp::Star,
+            "unstar" => ActionOp::Unstar,
             _ => ActionOp::Move,
+        }
+    }
+
+    /// A decisão contrária sobre a mesma coisa (a própria, ao mover).
+    fn opposite(self) -> ActionOp {
+        match self {
+            ActionOp::Seen => ActionOp::Unseen,
+            ActionOp::Unseen => ActionOp::Seen,
+            ActionOp::Star => ActionOp::Unstar,
+            ActionOp::Unstar => ActionOp::Star,
+            ActionOp::Move => ActionOp::Move,
+        }
+    }
+
+    /// (bit da marca, ligar ou desligar); `None` ao mover.
+    fn flag(self) -> Option<(u8, bool)> {
+        match self {
+            ActionOp::Seen => Some((1, true)),
+            ActionOp::Unseen => Some((1, false)),
+            ActionOp::Star => Some((4, true)),
+            ActionOp::Unstar => Some((4, false)),
+            ActionOp::Move => None,
         }
     }
 }
@@ -73,13 +101,14 @@ const MAX_BACKOFF: i64 = 3600;
 
 impl Store {
     /// Alvos exatos da ação, sem gravar nada; `message` limita a uma mensagem
-    /// da conversa. `None`: a conversa não é de uma
+    /// da conversa; `to` é a pasta de um `Move`. `None`: a conversa não é de uma
     /// conta de e-mail ativa (importada, sintética ou desconectada).
     pub fn action_plan(
         &self,
         conversation_id: i64,
         action: ConversationAction,
         message: Option<i64>,
+        to: Option<i64>,
     ) -> Result<Option<ActionPlan>, CoreError> {
         let account: Option<String> = self
             .conn
@@ -104,8 +133,24 @@ impl Store {
             ConversationAction::Archive => (ActionOp::Move, &["archive", "all"]),
             ConversationAction::Trash => (ActionOp::Move, &["trash"]),
             ConversationAction::Restore => (ActionOp::Move, &["inbox"]),
+            ConversationAction::Star => (ActionOp::Star, &[]),
+            ConversationAction::Unstar => (ActionOp::Unstar, &[]),
+            ConversationAction::Move => (ActionOp::Move, &[]),
         };
         let mut destination = None;
+        if let (ConversationAction::Move, Some(id)) = (action, to) {
+            // Só pasta comum desta conta: Lixeira e Spam têm ações próprias.
+            destination = self
+                .conn
+                .query_row(
+                    "SELECT id FROM mailboxes WHERE account_id = ?1 AND id = ?2 AND present = 1
+                        AND selectable = 1 AND coalesce(role, 'archive') IN ('archive', 'inbox')",
+                    params![account_id, id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(db_err)?;
+        }
         for role in folder_roles {
             destination = self
                 .conn
@@ -122,6 +167,7 @@ impl Store {
             }
         }
         // Não lida: só a última mensagem recebida, como nos outros programas.
+        // Estrela: só a última mensagem.
         // A mesma mensagem guardada duas vezes (mesmo Message-ID) vai junto.
         let mut stmt = self
             .conn
@@ -130,7 +176,7 @@ impl Store {
                      SELECT eml_id FROM messages
                       WHERE conversation_id = ?1 AND eml_id IS NOT NULL AND (NOT ?3 OR is_sent = 0)
                         AND (?4 IS NULL OR id = ?4)
-                      ORDER BY sent_at DESC, id DESC LIMIT CASE WHEN ?3 THEN 1 ELSE -1 END),
+                      ORDER BY sent_at DESC, id DESC LIMIT CASE WHEN ?3 OR ?5 THEN 1 ELSE -1 END),
                  twins AS (
                      SELECT eml_id FROM chosen
                      UNION
@@ -153,7 +199,8 @@ impl Store {
                     conversation_id,
                     account_id,
                     action == ConversationAction::Unread,
-                    message
+                    message,
+                    action == ConversationAction::Star
                 ],
                 |r| {
                     Ok((
@@ -165,7 +212,7 @@ impl Store {
                         },
                         r.get::<_, String>(4)?,
                         r.get::<_, Option<i64>>(5)?,
-                        r.get::<_, i64>(6)? & 1 == 1,
+                        r.get::<_, i64>(6)?,
                     ))
                 },
             )
@@ -175,9 +222,22 @@ impl Store {
         // Restaurar tira da Lixeira ou do Spam; sem isso, desarquiva.
         let thrown = any(&["trash", "junk"]);
         let in_inbox = any(&["inbox"]);
+        // No Gmail, mover tira da Caixa de entrada e põe o marcador; os outros
+        // marcadores que a mensagem já tem não são tocados.
+        let gm_in_inbox: std::collections::HashSet<i64> = rows
+            .iter()
+            .filter(|r| r.1 == "inbox")
+            .filter_map(|r| r.2)
+            .collect();
+        let gm_at_target: std::collections::HashSet<i64> = rows
+            .iter()
+            .filter(|r| Some(r.0.mailbox_id) == destination)
+            .filter_map(|r| r.2)
+            .collect();
         let mut seen_gm = std::collections::HashSet::new();
         let mut targets = Vec::new();
-        for (t, role, gm, seen) in rows {
+        for (t, role, gm, flags) in rows {
+            let (seen, starred) = (flags & 1 == 1, flags & 4 == 4);
             let wanted = role != "drafts"
                 && match action {
                     ConversationAction::Read => !seen,
@@ -188,6 +248,16 @@ impl Store {
                     ConversationAction::Restore => {
                         !in_inbox && (role == "archive" || (role == "all" && gm.is_some()))
                     }
+                    ConversationAction::Star => !starred,
+                    ConversationAction::Unstar => starred,
+                    ConversationAction::Move => match gm {
+                        Some(g) if gm_in_inbox.contains(&g) => role == "inbox",
+                        Some(g) => role == "all" && !gm_at_target.contains(&g),
+                        None => {
+                            Some(t.mailbox_id) != destination
+                                && !matches!(role.as_str(), "sent" | "trash" | "junk")
+                        }
+                    },
                 };
             // No Gmail lida e Lixeira valem para a mensagem, não para o marcador.
             if wanted && gm.is_none_or(|g| seen_gm.insert(g)) {
@@ -221,13 +291,14 @@ impl Store {
             tx.execute(
                 "UPDATE server_actions SET state = 'cancelled', updated_at = ?5
                   WHERE mailbox_id = ?1 AND uid_validity = ?2 AND uid = ?3
-                    AND (op = 'move') = ?4 AND state = 'pending'",
+                    AND op IN (?4, ?6) AND state = 'pending'",
                 params![
                     t.mailbox_id,
                     t.uid_validity,
                     t.uid,
-                    p.op == ActionOp::Move,
-                    at
+                    p.op.as_str(),
+                    at,
+                    p.op.opposite().as_str()
                 ],
             )
             .map_err(db_err)?;
@@ -249,8 +320,8 @@ impl Store {
                 ],
             )
             .map_err(db_err)?;
-            if p.op != ActionOp::Move {
-                set_seen(&tx, &t.eml_id, p.op == ActionOp::Seen)?;
+            if let Some((bit, on)) = p.op.flag() {
+                set_flag(&tx, &t.eml_id, bit, on)?;
             }
         }
         let quick = match p.action {
@@ -285,6 +356,34 @@ impl Store {
             )
             .map(|n| n > 0)
             .map_err(db_err)
+    }
+
+    /// Lida ou não lida numa conta POP3: só aqui, o servidor não guarda isso.
+    /// Não lida vale para a última recebida. Devolve se algo mudou.
+    pub fn pop3_set_seen(&mut self, conversation_id: i64, seen: bool) -> Result<bool, CoreError> {
+        let tx = self.conn.transaction().map_err(db_err)?;
+        let n = tx
+            .execute(
+                "UPDATE pop3_messages SET seen = ?2
+                  WHERE seen <> ?2 AND eml_id IN (
+                        SELECT m.eml_id FROM messages m
+                         WHERE m.conversation_id = ?1 AND m.eml_id IS NOT NULL AND m.is_sent = 0
+                         ORDER BY m.sent_at DESC, m.id DESC LIMIT CASE WHEN ?2 THEN -1 ELSE 1 END)",
+                params![conversation_id, seen],
+            )
+            .map_err(db_err)?;
+        if n > 0 {
+            tx.execute(
+                "UPDATE conversations SET unread = (SELECT count(*) FROM messages m
+                         JOIN pop3_messages p ON p.eml_id = m.eml_id
+                        WHERE m.conversation_id = ?1 AND m.is_sent = 0 AND p.seen = 0)
+                  WHERE id = ?1",
+                [conversation_id],
+            )
+            .map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(n > 0)
     }
 
     pub fn message_conversation(&self, message_id: i64) -> Result<i64, CoreError> {
@@ -448,8 +547,8 @@ impl Store {
                 params![r.id, code, now()],
             )
             .map_err(db_err)?;
-            if r.op != ActionOp::Move {
-                set_seen(&tx, &r.eml_id, r.op == ActionOp::Unseen)?;
+            if let Some((bit, on)) = r.op.flag() {
+                set_flag(&tx, &r.eml_id, bit, !on)?;
             }
         }
         tx.commit().map_err(db_err)
@@ -468,11 +567,16 @@ impl Store {
     }
 }
 
-fn set_seen(tx: &rusqlite::Transaction<'_>, eml_id: &str, seen: bool) -> Result<(), CoreError> {
+fn set_flag(
+    tx: &rusqlite::Transaction<'_>,
+    eml_id: &str,
+    bit: u8,
+    on: bool,
+) -> Result<(), CoreError> {
     tx.execute(
-        "UPDATE message_locations SET flags = CASE WHEN ?2 THEN flags | 1 ELSE flags & ~1 END
+        "UPDATE message_locations SET flags = CASE WHEN ?3 THEN flags | ?2 ELSE flags & ~?2 END
           WHERE eml_id = ?1",
-        params![eml_id, seen],
+        params![eml_id, bit, on],
     )
     .map_err(db_err)?;
     Ok(())
@@ -523,7 +627,7 @@ mod tests {
     #[test]
     fn gmail_message_is_acted_on_once_and_archive_goes_to_all_mail() {
         let (mut s, conv, _, dir) = gmail();
-        let plan = |s: &Store, a| s.action_plan(conv, a, None).unwrap().unwrap();
+        let plan = |s: &Store, a| s.action_plan(conv, a, None, None).unwrap().unwrap();
         for a in [ConversationAction::Read, ConversationAction::Trash] {
             let p = plan(&s, a);
             assert_eq!(
@@ -551,15 +655,75 @@ mod tests {
     }
 
     #[test]
+    fn gmail_move_keeps_other_labels_and_star_does_not_cancel_read() {
+        let (mut s, conv, eml, dir) = gmail();
+        let to = |s: &Store, id| {
+            s.action_plan(conv, ConversationAction::Move, None, Some(id))
+                .unwrap()
+                .unwrap()
+        };
+        // Da Caixa de entrada para o marcador novo.
+        s.conn
+            .execute(
+                "INSERT INTO mailboxes(id, account_id, name, selectable, uid_validity)
+                 VALUES (5, ?1, 'Outro', 1, 7)",
+                [ACC],
+            )
+            .unwrap();
+        let p = to(&s, 5);
+        assert_eq!((p.destination, p.targets.len()), (Some(5), 1));
+        assert_eq!(p.targets[0].mailbox_id, 2);
+        // Lixeira e "Todos" não são destino desta ação.
+        assert_eq!(to(&s, 4).destination, None);
+        assert_eq!(to(&s, 1).destination, None);
+        // Fora da Caixa de entrada: só acrescenta, a partir de "Todos".
+        s.conn
+            .execute_batch(
+                "UPDATE message_locations SET remote_state = 'gone' WHERE mailbox_id = 2",
+            )
+            .unwrap();
+        assert_eq!(to(&s, 5).targets[0].mailbox_id, 1);
+        assert!(to(&s, 3).targets.is_empty(), "já tem o marcador");
+
+        // Estrela e lida são decisões separadas.
+        for a in [ConversationAction::Read, ConversationAction::Star] {
+            let p = s.action_plan(conv, a, None, None).unwrap().unwrap();
+            assert_eq!(p.targets.len(), 1);
+            s.actions_enqueue(&p, 0).unwrap();
+        }
+        assert!(s.conversation_get(conv).unwrap().starred);
+        let rows = s.actions_claim(ACC, 1).unwrap();
+        assert_eq!(rows.len(), 2);
+        // Recusada pelo servidor: a estrela some, a lida fica.
+        let star: Vec<_> = rows
+            .iter()
+            .filter(|r| r.op == ActionOp::Star)
+            .cloned()
+            .collect();
+        s.actions_fail(&star, "protocol").unwrap();
+        assert!(!s.conversation_get(conv).unwrap().starred);
+        let flags: i64 = s
+            .conn
+            .query_row(
+                "SELECT flags FROM message_locations WHERE eml_id = ?1 LIMIT 1",
+                [&eml],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(flags, 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn newer_decision_replaces_the_pending_one_and_recovery_requeues() {
         let (mut s, conv, _, dir) = gmail();
         let read = s
-            .action_plan(conv, ConversationAction::Read, None)
+            .action_plan(conv, ConversationAction::Read, None, None)
             .unwrap()
             .unwrap();
         s.actions_enqueue(&read, 0).unwrap();
         let unread = s
-            .action_plan(conv, ConversationAction::Unread, None)
+            .action_plan(conv, ConversationAction::Unread, None, None)
             .unwrap()
             .unwrap();
         s.actions_enqueue(&unread, 0).unwrap();

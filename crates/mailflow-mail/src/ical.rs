@@ -27,6 +27,8 @@ pub enum Method {
     Reply,
     /// Evento só informativo (sem METHOD, ou PUBLISH): não pede resposta.
     Publish,
+    /// Alguém propõe outro horário a quem organiza.
+    Counter,
 }
 
 impl Method {
@@ -36,16 +38,18 @@ impl Method {
             Method::Cancel => "cancel",
             Method::Reply => "reply",
             Method::Publish => "publish",
+            Method::Counter => "counter",
         }
     }
 
-    /// COUNTER, ADD, REFRESH e DECLINECOUNTER não são tratados.
+    /// ADD, REFRESH e DECLINECOUNTER não são tratados.
     fn parse(s: &str) -> Option<Method> {
         match s.trim().to_ascii_uppercase().as_str() {
             "REQUEST" => Some(Method::Request),
             "CANCEL" => Some(Method::Cancel),
             "REPLY" => Some(Method::Reply),
             "PUBLISH" => Some(Method::Publish),
+            "COUNTER" => Some(Method::Counter),
             _ => None,
         }
     }
@@ -624,7 +628,7 @@ fn build(method: Method, d: &Draft, mut zones: BTreeMap<String, Vec<Observance>>
     };
     let uid = d.uid.clone().filter(|u| !u.is_empty())?;
     let start = at("DTSTART");
-    if start.is_none() && matches!(method, Method::Request | Method::Publish) {
+    if start.is_none() && matches!(method, Method::Request | Method::Publish | Method::Counter) {
         return None;
     }
     let end = at("DTEND").or_else(|| {
@@ -1345,7 +1349,8 @@ mod tests {
         assert_eq!(parse(&[0xff; 5000], None), None);
         assert_eq!(parse(&vec![b'A'; MAX_ICS_BYTES + 1], None), None);
         assert_eq!(parse("BEGIN:X\r\n".repeat(50).as_bytes(), None), None);
-        assert!(cal("COUNTER", "", "DTSTART:20261221T100000Z\r\n").is_none());
+        assert!(cal("DECLINECOUNTER", "", "DTSTART:20261221T100000Z\r\n").is_none());
+        assert!(cal("COUNTER", "", "SUMMARY:sem data\r\n").is_none());
         assert!(cal("REQUEST", "", "SUMMARY:sem data\r\n").is_none());
         assert!(cal("REQUEST", "", "DTSTART:20261341T990000Z\r\n").is_none());
         // Sem METHOD: informativo. Com method= no Content-Type, vale ele.

@@ -24,7 +24,7 @@ A Agenda e o cartão de convite da Fase 0 usavam dados sintéticos. Faltava ler 
 ## Consequências e limitações
 - De uma série só aparece a próxima ocorrência, recalculada quando as conversas são organizadas. RDATE e frequências abaixo do dia não são lidas. Exceções dentro do mesmo arquivo são ignoradas (as enviadas em mensagem própria valem).
 - A resposta vale para o evento ou a série inteira da mensagem, não para uma data escolhida.
-- COUNTER (proposta de outro horário), ADD, REFRESH e DECLINECOUNTER são ignorados sem aviso no cartão; a mensagem continua na conversa e no original. O ADR 0004 previa um aviso: pendente.
+- COUNTER (proposta de outro horário) aparece como aviso na conversa, com quem propôs e o horário; não muda o evento nem responde. ADD, REFRESH e DECLINECOUNTER são ignorados sem aviso; a mensagem continua na conversa e no original.
 - O remetente do e-mail não é autenticado pelo app (SPF/DKIM ficam com o provedor). Quem falsificar o endereço do organizador pode alterar o convite, como em outros leitores.
 - Convites em conversas só de Spam ou Lixeira não aparecem na Agenda.
 - Sem CalDAV: aceitar aqui não cria o evento no Google Agenda nem em outro calendário.

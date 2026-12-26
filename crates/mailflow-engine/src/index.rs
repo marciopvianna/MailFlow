@@ -42,6 +42,10 @@ pub struct IndexReport {
 
 fn extract_row(e: mime::Extracted) -> ExtractRow {
     let s = e.summary;
+    let from = s
+        .from
+        .as_ref()
+        .map(|a| a.name.clone().unwrap_or_else(|| a.email.clone()));
     ExtractRow {
         message_id: s.message_id,
         in_reply_to: s.in_reply_to,
@@ -59,7 +63,10 @@ fn extract_row(e: mime::Extracted) -> ExtractRow {
         snippet: e.snippet,
         attachment: e.first_attachment,
         has_attachments: s.has_attachments || e.attachments > 0,
-        calendar: e.calendar.as_ref().and_then(calendar::part),
+        calendar: e
+            .calendar
+            .as_ref()
+            .and_then(|c| calendar::part(c, from.as_deref())),
     }
 }
 

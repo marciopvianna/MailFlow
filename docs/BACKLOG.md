@@ -59,7 +59,7 @@ Fora da Fase 1, de propósito: Contatos (Fase 3, precisa de contas reais); migra
 | 3.6 | **Assinatura por conta** em Configurações → Contas, aplicada a todo e-mail enviado (texto e HTML formal). Pedido do usuário em 2026-12-18 | P1 | M | Feito: texto simples (depois de `-- `) ou HTML colado (envio multipart/alternative, versão texto derivada, pré-visualização isolada) |
 | 3.7 | Compositor: responder, responder a todos, encaminhar, anexos, rascunhos | P0 | G | Feito (ADR 0012 e 0015). Mensagem nova e Cco testados só contra o GreenMail |
 | 3.8 | Busca FTS sobre mensagens reais | P0 | M | Feito: operadores, escopo por conta/pasta, trecho com os termos marcados (ADR 0013) |
-| 3.9 | Convites `.ics` reais, Agenda real e REPLY (ADR 0004) | P1 | G | Feito (ADR 0014). Resposta testada só contra o GreenMail; aviso de COUNTER pendente |
+| 3.9 | Convites `.ics` reais, Agenda real e REPLY (ADR 0004) | P1 | G | Feito (ADR 0014). Resposta testada só contra o GreenMail; aviso de outro horário proposto (COUNTER) feito |
 | 3.10 | Contatos a partir das mensagens | P2 | M | Feito (ADR 0016) |
 | 3.11 | Fixar, acompanhar e mover conversas para pastas do app, também arrastando | P1 | M | Feito; só local. Mover e marcar no servidor: Fase 4 |
 | 3.12 | Salvar anexos recebidos | P0 | P | Feito. Abrir direto do app: fora de propósito, o usuário salva e abre |
@@ -68,7 +68,7 @@ Fora da Fase 1, de propósito: Contatos (Fase 3, precisa de contas reais); migra
 | 3.15 | Contador de conversas não lidas ao lado de "Conversas", como na Agenda. Pedido do usuário em 2026-12-19 | P1 | P | Feito: mesma contagem do filtro "Não lidas", todas as contas; "999+" acima disso |
 | 3.16 | Subpastas, até cinco níveis; a pasta mostra também o que está nas de dentro. Pedido do usuário em 2026-12-19 | P1 | M | Feito |
 | 3.17 | Filtros da lista num botão dentro da busca e pastas no título, sempre em uma linha; a última escolha fica guardada. Pedido do usuário em 2026-12-19 | P1 | M | Feito (ideia C do mockup) |
-| 3.18 | Excluir pasta personalizada (as conversas continuam) | P2 | P | A fazer |
+| 3.18 | Excluir pasta personalizada (as conversas continuam) | P2 | P | Feito; as subpastas vão junto, com aviso antes |
 
 Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-18), só leitura; conferência por contagens e pela própria interface, sem copiar conteúdo para o repositório.
 
@@ -81,10 +81,11 @@ Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-1
 | 4.8 | Remover a conta local de importados pela interface | P2 | P | Feito como "Tirar da lista", sem apagar arquivos; vale também para contas desconectadas (ADR 0025) |
 | 4.9 | Investigar a alta provável de memória na Fase 4 | P1 | P | Medido: cerca de 5 MB a mais que na Fase 3, 124 MB em repouso no cenário pequeno (PERFORMANCE.md). Causa não isolada; reduzir: a fazer |
 | 4.4 | Backup no Google Drive (OAuth, envio retomável, conferência) | P0 | G | Feito e testado contra um Drive simulado (ADR 0021); falta validar com credencial e conta reais |
-| 4.5 | Ações no servidor: marcar lida, arquivar, mover, excluir para a Lixeira | P1 | G | Feito, inclusive excluir uma só mensagem; testado no GreenMail e na janela (ADR 0019). Falta validar em conta real. Estrela e mover para marcador do servidor: a fazer |
-| 4.10 | Trazer marcas mudadas em outro aparelho, com CONDSTORE | P1 | M | Feito para lida e não lida, testado no GreenMail; falta conta real. Estrela: a fazer |
+| 4.5 | Ações no servidor: marcar lida, arquivar, mover, excluir para a Lixeira | P1 | G | Feito, inclusive excluir uma só mensagem; testado no GreenMail e na janela (ADR 0019). Estrela e mover para pasta ou marcador do servidor: feitos, testados no GreenMail. Falta validar em conta real |
+| 4.10 | Trazer marcas mudadas em outro aparelho, com CONDSTORE | P1 | M | Feito para lida e não lida, testado no GreenMail; falta conta real |
 | 4.11 | Indicar a pasta de Lixeira ou Arquivo quando o servidor não informa | P1 | P | Feito em Configurações, na conta; testado no GreenMail (ADR 0025) |
 | 4.12 | Conta removida e adicionada de novo repete as conversas na lista | P2 | M | Feito: a mesma caixa volta para a mesma conta (ADR 0025) |
+| 4.14 | Mensagens de conta POP3 eram baixadas e guardadas, mas não apareciam nas conversas | P0 | P | Corrigido; o teste no GreenMail agora confere a conversa, não só o arquivo. As já baixadas aparecem na próxima organização |
 | 4.13 | Duas aparências corporativas, claras e escuras | P2 | P | Feito: Grafite e gelo, Pinho e latão (ADR 0020) |
 | 4.6 | Política de retenção: remover do servidor só com backup verificado e chave confirmada (spec §9) | P0 | G | Feito, desligado por padrão, testado só no GreenMail (ADR 0022). Bloqueado no Gmail até haver uma conta de teste |
 | 4.7 | Exportar `.eml` em aberto; restaurar só uma conta ou conversa | P2 | M | Feito (ADR 0023) |

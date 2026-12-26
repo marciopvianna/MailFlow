@@ -49,6 +49,11 @@ pub enum ConversationAction {
     Archive,
     Trash,
     Restore,
+    /// Estrela na mensagem mais nova; `Unstar` tira de todas.
+    Star,
+    Unstar,
+    /// Para uma pasta ou marcador do servidor escolhido pelo usuário.
+    Move,
 }
 
 /// Página de resultados com cursor opaco para a próxima página.
@@ -97,6 +102,8 @@ pub enum ConversationFilter {
     Attachment,
     /// Tiradas da lista com "Arquivar"; nos outros filtros não aparecem.
     Archived,
+    /// Alguma mensagem com estrela no servidor.
+    Starred,
 }
 
 impl ConversationFilter {
@@ -108,6 +115,7 @@ impl ConversationFilter {
             ConversationFilter::FollowUp => "follow_up",
             ConversationFilter::Attachment => "attachment",
             ConversationFilter::Archived => "archived",
+            ConversationFilter::Starred => "starred",
         }
     }
 
@@ -119,6 +127,7 @@ impl ConversationFilter {
             ConversationFilter::FollowUp,
             ConversationFilter::Attachment,
             ConversationFilter::Archived,
+            ConversationFilter::Starred,
         ]
         .into_iter()
         .find(|f| f.as_str() == s)
@@ -191,6 +200,8 @@ pub struct ConversationSummary {
     pub has_attachment: bool,
     pub folder_id: Option<i64>,
     pub msg_count: u32,
+    #[serde(default)]
+    pub starred: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -281,6 +292,18 @@ pub struct MessageItem {
     /// A mensagem é a resposta de alguém a um convite.
     #[serde(default)]
     pub invite_reply: Option<Attendee>,
+    /// A mensagem propõe outro horário para uma reunião.
+    #[serde(default)]
+    pub invite_counter: Option<InviteCounter>,
+}
+
+/// Contraproposta de horário (iTIP COUNTER). Só mostrada: quem organiza
+/// decide no próprio calendário.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct InviteCounter {
+    pub name: String,
+    pub starts_at: i64,
+    pub all_day: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -409,6 +432,7 @@ pub struct FilterCounts {
     pub follow_up: u32,
     pub attachment: u32,
     pub archived: u32,
+    pub starred: u32,
 }
 
 /// Limites da largura da lista escolhida pelo usuário.

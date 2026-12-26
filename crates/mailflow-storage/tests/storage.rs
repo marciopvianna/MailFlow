@@ -91,8 +91,8 @@ fn migrations_are_idempotent() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("m.sqlite3");
     let _ = std::fs::remove_file(&path);
-    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 16);
-    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 16);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 17);
+    assert_eq!(Store::open(&path).unwrap().schema_version().unwrap(), 17);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -228,7 +228,7 @@ fn search_finds_titles_ignoring_case_and_accents() {
 
 #[test]
 fn folder_rules() {
-    let s = seeded(1_000);
+    let mut s = seeded(1_000);
     let f = s.folder_create("  Fornecedores ", None).unwrap();
     assert_eq!(f.name, "Fornecedores");
     assert!(
@@ -250,6 +250,26 @@ fn folder_rules() {
             .iter()
             .any(|f| f.name == "Parceiros")
     );
+
+    // Excluir leva as subpastas e solta as conversas.
+    let sub = s.folder_create("Norte", Some(f.id)).unwrap();
+    let c = s
+        .conversations_list(&ConversationQuery {
+            limit: 1,
+            ..Default::default()
+        })
+        .unwrap()
+        .items
+        .remove(0);
+    let into = |id| mailflow_core::ConversationPatch {
+        folder_id: Some(Some(id)),
+        ..Default::default()
+    };
+    s.conversation_update(c.id, &into(sub.id)).unwrap();
+    assert_eq!(s.folder_delete(f.id).unwrap(), (2, 1));
+    assert_eq!(s.conversation_get(c.id).unwrap().folder_id, None);
+    assert!(s.folder_delete(f.id).is_err());
+    assert!(s.folders_list().unwrap().iter().all(|x| x.id != sub.id));
 }
 
 #[test]
