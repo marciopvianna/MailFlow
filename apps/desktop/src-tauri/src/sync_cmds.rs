@@ -412,6 +412,19 @@ fn run_once(st: &AppState, s: &SyncState) -> Result<Report, &'static str> {
     .map_err(|e| e.code())
 }
 
+/// Uma rodada sem janela. Devolve as contas que receberam mensagens.
+#[cfg(target_os = "android")]
+pub fn run_headless(st: &AppState) -> Vec<String> {
+    let Ok(s) = state_of(st) else {
+        return Vec::new();
+    };
+    let result = run_once(st, &s);
+    let _ = with_store(st, |s| s.sync_finish(result.as_ref().err().copied()));
+    result
+        .map(|r| r.accounts.into_iter().collect())
+        .unwrap_or_default()
+}
+
 /// Uma rodada inteira. Devolve se vieram mensagens novas.
 fn round(app: &AppHandle) -> bool {
     let st = app.state::<AppState>();

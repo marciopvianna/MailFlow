@@ -100,5 +100,17 @@ Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-1
 | 5.5 | Tela Dispositivos: começar, entrar, chave, retirar, sair | P0 | M | Feito |
 | 5.6 | Dois computadores de verdade e Drive real | P0 | P | **Pendente do usuário** |
 
-## Fases 6–7
+## Fase 6 — Android (iniciada em 2026-12-26 por autorização do usuário, sem os gates)
+
+| # | Item | P | Tam. | Estado |
+|---|---|---|---|---|
+| 6.1 | Tela de uma coluna, cofre no Keystore, anexos e certificados (ADR 0024) | P0 | G | Feito |
+| 6.2 | Receber com o app fechado, congelado ou fora da tela (ADR 0027) | P0 | G | Feito, testado no emulador |
+| 6.3 | Avisos de mensagem nova, sem assunto, desligados por padrão | P1 | M | Feito, testado no emulador |
+| 6.4 | Backup e restauração em parte pelo Google Drive | P1 | M | Feito; login e Drive reais não testados |
+| 6.5 | Apagar cópias de anexos que nenhum rascunho usa | P2 | P | Feito |
+| 6.6 | Importar, exportar e backup em pasta pelo celular | P2 | M | Não feito: depende do seletor de pastas do Android |
+| 6.7 | Uso num celular de verdade, com a sincronização entre ele e o computador | P0 | P | **Pendente do usuário** |
+
+## Fase 7
 Ver ROADMAP.md.

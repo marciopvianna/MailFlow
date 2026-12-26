@@ -32,7 +32,7 @@ const SYNC_EVERY_SECS: i64 = 15 * 60;
 
 pub type VaultCell = Arc<OnceLock<Result<Vault, VaultError>>>;
 
-fn now() -> i64 {
+pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -537,6 +537,23 @@ pub fn spawn_index(app: &AppHandle, engine: &Engine, busy: &Busy, id: &str) {
     });
 }
 
+/// Conta com erro de senha ou certificado não fica tentando sozinha.
+pub fn needs_user(error: Option<&str>) -> bool {
+    matches!(error, Some("auth" | "missing_secret" | "certificate"))
+}
+
+/// Espera as conversas da conta ficarem prontas, até 2 min.
+#[cfg(target_os = "android")]
+pub async fn index_finished(busy: &Busy, id: &str) {
+    let key = format!("index:{id}");
+    for _ in 0..600 {
+        if !busy.contains(&key) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
 /// Organiza as conversas assim que a conta estiver livre (ex.: logo depois
 /// de um envio, para a mensagem aparecer na conversa). Espera até 2 min.
 pub fn spawn_index_soon(app: &AppHandle, engine: &Engine, busy: &Busy, id: &str) {
@@ -781,11 +798,7 @@ pub fn start_background(app: &AppHandle) {
                     let _ = handle.emit("mail_queue_done", (id, &r));
                 }
                 let stale = a.last_sync_at.is_none_or(|t| now() - t >= SYNC_EVERY_SECS);
-                // Conta com erro de senha não fica tentando sozinha.
-                let blocked = matches!(
-                    a.last_error.as_deref(),
-                    Some("auth" | "missing_secret" | "certificate")
-                );
+                let blocked = needs_user(a.last_error.as_deref());
                 if !blocked && engine.has_due_actions(id, now()).unwrap_or(false) {
                     run_actions(&handle, &engine, &busy, id).await;
                 }

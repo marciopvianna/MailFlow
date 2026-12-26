@@ -122,6 +122,13 @@ fn clamp_list_width(w: u32) -> u32 {
     w.clamp(*LIST_WIDTH_RANGE.start(), *LIST_WIDTH_RANGE.end())
 }
 
+/// Mensagens novas para o aviso do Android.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Unnoticed {
+    pub count: u32,
+    pub senders: Vec<String>,
+}
+
 impl Store {
     pub fn accounts_list(&self) -> Result<Vec<Account>, CoreError> {
         let mut stmt = self
@@ -153,6 +160,53 @@ impl Store {
             .prepare_cached("SELECT count(*) FROM conversations WHERE hidden = 0 AND unread > 0 AND (archived_through IS NULL OR archived_through < last_at)")
             .and_then(|mut s| s.query_row([], |r| r.get(0)))
             .map_err(db_err)
+    }
+
+    /// Mensagens recebidas ainda não avisadas: quantidade e até `names`
+    /// remetentes, das mais novas. Só conversas não lidas e visíveis; e-mail
+    /// com data anterior a `since` (histórico que acabou de baixar) não conta.
+    /// Marca tudo como avisado. Na primeira vez só marca.
+    pub fn take_unnoticed(&self, since: i64, names: usize) -> Result<Unnoticed, CoreError> {
+        let mark: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'noticed_through'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(db_err)?;
+        let mut out = Unnoticed::default();
+        if let Some(mark) = mark {
+            let mut stmt = self
+                .conn
+                .prepare_cached(
+                    "SELECT m.sender FROM messages m JOIN conversations c ON c.id = m.conversation_id
+                     WHERE m.id > ?1 AND m.is_sent = 0 AND m.sent_at >= ?2 AND c.hidden = 0 AND c.unread > 0
+                       AND (c.archived_through IS NULL OR c.archived_through < c.last_at)
+                     ORDER BY m.id DESC",
+                )
+                .map_err(db_err)?;
+            let rows = stmt
+                .query_map([mark, since], |r| r.get::<_, String>(0))
+                .map_err(db_err)?;
+            for name in rows {
+                let name = name.map_err(db_err)?;
+                out.count += 1;
+                if out.senders.len() < names && !out.senders.contains(&name) {
+                    out.senders.push(name);
+                }
+            }
+        }
+        self.conn
+            .execute(
+                "INSERT INTO settings(key, value)
+                 VALUES ('noticed_through', (SELECT COALESCE(max(id), 0) FROM messages))
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [],
+            )
+            .map_err(db_err)?;
+        Ok(out)
     }
 
     /// Condições de conta, pasta e pasta do servidor, sem o filtro.

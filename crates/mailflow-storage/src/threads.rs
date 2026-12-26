@@ -960,6 +960,37 @@ mod tests {
     }
 
     #[test]
+    fn notices_count_only_what_arrived_since_the_last_one() {
+        let (mut s, e, dir) = store_with_eml(5);
+        let ui = s.ui_account_for_mail(ACC, "Conta", "a@x.org").unwrap();
+        let apply = |s: &mut Store, plans: &[ConvPlan]| s.threads_apply(ui, plans).unwrap();
+        let count = |s: &Store| s.take_unnoticed(10, 4).unwrap().count;
+        let base = conv("k1", vec![msg(&e[0], 20)]);
+        apply(&mut s, std::slice::from_ref(&base));
+        // Primeira vez: só marca o que já estava aqui.
+        assert_eq!(count(&s), 0);
+
+        let mut sent = msg(&e[1], 22);
+        sent.is_sent = true;
+        let mut read = conv("k3", vec![msg(&e[3], 24)]);
+        read.unread = 0;
+        let plans = [
+            conv("k1", vec![msg(&e[0], 20), msg(&e[2], 21), sent]),
+            read,
+            // Histórico que só agora foi baixado.
+            conv("k4", vec![msg(&e[4], 5)]),
+        ];
+        apply(&mut s, &plans);
+        let n = s.take_unnoticed(10, 4).unwrap();
+        assert_eq!((n.count, n.senders), (1, vec!["Ana".to_string()]));
+        // Avisado uma vez, não volta, nem ao reorganizar.
+        assert_eq!(count(&s), 0);
+        apply(&mut s, &plans);
+        assert_eq!(count(&s), 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn apply_is_idempotent_keeps_user_state_and_cleans_search() {
         let (mut s, e, dir) = store_with_eml(3);
         let ui = s.ui_account_for_mail(ACC, "Conta", "a@x.org").unwrap();

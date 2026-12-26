@@ -3,6 +3,7 @@
 //! O login acontece no navegador do usuário. Credencial e token ficam no
 //! cofre do SO, sob o identificador do backup, e nunca atravessam o IPC.
 
+#[cfg(not(target_os = "android"))]
 use std::io::Read;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -94,16 +95,32 @@ fn pick_client(app: &AppHandle) -> Res<Option<Client>> {
         .dialog()
         .file()
         .set_title("Arquivo da credencial do Google")
-        .add_filter("Credencial (JSON)", &["json"])
+        // O Android filtra por tipo, e muitos provedores não conhecem o do JSON.
+        .add_filter(
+            "Credencial (JSON)",
+            if cfg!(target_os = "android") {
+                &[]
+            } else {
+                &["json"]
+            },
+        )
         .blocking_pick_file();
-    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
-        return Ok(None);
+    const MAX: u64 = 64 * 1024;
+    let Some(file) = picked else { return Ok(None) };
+    #[cfg(target_os = "android")]
+    let text = crate::android::read_text(app, file, MAX).ok();
+    #[cfg(not(target_os = "android"))]
+    let text = {
+        let Ok(path) = file.into_path() else {
+            return Ok(None);
+        };
+        let mut text = String::new();
+        std::fs::File::open(path)
+            .and_then(|f| f.take(MAX).read_to_string(&mut text))
+            .ok()
+            .map(|_| text)
     };
-    let mut text = String::new();
-    std::fs::File::open(path)
-        .and_then(|f| f.take(64 * 1024).read_to_string(&mut text))
-        .ok()
-        .and_then(|_| Client::from_google_file(&text))
+    text.and_then(|t| Client::from_google_file(&t))
         .map(Some)
         .ok_or_else(|| {
             CmdError::new(
@@ -195,7 +212,11 @@ fn open_browser(url: &str) -> bool {
         };
         r as usize > 32
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "android")]
+    {
+        crate::android::browse(url)
+    }
+    #[cfg(not(any(windows, target_os = "android")))]
     {
         std::process::Command::new("xdg-open")
             .arg(url)

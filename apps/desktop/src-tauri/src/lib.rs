@@ -2,6 +2,7 @@
 
 #[cfg(target_os = "android")]
 mod android;
+mod background;
 mod backup_cmds;
 mod commands;
 mod compose_cmds;
@@ -21,7 +22,7 @@ use std::time::{Duration, Instant};
 use mailflow_engine::Engine;
 use mailflow_storage::Store;
 use mailflow_storage::eml::{RecoveryMode, RecoveryReport};
-use mailflow_storage::profile::{self, Inputs, Profile};
+use mailflow_storage::profile::Profile;
 use tauri::{Emitter, Manager, RunEvent};
 
 /// Marca de execução: se existir ao abrir, o último encerramento não foi limpo
@@ -148,35 +149,9 @@ fn fatal(msg: &str) -> ! {
     std::process::exit(1);
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    let started = Instant::now();
-    #[cfg(target_os = "android")]
-    let files = android::init().unwrap_or_else(|| fatal("sistema Android indisponível."));
-    #[cfg(target_os = "android")]
-    let inputs = Inputs {
-        env: &|k| (k == "XDG_DATA_HOME").then(|| files.clone().into_os_string()),
-        exe_dir: None,
-    };
-    #[cfg(not(target_os = "android"))]
-    let inputs = Inputs::system();
-    let location = profile::resolve(&inputs)
-        .unwrap_or_else(|e| fatal(&format!("não foi possível decidir a pasta de dados ({e}).")));
-    let profile = Profile::open(location).unwrap_or_else(|e| fatal(&format!("{e}.")));
+/// Estado do app, igual com a janela aberta ou na sincronização em segundo plano.
+fn app_state(profile: Profile, store: Store, started: Instant) -> AppState {
     let root = profile.location.root.clone();
-
-    let marker = root.join(RUNNING_MARKER);
-    let mode = if marker.exists() {
-        RecoveryMode::Full
-    } else {
-        RecoveryMode::Quick
-    };
-    if let Err(e) = File::create(&marker) {
-        eprintln!("MailFlow: marca de execução não criada ({})", e.kind());
-    }
-
-    let store = Store::open(&profile.location.database_path())
-        .unwrap_or_else(|e| fatal(&format!("não foi possível abrir o banco local ({e}).")));
     let bench = if std::env::var_os("MAILFLOW_BENCH").is_some() {
         OpenOptions::new()
             .create(true)
@@ -195,7 +170,7 @@ pub fn run() {
         root.clone(),
         Arc::new(mail_cmds::VaultSecrets(Arc::clone(&vault))),
     );
-    let state = AppState {
+    AppState {
         store,
         profile,
         recovery: Arc::new(Mutex::new(None)),
@@ -211,7 +186,35 @@ pub fn run() {
         import: import_cmds::ImportState::default(),
         export: export_cmds::ExportState::default(),
         sync: sync_cmds::SyncRun::default(),
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let started = Instant::now();
+    #[cfg(target_os = "android")]
+    let location = android::location().unwrap_or_else(|| fatal("sistema Android indisponível."));
+    #[cfg(not(target_os = "android"))]
+    let location = mailflow_storage::profile::resolve(&mailflow_storage::profile::Inputs::system())
+        .unwrap_or_else(|e| fatal(&format!("não foi possível decidir a pasta de dados ({e}).")));
+    let profile = background::open_profile(location).unwrap_or_else(|e| fatal(&format!("{e}.")));
+    let root = profile.location.root.clone();
+
+    let marker = root.join(RUNNING_MARKER);
+    let mode = if marker.exists() {
+        RecoveryMode::Full
+    } else {
+        RecoveryMode::Quick
     };
+    if let Err(e) = File::create(&marker) {
+        eprintln!("MailFlow: marca de execução não criada ({})", e.kind());
+    }
+
+    let store = Store::open(&profile.location.database_path())
+        .unwrap_or_else(|e| fatal(&format!("não foi possível abrir o banco local ({e}).")));
+    #[cfg(target_os = "android")]
+    android::drop_unused_copies(&store, &root.join("cache"));
+    let state = app_state(profile, store, started);
 
     let app = tauri::Builder::default()
         // Diálogo de arquivos só pelo backend (attachments_pick): a capability
@@ -258,6 +261,8 @@ pub fn run() {
                     finish_selftest(&h, false, true);
                 });
             }
+            #[cfg(target_os = "android")]
+            background::app_ready(app.handle());
             if app.state::<AppState>().selftest.is_none() {
                 mail_cmds::start_background(app.handle());
                 backup_cmds::start_background(app.handle());
@@ -399,6 +404,8 @@ pub fn run() {
             sync_cmds::sync_clear_conflicts,
             sync_cmds::sync_revoke,
             sync_cmds::sync_receive_here,
+            background::background_get,
+            background::background_set,
             commands::selftest_info,
             commands::selftest_canary,
             commands::selftest_finish,

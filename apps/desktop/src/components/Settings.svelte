@@ -4,6 +4,8 @@
   import {
     MAIL_CHANGE_EVENTS,
     appInfo,
+    backgroundGet,
+    backgroundSet,
     backupStatus,
     syncStatus,
     errorMessage,
@@ -12,6 +14,7 @@
     storageStatus,
     vaultStatus,
     type AppInfo,
+    type BackgroundState,
     type BackupStatus,
     type SyncStatus,
     type Density,
@@ -104,7 +107,27 @@
     !sync?.state ? 'Só este dispositivo' : sync.state.last_error ? 'Precisa de você' : sync.running ? 'Em andamento' : `${sync.devices.filter((d) => !d.revoked).length} na sincronização`,
   );
 
-  type Section = 'accounts' | 'look' | 'storage' | 'backup' | 'devices' | 'import' | 'privacy' | 'about';
+  let background = $state<BackgroundState | null>(null);
+  let backgroundError = $state('');
+  async function loadBackground() {
+    if (!ANDROID) return;
+    try {
+      background = await backgroundGet();
+    } catch (e) {
+      backgroundError = errorMessage(e);
+    }
+  }
+  async function setBackground(on: boolean) {
+    backgroundError = '';
+    try {
+      await backgroundSet(on);
+    } catch (e) {
+      backgroundError = errorMessage(e);
+    }
+    await loadBackground();
+  }
+
+  type Section = 'accounts' | 'notices' | 'look' | 'storage' | 'backup' | 'devices' | 'import' | 'privacy' | 'about';
   let section = $state<Section>('accounts');
   let body = $state<HTMLDivElement>();
   let changing = $state(false);
@@ -112,6 +135,7 @@
   const used = $derived(storage ? storage.eml.bytes + storage.database_bytes : 0);
   const menu = $derived((<[Section, IconName, string, string][]>[
     ['accounts', 'mail', 'Contas', accounts === 0 ? 'Nenhuma conta conectada' : attention ? 'Uma conta precisa de você' : accounts === 1 ? '1 conta, tudo em dia' : `${accounts} contas, tudo em dia`],
+    ['notices', 'bell', 'Avisos', background?.enabled ? 'A cada 15 minutos, mais ou menos' : 'Desligados'],
     ['look', 'theme', 'Aparência', `${PALETTES.find(([v]) => v === settings.palette)![1]}, ${THEMES.find(([v]) => v === settings.theme)![1].toLowerCase()}`],
     ['storage', 'disk', 'Armazenamento', storage ? `${fileSize(used)} neste ${DEVICE}` : 'Pasta de dados'],
     ['backup', 'shield', 'Backup', backupState],
@@ -119,8 +143,8 @@
     ['import', 'save', 'Importar e exportar', 'EML, MBOX e Thunderbird'],
     ['privacy', 'lock', 'Privacidade', 'Senhas no cofre do sistema'],
     ['about', 'info', 'Sobre', info ? `Versão ${info.version}` : 'MailFlow'],
-    // Dependem de escolher pastas do sistema, o que no Android ainda não existe aqui.
-  ]).filter(([s]) => !ANDROID || (s !== 'backup' && s !== 'import')));
+    // Importar e exportar dependem de escolher pastas do sistema, o que no Android ainda não existe aqui.
+  ]).filter(([s]) => s !== (ANDROID ? 'import' : 'notices')));
 
   function go(s: Section) {
     section = s;
@@ -227,6 +251,7 @@
     void loadStorage();
     void loadBackup();
     void loadSync();
+    void loadBackground();
     loadInfo();
     // Sincronizar, enviar ou mudar contas altera contagens de .eml e o resumo.
     const un = MAIL_CHANGE_EVENTS.map((ev) =>
@@ -240,6 +265,9 @@
     return () => un.forEach((p) => p.then((f) => f()));
   });
 </script>
+
+<!-- A permissão de avisos é respondida numa janela do Android, fora daqui. -->
+<svelte:window onfocus={() => void loadBackground()} />
 
 {#snippet thumb(v: Theme, palette: Palette)}
   <!-- Miniatura com os tokens reais do tema e das cores indicados. -->
@@ -271,6 +299,16 @@
   <div class="sb" bind:this={body}><div class="sc">
     {#if section === 'accounts'}
       <Accounts />
+    {:else if section === 'notices'}
+      <header class="sh"><div><h2>Avisos</h2><p>Receba mensagens também com o MailFlow fechado.</p></div>
+        {#if background}<button class="rb" class:pri={!background.enabled} onclick={() => void setBackground(!background?.enabled)}>{background.enabled ? 'Desligar' : 'Ligar avisos'}</button>{/if}</header>
+      {#if backgroundError}<p class="bad" role="alert">{backgroundError}</p>{/if}
+      {#if background?.enabled && !background.allowed}
+        <div class="attn"><p><b>O Android está bloqueando os avisos.</b> As mensagens continuam chegando. Para ver os avisos, libere as notificações do MailFlow nas configurações do celular.</p></div>
+      {/if}
+      <div class="rw"><span class="rl">Quando</span><span class="rv">Mais ou menos a cada 15 minutos. O Android decide a hora e pode demorar mais para poupar bateria.</span></div>
+      <div class="rw"><span class="rl">O que aparece</span><span class="rv">A quantidade e quem mandou, nunca o assunto. Com a tela bloqueada, só a quantidade.</span></div>
+      <div class="rw"><span class="rl">Envio</span><span class="rv">O que você mandou sai com o MailFlow aberto.</span></div>
     {:else if section === 'look'}
       <header class="sh"><div><h2>Aparência</h2><p>As mudanças valem na hora.</p></div></header>
       <h3 id="l-tema">Tema</h3>

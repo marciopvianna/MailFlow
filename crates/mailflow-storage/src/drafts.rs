@@ -151,6 +151,25 @@ impl Store {
             .map_err(db_err)
     }
 
+    /// Caminhos dos anexos citados por rascunhos.
+    pub fn draft_files(&self) -> Result<Vec<String>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT attachments_json FROM drafts")
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(db_err)?;
+        let mut out = Vec::new();
+        for json in rows {
+            // Lista ilegível: quem chama não pode concluir que nada é citado.
+            let files: Vec<DraftFile> = serde_json::from_str(&json.map_err(db_err)?)
+                .map_err(|_| CoreError::InvalidInput("rascunho".into()))?;
+            out.extend(files.into_iter().map(|f| f.path));
+        }
+        Ok(out)
+    }
+
     pub fn drafts_list(&self) -> Result<Vec<DraftSummary>, CoreError> {
         let mut stmt = self
             .conn
@@ -248,6 +267,7 @@ mod tests {
         assert_eq!(s.draft_for_conversation(7).unwrap().unwrap(), d);
         assert_eq!(s.draft_for_conversation(8).unwrap(), None);
         assert_eq!(s.message_for_eml("e1").unwrap(), Some(70));
+        assert_eq!(s.draft_files().unwrap(), ["C:/x/nota.pdf", "C:/x/nota.pdf"]);
         let l = s.drafts_list().unwrap();
         assert_eq!(l.len(), 2);
         assert_eq!(

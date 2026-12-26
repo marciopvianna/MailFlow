@@ -34,6 +34,7 @@
     trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
     flag: 'M6 21V4h11l-2 4 2 4H6',
     save: 'M12 4v11M7 11l5 5 5-5M5 20h14',
+    bell: 'M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4',
     sync: 'M20 11a8 8 0 00-14.9-4M4 3v4h4M4 13a8 8 0 0014.9 4M20 21v-4h-4',
   } as const;
 

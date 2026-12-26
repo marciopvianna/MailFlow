@@ -19,7 +19,7 @@ use mailflow_storage::profile::{self, DataMode};
 use mailflow_vault::{SecretKind, SecretRef, Vault};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, FilePath};
 
 use crate::AppState;
 use crate::commands::CmdError;
@@ -323,7 +323,9 @@ pub async fn backup_status(app: AppHandle) -> Res<Status> {
                 .ok()
                 .and_then(|g| g.as_deref().map(shown)),
             previous: profile::previous_root(loc).as_deref().map(shown),
-            can_restore: matches!(loc.mode, DataMode::Standard | DataMode::Custom),
+            // No celular a troca de perfil ainda não foi testada: volta por
+            // conta ou por conversa.
+            can_restore: cfg!(desktop) && matches!(loc.mode, DataMode::Standard | DataMode::Custom),
         })
     })
     .await
@@ -570,6 +572,32 @@ pub async fn backup_key_show(app: AppHandle) -> Res<String> {
 }
 
 /// Salva a chave num arquivo escolhido pelo usuário, fora da pasta do backup.
+fn key_not_saved() -> CmdError {
+    CmdError::new(
+        "local_io",
+        "Não foi possível gravar nesse lugar. Escolha outra pasta.".into(),
+    )
+}
+
+#[cfg(target_os = "android")]
+fn write_key(app: &AppHandle, to: FilePath, _: &BackupTarget, text: &str) -> Res<()> {
+    crate::android::write_out(app, to, text.as_bytes()).map_err(|_| key_not_saved())
+}
+
+#[cfg(not(target_os = "android"))]
+fn write_key(_: &AppHandle, to: FilePath, t: &BackupTarget, text: &str) -> Res<()> {
+    let path = to.into_path().map_err(|_| key_not_saved())?;
+    let folder = Path::new(&t.path).parent().unwrap_or(Path::new(&t.path));
+    if t.kind == TargetKind::Local && path.starts_with(folder) {
+        return Err(CmdError::new(
+            "invalid_input",
+            "Não guarde a chave junto do backup: quem achar a pasta abriria tudo. Escolha outro lugar."
+                .into(),
+        ));
+    }
+    mailflow_storage::eml::write_durable(&path, text.as_bytes()).map_err(|_| key_not_saved())
+}
+
 #[tauri::command]
 pub async fn backup_key_save(app: AppHandle) -> Res<bool> {
     blocking(move || {
@@ -582,17 +610,6 @@ pub async fn backup_key_save(app: AppHandle) -> Res<bool> {
             .set_title("Salvar a chave de recuperação")
             .set_file_name("Chave do backup MailFlow.txt")
             .blocking_save_file();
-        let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
-            return Ok(false);
-        };
-        let folder = Path::new(&t.path).parent().unwrap_or(Path::new(&t.path));
-        if t.kind == TargetKind::Local && path.starts_with(folder) {
-            return Err(CmdError::new(
-                "invalid_input",
-                "Não guarde a chave junto do backup: quem achar a pasta abriria tudo. Escolha outro lugar."
-                    .into(),
-            ));
-        }
         let text = format!(
             "# Chave de recuperação do backup do MailFlow\r\n\
              # Sem ela o backup não abre. Com ela, qualquer pessoa abre.\r\n\
@@ -600,12 +617,8 @@ pub async fn backup_key_save(app: AppHandle) -> Res<bool> {
             t.id,
             key.secret_text()
         );
-        mailflow_storage::eml::write_durable(&path, text.as_bytes()).map_err(|_| {
-            CmdError::new(
-                "local_io",
-                "Não foi possível gravar nesse lugar. Escolha outra pasta.".into(),
-            )
-        })?;
+        let Some(to) = picked else { return Ok(false) };
+        write_key(&app, to, &t, &text)?;
         Ok(true)
     })
     .await

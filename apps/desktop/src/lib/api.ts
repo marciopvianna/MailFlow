@@ -884,3 +884,13 @@ export const syncSetContent = (on: boolean) => invoke<void>('sync_set_content', 
 export const syncClearConflicts = () => invoke<void>('sync_clear_conflicts');
 export const syncRevoke = (device: string) => invoke<void>('sync_revoke', { device });
 export const syncReceiveHere = (account: string) => invoke<void>('sync_receive_here', { account });
+
+// Sincronização com o app fechado e avisos, só no Android (ADR 0027).
+export interface BackgroundState {
+  available: boolean;
+  enabled: boolean;
+  /** O Android deixa o MailFlow mostrar avisos. */
+  allowed: boolean;
+}
+export const backgroundGet = () => invoke<BackgroundState>('background_get');
+export const backgroundSet = (on: boolean) => invoke<void>('background_set', { on });

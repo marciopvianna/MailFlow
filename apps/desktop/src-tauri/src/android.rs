@@ -1,19 +1,139 @@
 //! O que só existe no Android: pasta do app, verificador de certificados do
 //! sistema e arquivos que o diálogo devolve como `content://`.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use jni::objects::{JObject, JString};
-use jni::{JavaVM, jni_sig, jni_str};
+use jni::objects::{JClass, JObject, JString};
+use jni::{Env, JavaVM, jni_sig, jni_str};
+use mailflow_storage::Store;
+use mailflow_storage::profile::{self, DataLocation, Inputs};
 use tauri::AppHandle;
 use tauri_plugin_dialog::FilePath;
 use tauri_plugin_fs::{FsExt, OpenOptions};
 
 use crate::compose_cmds::safe_file_name;
 
+/// Pasta dos dados, na área privada do app.
+pub fn location() -> Option<DataLocation> {
+    let files = init()?;
+    profile::resolve(&Inputs {
+        env: &|k| (k == "XDG_DATA_HOME").then(|| files.clone().into_os_string()),
+        exe_dir: None,
+    })
+    .ok()
+}
+
+/// Chama um método de `Notices` (Background.kt). Threads do Rust não enxergam
+/// as classes do app: o carregador vem do contexto.
+fn notices<T>(
+    f: impl FnOnce(&mut Env<'_>, &JClass<'_>, &JObject<'_>) -> Result<T, jni::errors::Error>,
+) -> Option<T> {
+    let ctx = ndk_context::android_context();
+    // SAFETY: como em `init`.
+    let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) };
+    vm.attach_current_thread(|env| -> Result<T, jni::errors::Error> {
+        // SAFETY: referência global mantida pelo Tauri; não é liberada aqui.
+        let context = unsafe { JObject::from_raw(env, ctx.context().cast()) };
+        let r = (|| {
+            let loader = env
+                .call_method(
+                    &context,
+                    jni_str!("getClassLoader"),
+                    jni_sig!("()Ljava/lang/ClassLoader;"),
+                    &[],
+                )?
+                .l()?;
+            let name = env.new_string("app.mailflow.desktop.Notices")?;
+            let class = env
+                .call_method(
+                    &loader,
+                    jni_str!("loadClass"),
+                    jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
+                    &[(&name).into()],
+                )?
+                .l()?;
+            let class = env.cast_local::<JClass>(class)?;
+            f(env, &class, &context)
+        })();
+        env.exception_clear();
+        r
+    })
+    .ok()
+}
+
+/// 0 = desligado, 1 = ligado sem permissão de aviso, 2 = ligado.
+pub fn notices_state() -> Option<i32> {
+    notices(|env, class, context| {
+        env.call_static_method(
+            class,
+            jni_str!("state"),
+            jni_sig!("(Landroid/content/Context;)I"),
+            &[context.into()],
+        )?
+        .i()
+    })
+}
+
+pub fn notices_set(on: bool) -> bool {
+    notices(|env, class, context| {
+        env.call_static_method(
+            class,
+            jni_str!("set"),
+            jni_sig!("(Landroid/content/Context;Z)Z"),
+            &[context.into(), on.into()],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
+}
+
+pub fn browse(url: &str) -> bool {
+    notices(|env, class, context| {
+        let url = env.new_string(url)?;
+        env.call_static_method(
+            class,
+            jni_str!("browse"),
+            jni_sig!("(Landroid/content/Context;Ljava/lang/String;)Z"),
+            &[context.into(), (&url).into()],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
+}
+
+/// Texto de um arquivo escolhido no diálogo, até `max` bytes.
+pub fn read_text(app: &AppHandle, file: FilePath, max: u64) -> std::io::Result<String> {
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    let mut text = String::new();
+    app.fs()
+        .open(file, opts)?
+        .take(max)
+        .read_to_string(&mut text)?;
+    Ok(text)
+}
+
+/// Apaga as cópias de anexos que nenhum rascunho cita. Só ao abrir o app: as
+/// de uma mensagem ainda sem rascunho salvo não existem nesse momento.
+pub fn drop_unused_copies(store: &Store, cache: &Path) {
+    // Sem a lista de rascunhos não dá para saber o que está em uso.
+    let Ok(used) = store.draft_files() else {
+        return;
+    };
+    let Ok(dirs) = std::fs::read_dir(cache.join("anexos")) else {
+        return;
+    };
+    for d in dirs.flatten() {
+        let path = d.path();
+        if !used.iter().any(|f| Path::new(f).starts_with(&path)) {
+            let _ = std::fs::remove_dir_all(path);
+        }
+    }
+}
+
 /// Liga o verificador de certificados e devolve a pasta privada do app.
-pub fn init() -> Option<PathBuf> {
+fn init() -> Option<PathBuf> {
     let ctx = ndk_context::android_context();
     // SAFETY: o Tauri registra a máquina virtual e o contexto do aplicativo
     // antes de chamar `run`, e ambos vivem até o processo acabar.

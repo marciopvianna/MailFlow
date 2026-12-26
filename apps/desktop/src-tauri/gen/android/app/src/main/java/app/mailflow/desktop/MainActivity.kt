@@ -1,13 +1,48 @@
 package app.mailflow.desktop
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.webkit.WebView
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import java.lang.ref.WeakReference
+import kotlin.concurrent.thread
 
 class MainActivity : TauriActivity() {
+  companion object {
+    @Volatile var visible = false
+      private set
+    private var current: WeakReference<MainActivity>? = null
+
+    /** Pede a permissão de avisos, que existe a partir do Android 13. */
+    fun askForNotices() {
+      val activity = current?.get() ?: return
+      if (Build.VERSION.SDK_INT >= 33 && !Notices.allowed(activity)) {
+        activity.runOnUiThread {
+          ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+      }
+    }
+  }
+
+  override fun onStart() {
+    super.onStart()
+    current = WeakReference(this)
+    visible = true
+    Notices.clear(this)
+  }
+
+  // O que chegou com o app na tela não vira aviso depois.
+  override fun onStop() {
+    super.onStop()
+    visible = false
+    thread { runCatching { Native.seen() } }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     // A partir do Android 15 o app desenha atrás das barras do sistema: o

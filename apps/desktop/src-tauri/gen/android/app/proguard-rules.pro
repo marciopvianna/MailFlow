@@ -1,5 +1,7 @@
 # Chamado só pelo Rust: o otimizador não enxerga o uso.
 -keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }
+-keep class app.mailflow.desktop.Notices { *; }
+-keep class app.mailflow.desktop.Native { *; }
 
 # Add project specific ProGuard rules here.
 # You can control the set of applied configuration files using the
