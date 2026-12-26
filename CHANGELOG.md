@@ -2,9 +2,36 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) a partir da primeira versão pública.
 
-## [Não lançado]
+As notas de cada versão estão em [docs/releases](docs/releases/).
 
-### Fase 4: Proteção (em andamento)
+## 0.2.0 (2026-12-26)
+
+- Corrigido: mensagens de contas POP3 eram baixadas, mas não apareciam nas conversas.
+- Sincronização de pastas, marcas e rascunhos entre aparelhos, por pasta ou Google Drive.
+- Mensagem nova em segundos com o app aberto (IMAP IDLE).
+- Estrela e mover também no servidor; excluir pastas; propostas de outro horário nos convites.
+- Android: receber com o app fechado, avisos e backup no Google Drive.
+- Windows: versão portátil. Aviso de versão nova, desligado por padrão.
+- Correções de acessibilidade para teclado e leitores de tela.
+
+## 0.1.2 (2026-12-26)
+
+- Android com assinatura definitiva: as próximas versões instalam por cima.
+- Reconectar uma conta não repete mais as conversas.
+- Escolha das pastas de Lixeira e Arquivo quando o servidor não informa.
+- Contas desconectadas e importados podem sair da lista sem apagar nada.
+
+## 0.1.1
+
+- Android: ícone do MailFlow no lugar do padrão.
+
+## 0.1.0
+
+- Primeira versão para Windows, Linux e Android (prévia).
+
+## Antes da 0.1.0
+
+### Fase 4: Proteção
 
 - Backup local em Configurações → Backup: cópia incremental, compactada e criptografada numa pasta à escolha, todo dia, toda semana ou manual, com cada lote lido de volta e conferido (migration 0011, ADR 0017).
 - Chave de recuperação guardada no cofre do sistema e com o usuário, com confirmação; "Conferir tudo" abre a cópia inteira.

@@ -159,6 +159,26 @@ Fim da Fase 3 (`3b93845`) contra a versão atual (`f72ed0d`), no mesmo computado
 
 A alta existe e é de cerca de 5 MB em repouso, muito menor que a suspeita de 2026-12-19. **O cenário `small` passou da meta de 120 MB** e continua abaixo da meta geral de 150 MB em repouso; os picos passam dela por instantes nas duas versões. A causa não foi isolada por processo.
 
+## Versão 0.2.0: medição final no Windows (2026-12-26)
+
+Executável de release da 0.2.0, mesmo método e roteiro, três execuções por cenário, dados sintéticos e nenhuma conta conectada. Mesmo computador das medições anteriores. Arquivo bruto: [windows-20261226-121231-summary.csv](../benchmarks/results/windows-20261226-121231-summary.csv).
+
+| Cenário | Início (mediana; mín.–máx.) | Ocioso (mediana; faixa) | Pico (mediana; máximo) | Meta | Situação |
+|---|---|---|---|---|---|
+| `empty` | 370 ms; 368–373 | **74,9 MB**; 73,8–76,6 | 76,2 MB; 77,8 | ≤ 100 MB | atendida |
+| `small` | 370 ms; 359–398 | **119,2 MB**; 118,6–123,7 | 143,4 MB; 160,8 | ≤ 120 MB | atendida na mediana, no limite: 1 de 3 execuções acima |
+| `standard` (50.000) | 411 ms; 367–424 | **123,1 MB**; 123,0–124,9 | 131,0 MB; 132,5 | ≤ 150 MB | atendida |
+| `large` (100.000) | 413 ms; 378–458 | **125,3 MB**; 114,1–125,7 | 140,0 MB; 143,5 | ≤ 150 MB | atendida |
+
+CPU ociosa de no máximo 0,03 %. Conversa de 500 mensagens: pico de 141,0 MB no pior caso. Com três execuções não há p95 útil; a tabela traz a faixa inteira.
+
+Limites desta medição:
+
+- Uma das três execuções de `small` passou de 150 MB por instantes (160,8 MB).
+- O `small` ficou 5 MB abaixo da medição do item 4.9, feita no mesmo dia. A diferença cabe na variação entre execuções e **não prova que a alta foi corrigida**.
+- Outro processo do MailFlow, de um teste, ainda estava aberto no preparo do `empty`. Ele não entra na soma e foi encerrado antes do fim do preparo dos cenários com dados.
+- Contas conectadas, com a escuta de mensagens novas ligada, não entram no roteiro. A execução de 24 h também não foi feita.
+
 ## Consultas SQLite
 
 [`mailflow-sqlbench`](../crates/mailflow-storage/src/bin/mailflow-sqlbench.rs), em release, 50 execuções por consulta depois de um aquecimento. Saídas completas: [50k](../benchmarks/results/sqlbench-50k-20261218.txt) e [100k](../benchmarks/results/sqlbench-100k-20261218.txt).

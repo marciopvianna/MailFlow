@@ -2743,7 +2743,7 @@ dependencies = [
 
 [[package]]
 name = "mailflow-backup"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "age",
  "hkdf",
@@ -2762,7 +2762,7 @@ dependencies = [
 
 [[package]]
 name = "mailflow-core"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2771,7 +2771,7 @@ dependencies = [
 
 [[package]]
 name = "mailflow-desktop"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "jni 0.22.5",
  "mailflow-backup",
@@ -2797,7 +2797,7 @@ dependencies = [
 
 [[package]]
 name = "mailflow-drive"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "mailflow-backup",
@@ -2816,7 +2816,7 @@ dependencies = [
 
 [[package]]
 name = "mailflow-engine"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "async-imap",
  "chrono",
@@ -2840,7 +2840,7 @@ dependencies = [
 
 [[package]]
 name = "mailflow-mail"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "ammonia",
  "async-imap",
@@ -2864,7 +2864,7 @@ dependencies = [
 
 [[package]]
 name = "mailflow-storage"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "mailflow-core",
  "rusqlite",
@@ -2878,7 +2878,7 @@ dependencies = [
 
 [[package]]
 name = "mailflow-sync"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "mailflow-backup",
  "mailflow-core",
@@ -2894,11 +2894,11 @@ dependencies = [
 
 [[package]]
 name = "mailflow-threading"
-version = "0.1.2"
+version = "0.2.0"
 
 [[package]]
 name = "mailflow-vault"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "android-native-keyring-store",
  "keyring-core",

@@ -17,6 +17,7 @@ Em vez de caixas de entrada, enviados e respostas espalhadas, o MailFlow junta c
 - **Pastas do seu jeito:** crie pastas e subpastas e arraste as conversas para elas.
 - **Agenda:** os convites de reunião que chegam por e-mail aparecem num calendário, e você responde ali mesmo.
 - **Backup criptografado:** uma cópia de tudo numa pasta que você escolhe, com restauração.
+- **Vários aparelhos:** as mesmas pastas, marcas e rascunhos em todos, por uma pasta em comum ou pelo seu Google Drive, com tudo criptografado.
 - **Importação e exportação:** traga mensagens antigas de arquivos EML e MBOX ou do Thunderbird, e leve as suas em `.eml` quando quiser.
 
 ## Agenda
@@ -49,10 +50,9 @@ Tema claro, escuro ou igual ao do sistema, contas, backup e privacidade num só 
 | | |
 |---|---|
 | ✅ Pronto | Contas IMAP e POP3, conversas, envio, busca, pastas, agenda, backup local, importação e exportação |
-| 🔨 Em teste | Backup no Google Drive, ações no servidor, remoção automática do servidor e pacotes de instalação |
-| 🔜 Depois | Sincronização entre computadores e Android completo (hoje há só uma prévia) |
+| 🔨 Em teste | Backup no Google Drive, ações no servidor, remoção automática do servidor, sincronização entre aparelhos e Android |
 
-O desenvolvimento e os testes são feitos no Windows. O Linux foi testado só em ambiente virtual. No Android, a prévia lê e responde, ainda sem backup. No Gmail, a conexão usa uma senha de app. Os detalhes estão no [roteiro](docs/ROADMAP.md).
+O desenvolvimento e os testes são feitos no Windows. O Linux foi testado só em ambiente virtual. O Android foi testado só no emulador. No Gmail, a conexão usa uma senha de app. Veja o [roteiro](docs/ROADMAP.md), [o que mudou](CHANGELOG.md) e os [testes pendentes](docs/TESTES_PENDENTES.md).
 
 ## Participe
 
