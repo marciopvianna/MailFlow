@@ -27,7 +27,7 @@ pub trait Destination: Send + Sync {
 }
 
 /// Um arquivo do destino lido da cópia local que acabou de ser enviada.
-pub(crate) struct Sent<'a> {
+pub struct Sent<'a> {
     pub dest: &'a dyn Destination,
     pub name: &'a str,
     pub local: &'a Path,

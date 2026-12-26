@@ -95,6 +95,10 @@ Chaves estrangeiras para `eml_objects` usam `ON UPDATE CASCADE`: quando um gême
 - `pop3_messages.seen`: lida ou não lida, só local, porque POP3 não tem marcas.
 - `calendar_parts` guarda propostas de outro horário (`counter`, `counter_start`, `counter_all_day`).
 
+## Esquema v18 (Fase 5, migration `0018_sync.sql`)
+- `folders.sync_id`: identidade da pasta igual em todos os dispositivos.
+- `sync_state` (uma linha), `sync_registers(type, entity, versão, payload, applied)`, `sync_outbox` e `sync_cursors`. Regras no [ADR 0026](adr/0026-sincronizacao-entre-dispositivos.md).
+
 ## Esquema alvo (Fases 2–5, proposta)
 identities, account_capabilities, folders, folder_mappings, conversations, conversation_folders, conversation_members, messages (hash, eml_relative_path, size, availability, flags), message_locations (mailbox, uidvalidity, uid, flags, provider ids), message_recipients, attachments, contacts, tags, notes, drafts, sync_state, operation_queue, outgoing_queue, storage_journal, devices, sync_events, sync_cursors, sync_conflicts, tombstones, backup_jobs, backup_objects, backup_manifests, settings, messages_fts. Convites: feitos no esquema v9.
 

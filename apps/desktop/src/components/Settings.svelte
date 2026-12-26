@@ -5,6 +5,7 @@
     MAIL_CHANGE_EVENTS,
     appInfo,
     backupStatus,
+    syncStatus,
     errorMessage,
     storageResetLocation,
     storageSetLocation,
@@ -12,6 +13,7 @@
     vaultStatus,
     type AppInfo,
     type BackupStatus,
+    type SyncStatus,
     type Density,
     type LocationIssue,
     type Palette,
@@ -26,6 +28,7 @@
   import Accounts from './Accounts.svelte';
   import { ANDROID, DEVICE } from '../lib/platform';
   import Backup from './Backup.svelte';
+  import Devices from './Devices.svelte';
   import Import from './Import.svelte';
   import Icon, { type IconName } from '../lib/Icon.svelte';
 
@@ -96,7 +99,12 @@
     !backup ? 'Cópia criptografada' : backup.running ? 'Em andamento' : !backup.target ? 'Ainda não configurado' : backupAttention ? 'Precisa de você' : backup.target.last_ok_at ? `Último: ${when(backup.target.last_ok_at).toLowerCase()}` : 'Ainda sem cópia',
   );
 
-  type Section = 'accounts' | 'look' | 'storage' | 'backup' | 'import' | 'privacy' | 'about';
+  let sync = $state<SyncStatus | null>(null);
+  const syncState = $derived(
+    !sync?.state ? 'Só este dispositivo' : sync.state.last_error ? 'Precisa de você' : sync.running ? 'Em andamento' : `${sync.devices.filter((d) => !d.revoked).length} na sincronização`,
+  );
+
+  type Section = 'accounts' | 'look' | 'storage' | 'backup' | 'devices' | 'import' | 'privacy' | 'about';
   let section = $state<Section>('accounts');
   let body = $state<HTMLDivElement>();
   let changing = $state(false);
@@ -107,6 +115,7 @@
     ['look', 'theme', 'Aparência', `${PALETTES.find(([v]) => v === settings.palette)![1]}, ${THEMES.find(([v]) => v === settings.theme)![1].toLowerCase()}`],
     ['storage', 'disk', 'Armazenamento', storage ? `${fileSize(used)} neste ${DEVICE}` : 'Pasta de dados'],
     ['backup', 'shield', 'Backup', backupState],
+    ['devices', 'sync', 'Dispositivos', syncState],
     ['import', 'save', 'Importar e exportar', 'EML, MBOX e Thunderbird'],
     ['privacy', 'lock', 'Privacidade', 'Senhas no cofre do sistema'],
     ['about', 'info', 'Sobre', info ? `Versão ${info.version}` : 'MailFlow'],
@@ -163,6 +172,14 @@
     }
   }
 
+  async function loadSync() {
+    try {
+      sync = await syncStatus();
+    } catch (e) {
+      console.error(errorMessage(e));
+    }
+  }
+
   async function testVault() {
     vaultBusy = true;
     try {
@@ -209,6 +226,7 @@
   onMount(() => {
     void loadStorage();
     void loadBackup();
+    void loadSync();
     loadInfo();
     // Sincronizar, enviar ou mudar contas altera contagens de .eml e o resumo.
     const un = MAIL_CHANGE_EVENTS.map((ev) =>
@@ -218,6 +236,7 @@
       }),
     );
     un.push(listen('backup_done', () => void loadBackup()));
+    for (const ev of ['sync_started', 'sync_done', 'mail_accounts_changed']) un.push(listen(ev, () => void loadSync()));
     return () => un.forEach((p) => p.then((f) => f()));
   });
 </script>
@@ -243,7 +262,7 @@
     {#each menu as [v, icon, name, state] (v)}
       <button aria-current={section === v ? 'true' : undefined} onclick={() => go(v)}>
         <Icon name={icon} size={20} /><span><b>{name}</b><small>{state}</small></span>
-        {#if (v === 'accounts' && attention) || (v === 'backup' && backupAttention)}<i class="dot" role="img" aria-label="Precisa de atenção"></i>{/if}
+        {#if (v === 'accounts' && attention) || (v === 'backup' && backupAttention) || (v === 'devices' && sync?.state?.last_error)}<i class="dot" role="img" aria-label="Precisa de atenção"></i>{/if}
       </button>
     {/each}
   </nav>
@@ -317,6 +336,8 @@
       {/if}
     {:else if section === 'backup'}
       <Backup status={backup} onchange={loadBackup} />
+    {:else if section === 'devices'}
+      <Devices status={sync} onchange={loadSync} />
     {:else if section === 'import'}
       <Import />
     {:else if section === 'privacy'}

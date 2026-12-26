@@ -23,6 +23,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 [dev-dependencies]
 mailflow-core.workspace = true
 mailflow-storage.workspace = true
+mailflow-engine.workspace = true
+mailflow-sync.workspace = true
 
 [lints]
 workspace = true

@@ -28,10 +28,11 @@ const MIGRATIONS: &[(i64, &str)] = &[
         17,
         include_str!("../migrations/0017_stars_pop3_counter.sql"),
     ),
+    (18, include_str!("../migrations/0018_sync.sql")),
 ];
 
 /// Versão mais nova que este programa conhece.
-pub const LATEST: i64 = 17;
+pub const LATEST: i64 = 18;
 
 pub fn apply(conn: &Connection) -> Result<(), CoreError> {
     conn.execute_batch(

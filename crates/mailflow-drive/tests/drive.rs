@@ -882,3 +882,96 @@ fn google_refuses_an_unknown_credential() {
     let e = s.about().unwrap_err();
     assert_eq!(Fault::of(&e), Some(Fault::SignIn));
 }
+
+/// Dois dispositivos trocando pastas e uma mensagem pela mesma conta. A
+/// sincronização e o backup convivem no Drive sem se confundir.
+#[test]
+fn devices_sync_through_drive() {
+    struct NoSecrets;
+    impl mailflow_engine::Secrets for NoSecrets {
+        fn password(&self, _: &str) -> Result<String, mailflow_engine::EngineError> {
+            Err(mailflow_engine::EngineError::MissingSecret)
+        }
+    }
+    const SYNC: &str = "0a1b2c3d-4444-4444-8444-444444444444";
+    let f = Fake::new();
+    let owner = Env::new();
+    owner.create(&f);
+    let place =
+        || DriveFolder::named(f.session(&Arc::default()), SYNC, mailflow_sync::FOLDER).unwrap();
+    let key = BackupKey::generate();
+    mailflow_sync::create(&place(), &owner.base.join("tmp"), &key, SYNC, 1).unwrap();
+    mailflow_sync::check_key(&place(), &key, SYNC).unwrap();
+
+    let ids = find_ids(&f.session(&Arc::default())).unwrap();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(
+        mailflow_drive::find_backups(&|| f.session(&Arc::default()))
+            .unwrap()
+            .len(),
+        1,
+        "sincronização não é backup"
+    );
+
+    let device = |first: bool| {
+        let base = owner.base.join(if first { "a" } else { "b" });
+        fs::create_dir_all(base.join("database")).unwrap();
+        let mut s = Store::open(&base.join("database/mailflow.sqlite3")).unwrap();
+        s.sync_setup(&mailflow_storage::sync::NewSync {
+            sync_id: SYNC,
+            kind: mailflow_storage::sync::SyncKind::GoogleDrive,
+            path: "teste@example.org",
+            content: true,
+            name: "x",
+            platform: "teste",
+            first,
+        })
+        .unwrap();
+        let store = Arc::new(Mutex::new(s));
+        let engine =
+            mailflow_engine::Engine::new(Arc::clone(&store), base.clone(), Arc::new(NoSecrets));
+        (base, store, engine)
+    };
+    let round = |d: &(PathBuf, Arc<Mutex<Store>>, mailflow_engine::Engine)| {
+        mailflow_sync::run(
+            &mailflow_sync::Job {
+                engine: &d.2,
+                store: &d.1,
+                root: &d.0,
+                work: &d.0.join("tmp"),
+                now: 1,
+            },
+            &place(),
+            &key,
+            &AtomicBool::new(false),
+        )
+        .unwrap()
+    };
+    let (a, b) = (device(true), device(false));
+    a.1.lock().unwrap().folder_create("Clientes", None).unwrap();
+    let raw = "Message-ID: <i1@x>\r\nFrom: ana@example.org\r\nSubject: Oi\r\n\r\ncorpo\r\n";
+    {
+        let mut db = a.1.lock().unwrap();
+        let acc = db.local_account_ensure("").unwrap();
+        let id = db
+            .eml_persist(&a.0, &acc, &mut raw.as_bytes(), &no_faults)
+            .unwrap()
+            .id;
+        let row = mailflow_storage::mail::SummaryRow {
+            message_id: Some("i1@x".into()),
+            ..Default::default()
+        };
+        db.import_record(&id, &acc, &row, "Arquivos", false, None)
+            .unwrap();
+    }
+    assert_eq!(round(&a).messages_out, 1);
+    let got = round(&b);
+    assert_eq!((got.messages_in, got.unread), (1, 0));
+    let folders = b.1.lock().unwrap().folders_list().unwrap();
+    assert!(folders.iter().any(|f| f.name == "Clientes"));
+    assert_eq!(
+        round(&a).sent + round(&b).sent,
+        0,
+        "sem mudança, nada é enviado"
+    );
+}

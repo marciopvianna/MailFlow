@@ -603,3 +603,27 @@ fn finds_the_backup_from_any_level() {
     fs::write(inner.join("backup.json"), newer).unwrap();
     assert!(matches!(find_backups(&inner), Err(BackupError::Newer)));
 }
+
+/// Quem volta de um backup não pode repetir a numeração dos eventos.
+#[test]
+fn restored_profile_asks_for_a_new_sync_identity() {
+    let e = Env::new();
+    e.mail(ACC, "Subject: a\r\n\r\nx");
+    e.store
+        .lock()
+        .unwrap()
+        .sync_setup(&mailflow_storage::sync::NewSync {
+            sync_id: ID,
+            kind: mailflow_storage::sync::SyncKind::Local,
+            path: "x",
+            content: true,
+            name: "a",
+            platform: "teste",
+            first: true,
+        })
+        .unwrap();
+    let rep = e.run().unwrap();
+    let (_, to) = e.restore(&rep.snapshot, "novo").unwrap();
+    let s = Store::open(&to.join("database/mailflow.sqlite3")).unwrap();
+    assert!(s.sync_state().unwrap().unwrap().renew);
+}

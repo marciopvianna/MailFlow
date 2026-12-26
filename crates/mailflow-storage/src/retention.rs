@@ -3,6 +3,7 @@
 //! fala com o servidor nem apaga algo local.
 
 use mailflow_core::CoreError;
+use mailflow_core::account::IncomingProtocol;
 use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 
@@ -168,7 +169,9 @@ impl Store {
         if t.last_ok_at.is_none() || self.backup_snapshots(&t.id)?.is_empty() {
             return Ok(Some("backup_never"));
         }
-        Ok(None)
+        // Outros dispositivos podem depender do que está no servidor.
+        let pop3 = a.account.settings.incoming_protocol == IncomingProtocol::Pop3;
+        self.sync_retention_block(account, pop3)
     }
 
     /// Quantas mensagens o prazo alcança hoje, tenham ou não cópia no backup.

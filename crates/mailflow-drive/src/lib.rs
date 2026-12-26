@@ -12,5 +12,5 @@ mod folder;
 mod login;
 
 pub use api::{Client, Session, Urls};
-pub use folder::{DriveFolder, find_backups};
+pub use folder::{DriveFolder, find_backups, find_ids};
 pub use login::{Login, LoginError, TIME_LIMIT, Tokens};

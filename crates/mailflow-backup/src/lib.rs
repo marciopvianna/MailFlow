@@ -21,8 +21,15 @@ mod pack;
 mod restore;
 mod run;
 
+/// Arquivos criptografados e pacotes de mensagens, usados também pela
+/// sincronização entre dispositivos. O formato é o mesmo; os lugares, não.
+pub mod container {
+    pub use crate::destination::Sent;
+    pub use crate::pack::{PackWriter, Sealed, Source, pack_name, read_pack, unseal};
+}
+
 pub use destination::{Destination, LocalFolder};
-pub use error::{BackupError, Fault, Res, dest_err};
+pub use error::{BackupError, Fault, Res, dest_err, local_err};
 pub use key::BackupKey;
 pub use manifest::{FORMAT, Manifest, Marker};
 pub use restore::{

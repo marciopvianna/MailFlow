@@ -18,7 +18,7 @@ const LEVEL: i32 = 3;
 const BLOCK: usize = 64 * 1024;
 
 /// Calcula o SHA-256 do que passa por ele.
-pub(crate) struct Hashing<T> {
+pub struct Hashing<T> {
     inner: T,
     hash: Sha256,
     pub len: u64,
@@ -63,7 +63,7 @@ type Sink = Hashing<BufWriter<File>>;
 type Layers = zstd::Encoder<'static, StreamWriter<Sink>>;
 
 /// Arquivo `age(zstd(..))` em construção, num temporário local.
-pub(crate) struct Sealed {
+pub struct Sealed {
     out: Layers,
     path: PathBuf,
 }
@@ -103,7 +103,7 @@ impl Write for Sealed {
 }
 
 /// Pacote sendo montado.
-pub(crate) struct PackWriter {
+pub struct PackWriter {
     tar: tar::Builder<Hashing<Sealed>>,
     pub objects: Vec<String>,
     pub bytes: u64,
@@ -154,23 +154,19 @@ impl PackWriter {
     }
 }
 
-pub(crate) fn pack_name(sha: &str) -> String {
+pub fn pack_name(sha: &str) -> String {
     format!("packs/{sha}.tar.zst.age")
 }
 
 /// Abre as camadas de um arquivo do destino, com teto de expansão.
-pub(crate) fn unseal<'a>(
-    key: &BackupKey,
-    input: impl Read + 'a,
-    max: u64,
-) -> Res<Box<dyn Read + 'a>> {
+pub fn unseal<'a>(key: &BackupKey, input: impl Read + 'a, max: u64) -> Res<Box<dyn Read + 'a>> {
     let plain = key.decrypt(input)?;
     let z = zstd::Decoder::new(plain).map_err(|_| BackupError::Damaged)?;
     Ok(Box::new(z.take(max)))
 }
 
 /// De onde os pacotes são lidos.
-pub(crate) struct Source<'a> {
+pub struct Source<'a> {
     pub dest: &'a dyn Destination,
     pub key: &'a BackupKey,
     pub cancel: &'a AtomicBool,
@@ -201,7 +197,7 @@ pub(crate) fn explain(dest: &dyn Destination, e: BackupError) -> BackupError {
 ///
 /// Erro = pacote ilegível a partir dali; o que veio antes continua valendo e
 /// está em `good`.
-pub(crate) fn read_pack(
+pub fn read_pack(
     from: &Source<'_>,
     name: &str,
     raw_size: u64,
@@ -251,7 +247,7 @@ pub(crate) fn read_pack(
 }
 
 /// Copia por blocos, distinguindo origem danificada de destino sem espaço.
-pub(crate) fn copy_out(src: &mut dyn Read, to: &Path) -> Res<()> {
+pub fn copy_out(src: &mut dyn Read, to: &Path) -> Res<()> {
     let mut out = File::create_new(to).map_err(local_err)?;
     let mut buf = vec![0u8; BLOCK];
     loop {

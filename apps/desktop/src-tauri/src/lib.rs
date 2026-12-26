@@ -11,6 +11,7 @@ mod import_cmds;
 mod mail_cmds;
 mod retention_cmds;
 mod selftest;
+mod sync_cmds;
 mod viewer;
 
 use std::fs::{File, OpenOptions};
@@ -86,6 +87,7 @@ pub struct AppState {
     pub backup: backup_cmds::BackupState,
     pub import: import_cmds::ImportState,
     pub export: export_cmds::ExportState,
+    pub sync: sync_cmds::SyncRun,
 }
 
 /// Diálogo de escolher pasta. No Android ele não existe: é como cancelar, e a
@@ -208,6 +210,7 @@ pub fn run() {
         backup: backup_cmds::BackupState::default(),
         import: import_cmds::ImportState::default(),
         export: export_cmds::ExportState::default(),
+        sync: sync_cmds::SyncRun::default(),
     };
 
     let app = tauri::Builder::default()
@@ -260,6 +263,7 @@ pub fn run() {
                 backup_cmds::start_background(app.handle());
                 export_cmds::start_background(app.handle());
                 retention_cmds::start_background(app.handle());
+                sync_cmds::start_background(app.handle());
             }
             // Recuperação fora da thread da janela; o resultado vira evento.
             let st = app.state::<AppState>();
@@ -383,6 +387,18 @@ pub fn run() {
             retention_cmds::retention_get,
             retention_cmds::retention_set,
             retention_cmds::retention_run,
+            sync_cmds::sync_status,
+            sync_cmds::sync_create,
+            sync_cmds::sync_join,
+            sync_cmds::sync_reconnect,
+            sync_cmds::sync_run,
+            sync_cmds::sync_cancel,
+            sync_cmds::sync_forget,
+            sync_cmds::sync_key_show,
+            sync_cmds::sync_set_content,
+            sync_cmds::sync_clear_conflicts,
+            sync_cmds::sync_revoke,
+            sync_cmds::sync_receive_here,
             commands::selftest_info,
             commands::selftest_canary,
             commands::selftest_finish,

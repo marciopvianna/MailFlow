@@ -20,6 +20,7 @@ mod queries;
 pub mod retention;
 pub mod search;
 pub mod stored;
+pub mod sync;
 pub mod synthetic;
 pub mod threads;
 

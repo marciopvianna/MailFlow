@@ -1,0 +1,25 @@
+[package]
+name = "mailflow-sync"
+description = "Sincronização entre dispositivos do MailFlow por uma pasta ou pelo Google Drive"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mailflow-core.workspace = true
+mailflow-storage.workspace = true
+mailflow-engine.workspace = true
+mailflow-backup.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.11"
+
+[dev-dependencies]
+rusqlite.workspace = true
+
+[lints]
+workspace = true

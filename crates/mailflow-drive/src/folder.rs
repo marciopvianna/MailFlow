@@ -99,6 +99,8 @@ fn has(key: &str, value: &str) -> String {
 struct Inner {
     s: Session,
     backup_id: String,
+    /// Começo do nome da pasta visível.
+    label: &'static str,
     /// Arquivos já vistos, por subpasta e nome.
     seen: Mutex<HashMap<String, HashMap<String, Vec<Remote>>>>,
     /// Identificadores das pastas visíveis.
@@ -108,14 +110,13 @@ struct Inner {
 
 pub struct DriveFolder(Arc<Inner>);
 
-/// Backups do MailFlow nesta conta, do mais novo ao mais antigo.
-pub fn find_backups(make: &dyn Fn() -> Session) -> Res<Vec<Marker>> {
-    let s = make();
+/// Pastas do MailFlow nesta conta: backups e sincronizações.
+pub fn find_ids(s: &Session) -> Res<Vec<String>> {
     let q = format!(
         "trashed = false and mimeType = '{FOLDER_MIME}' and {}",
         has(P_DIR, ROOT)
     );
-    let mut ids: Vec<String> = search(&s, &q, ",appProperties")
+    let mut ids: Vec<String> = search(s, &q, ",appProperties")
         .map_err(dest_err)?
         .into_iter()
         .filter_map(|f| f.app_properties.get(P_BACKUP).cloned())
@@ -123,6 +124,12 @@ pub fn find_backups(make: &dyn Fn() -> Session) -> Res<Vec<Marker>> {
         .collect();
     ids.sort_unstable();
     ids.dedup();
+    Ok(ids)
+}
+
+/// Backups do MailFlow nesta conta, do mais novo ao mais antigo.
+pub fn find_backups(make: &dyn Fn() -> Session) -> Res<Vec<Marker>> {
+    let ids = find_ids(&make())?;
     let mut found = Vec::new();
     let mut failed = None;
     for id in ids {
@@ -174,12 +181,18 @@ fn hash(r: &mut dyn Read) -> io::Result<(String, u64)> {
 
 impl DriveFolder {
     pub fn new(s: Session, backup_id: &str) -> Res<Self> {
+        Self::named(s, backup_id, FOLDER)
+    }
+
+    /// Outra finalidade, com nome próprio na pasta visível.
+    pub fn named(s: Session, backup_id: &str, label: &'static str) -> Res<Self> {
         if uuid::Uuid::parse_str(backup_id).is_err() {
             return Err(mailflow_backup::BackupError::Damaged);
         }
         Ok(DriveFolder(Arc::new(Inner {
             s,
             backup_id: backup_id.to_string(),
+            label,
             seen: Mutex::default(),
             folders: Mutex::default(),
             failure: Mutex::default(),
@@ -257,7 +270,7 @@ impl Inner {
             Some(f) => f.id,
             None => {
                 let (name, parent) = if dir == ROOT {
-                    (format!("{FOLDER}-{}", &self.backup_id[..8]), None)
+                    (format!("{}-{}", self.label, &self.backup_id[..8]), None)
                 } else {
                     (dir.to_string(), Some(self.folder(ROOT)?))
                 };

@@ -25,6 +25,7 @@ mailflow-engine.workspace = true
 mailflow-mail.workspace = true
 mailflow-backup.workspace = true
 mailflow-drive.workspace = true
+mailflow-sync.workspace = true
 tokio = { version = "1", features = ["time"] }
 tauri-plugin-dialog = "2"
 uuid = { version = "1", features = ["v4"] }

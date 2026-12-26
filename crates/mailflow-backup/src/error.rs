@@ -104,7 +104,7 @@ pub fn dest_err(e: io::Error) -> BackupError {
 }
 
 /// Erro em arquivo deste computador.
-pub(crate) fn local_err(e: io::Error) -> BackupError {
+pub fn local_err(e: io::Error) -> BackupError {
     if no_space(&e) {
         BackupError::NoSpace
     } else {

@@ -18,6 +18,7 @@ mod export;
 pub mod import;
 mod index;
 mod mbox;
+mod received;
 mod retention;
 mod send;
 mod sync;

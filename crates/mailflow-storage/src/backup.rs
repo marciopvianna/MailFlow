@@ -468,6 +468,8 @@ pub fn finish_restored_database(path: &Path, st: &RestoredState<'_>) -> Result<(
              UPDATE retention_removals SET state = 'uncertain', reason = 'restored'
               WHERE state = 'running';
              DELETE FROM storage_journal;
+             -- A numeração dos eventos voltou no tempo: identidade nova.
+             UPDATE sync_state SET renew = 1;
              UPDATE eml_objects SET availability = 'missing';",
         )?;
         {

@@ -90,5 +90,15 @@ Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-1
 | 4.6 | Política de retenção: remover do servidor só com backup verificado e chave confirmada (spec §9) | P0 | G | Feito, desligado por padrão, testado só no GreenMail (ADR 0022). Bloqueado no Gmail até haver uma conta de teste |
 | 4.7 | Exportar `.eml` em aberto; restaurar só uma conta ou conversa | P2 | M | Feito (ADR 0023) |
 
-## Fases 5–7
-Ver ROADMAP.md; detalhar ao fim do gate anterior.
+## Fase 5 — Sincronização (iniciada em 2026-12-26 por autorização do usuário, sem os gates)
+| # | Item | Prio | Tam | Estado |
+|---|---|---|---|---|
+| 5.1 | Eventos imutáveis, relógio lógico, cursores, conflitos determinísticos | P0 | G | Feito (ADR 0026); 60 rodadas aleatórias com 3 dispositivos simulados convergiram |
+| 5.2 | Lugar comum: pasta ou Google Drive, criptografado | P0 | G | Feito; pasta local testada em duas janelas, Drive só no simulador |
+| 5.3 | Um dispositivo recebe cada conta POP3; mensagens vão aos outros | P0 | M | Feito |
+| 5.4 | Retenção espera a sincronização | P0 | P | Feito |
+| 5.5 | Tela Dispositivos: começar, entrar, chave, retirar, sair | P0 | M | Feito |
+| 5.6 | Dois computadores de verdade e Drive real | P0 | P | **Pendente do usuário** |
+
+## Fases 6–7
+Ver ROADMAP.md.

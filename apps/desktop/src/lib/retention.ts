@@ -31,6 +31,14 @@ export function retentionReason(code: string): string {
       return 'Ainda não funciona com o Gmail: nele, o que apagar faz depende de uma opção da conta, e isso não foi testado.';
     case 'exact_removal_unsupported':
       return 'Este servidor não permite apagar uma mensagem sem arriscar outras.';
+    case 'sync_imap':
+      return 'Os seus outros dispositivos leem os e-mails deste servidor. Com a sincronização ligada, nada sai dele.';
+    case 'sync_content':
+      return 'Em Dispositivos, ligue o envio das mensagens. Sem isso, os outros ficariam sem elas.';
+    case 'sync_receiver':
+      return 'Outro dispositivo recebe os e-mails desta conta. A remoção é configurada nele.';
+    case 'sync_pending':
+      return 'Espere a sincronização terminar: os outros dispositivos ainda não têm tudo.';
     case 'destination':
     case 'no_space':
     case 'sign_in':

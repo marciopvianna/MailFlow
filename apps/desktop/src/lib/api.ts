@@ -824,3 +824,63 @@ export interface RetentionView {
 export const retentionGet = (id: string) => invoke<RetentionView>('retention_get', { id });
 export const retentionSet = (id: string, days: number | null, accepted: boolean) =>
   invoke<void>('retention_set', { id, days, accepted });
+
+// Sincronização entre dispositivos (ADR 0026).
+export interface SyncState {
+  sync_id: string;
+  kind: 'local' | 'google_drive';
+  /** Pasta, ou a conta do Google. */
+  path: string;
+  device_id: string;
+  content: boolean;
+  /** Falso até ler tudo dos outros pela primeira vez. */
+  joined: boolean;
+  /** Rascunhos editados em dois lugares, guardados em dobro. */
+  conflicts: number;
+  last_ok_at: number | null;
+  last_error: string | null;
+}
+
+export interface SyncDevice {
+  id: string;
+  name: string;
+  platform: string;
+  this: boolean;
+  revoked: boolean;
+  last_seen: number | null;
+}
+
+export interface SyncStatus {
+  state: SyncState | null;
+  has_key: boolean;
+  running: boolean;
+  devices: SyncDevice[];
+  /** Contas POP3 daqui e o dispositivo que recebe cada uma. */
+  receivers: { account_id: string; email: string; device_id: string | null }[];
+  waiting: number;
+  drive_ready: boolean;
+}
+
+export interface SyncDone {
+  error: string | null;
+  message: string | null;
+  changed: boolean;
+  messages_in: number;
+  messages_out: number;
+}
+
+export type SyncPlace = 'folder' | 'drive';
+
+export const syncStatus = () => invoke<SyncStatus>('sync_status');
+/** Falso = diálogo fechado. */
+export const syncCreate = (place: SyncPlace, content: boolean) => invoke<boolean>('sync_create', { place, content });
+export const syncJoin = (place: SyncPlace, key: string, content: boolean) => invoke<boolean>('sync_join', { place, key, content });
+export const syncReconnect = () => invoke<boolean>('sync_reconnect');
+export const syncRun = () => invoke<void>('sync_run');
+export const syncCancel = () => invoke<void>('sync_cancel');
+export const syncForget = () => invoke<void>('sync_forget');
+export const syncKeyShow = () => invoke<string>('sync_key_show');
+export const syncSetContent = (on: boolean) => invoke<void>('sync_set_content', { on });
+export const syncClearConflicts = () => invoke<void>('sync_clear_conflicts');
+export const syncRevoke = (device: string) => invoke<void>('sync_revoke', { device });
+export const syncReceiveHere = (account: string) => invoke<void>('sync_receive_here', { account });

@@ -265,6 +265,10 @@ impl Engine {
                 }
                 r
             }
+            // Outro dispositivo recebe esta conta: os e-mails vêm dele.
+            IncomingProtocol::Pop3 if self.db()?.sync_pop3_elsewhere(account_id)? => {
+                Ok(SyncReport::default())
+            }
             IncomingProtocol::Pop3 => {
                 let mut session =
                     Pop3Session::connect(&account.settings.incoming, &password).await?;
