@@ -25,6 +25,12 @@ Em vez de caixas de entrada, enviados e respostas espalhadas, o MailFlow junta c
 - **Vários aparelhos:** as mesmas pastas, marcas e rascunhos em todos, por uma pasta em comum ou pelo seu Google Drive, com tudo criptografado.
 - **Importação e exportação:** traga mensagens antigas de arquivos EML e MBOX ou do Thunderbird, e leve as suas em `.eml` quando quiser.
 
+## Com quem você fala
+
+Abra os detalhes de uma conversa para ver o cargo, a empresa, o telefone e o site de cada pessoa.
+
+![Conversa com o painel de detalhes aberto, mostrando cargo, empresa, telefone, e-mail e site de uma pessoa](docs/images/pessoas.png)
+
 ## Agenda
 
 Aceite, recuse ou responda "talvez" sem sair da conversa.
@@ -39,7 +45,7 @@ Ou veja o mês inteiro. Em verde-limão, o que ainda espera sua resposta.
 
 Contas, backup, privacidade e aparência num só lugar. Escolha o idioma, claro ou escuro, e uma de três combinações de cores.
 
-![Tela Configurações: seção Aparência, com a escolha de tema e do espaço na lista](docs/images/configuracoes.png)
+![Tela Configurações: seção Aparência, com a escolha de idioma, tema e cores](docs/images/configuracoes.png)
 
 <sub>As telas mostram o app real com pessoas e mensagens fictícias.</sub>
 

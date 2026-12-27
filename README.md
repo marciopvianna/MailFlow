@@ -6,7 +6,7 @@
 
 <p align="center"><a href="README.md"><img src="docs/images/flag-us.svg" width="24" height="16" alt=""> <b>English</b></a> &nbsp;·&nbsp; <a href="README.pt-BR.md"><img src="docs/images/flag-br.svg" width="24" height="16" alt=""> Português</a></p>
 
-![Conversations screen: the list on the left and an email exchange shown as bubbles on the right](docs/images/conversas.png)
+![Conversations screen: the list on the left and an email exchange shown as bubbles on the right](docs/images/conversations.png)
 
 Instead of scattering messages across Inbox, Sent and replies, MailFlow puts each email exchange on a single timeline, like a messaging app. You read and reply in the same place, using the email account you already have.
 
@@ -25,21 +25,27 @@ Instead of scattering messages across Inbox, Sent and replies, MailFlow puts eac
 - **Several devices:** the same folders, marks and drafts on all of them, through a shared folder or your own Google Drive, always encrypted.
 - **Import and export:** bring old messages from EML and MBOX files or from Thunderbird, and take yours out as `.eml` whenever you like.
 
+## Who you're talking to
+
+Open the details of a conversation to see each person's job title, company, phone and website.
+
+![Conversation with the details panel open, showing the job title, company, phone, email and website of one person](docs/images/people.png)
+
 ## Calendar
 
 Accept, decline or answer "maybe" without leaving the conversation.
 
-![Calendar screen: meetings listed by day and an invitation with Accept, Maybe and Decline buttons](docs/images/agenda.png)
+![Calendar screen: meetings listed by day and an invitation with Accept, Maybe and Decline buttons](docs/images/calendar.png)
 
 Or see the whole month. Lime green marks what is still waiting for your answer.
 
-![Monthly calendar with the meetings on each day and two of them highlighted in lime green](docs/images/agenda-mes.png)
+![Monthly calendar with the meetings on each day and two of them highlighted in lime green](docs/images/calendar-month.png)
 
 ## Settings
 
 Accounts, backup, privacy and appearance in one place. Choose the language, light or dark, and one of three color schemes.
 
-![Settings screen: the Appearance section, with the theme and list spacing options](docs/images/configuracoes.png)
+![Settings screen: the Appearance section, with the language, theme and color options](docs/images/settings.png)
 
 <sub>These screens show the real app with fictional people and messages.</sub>
 
