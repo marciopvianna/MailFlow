@@ -22,7 +22,7 @@
 - **Preenchimento automático desligado** no app: sem isso, o Android oferece salvar a senha do e-mail na conta do Google.
 - **Requisito:** Android System WebView 123 ou mais novo, que a Play Store atualiza sozinha.
 - **Backup do Google desligado** (`allowBackup=false`): os e-mails não saem do aparelho por ele.
-- **Fora da prévia:** backup, importação, exportação, sincronização com o app fechado e notificações. As três primeiras dependem de escolher pastas, o que o diálogo do Tauri não oferece no Android. Sem backup, a política de retenção não pode ser ligada, o que é o comportamento seguro.
+- **Fora da prévia:** backup, importação, exportação, sincronização com o app fechado e notificações. As três primeiras dependem de escolher pastas, o que o diálogo do Tauri não oferece no Android (resolvido no ADR 0030). Sem backup, a política de retenção não pode ser ligada, o que é o comportamento seguro.
 
 ## Consequências
 - **Chave definitiva do APK criada em 2026-12-26** (RSA 4096, certificado SHA-256 `ffeb276f…c222ab`, conferido a cada release). Quem tem a 0.1.0 ou a 0.1.1 ainda precisa desinstalar uma vez, e com isso os dados locais somem; depois disso o app atualiza por cima. Perder a chave ou a senha obriga a desinstalar de novo.

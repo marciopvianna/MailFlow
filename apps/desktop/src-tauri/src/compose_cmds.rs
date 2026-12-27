@@ -612,20 +612,19 @@ pub fn write_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Nome livre na pasta: "nota.pdf", "nota (2).pdf"…
-fn free_path(dir: &Path, name: &str) -> PathBuf {
+/// Nome ainda não usado: "nota.pdf", "nota (2).pdf"…
+pub(crate) fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     let (stem, ext) = match name.rsplit_once('.') {
         Some((s, e)) if !s.is_empty() => (s, format!(".{e}")),
         _ => (name, String::new()),
     };
-    let first = dir.join(name);
-    if !first.exists() {
-        return first;
+    if !taken(name) {
+        return name.to_string();
     }
     (2..10_000)
-        .map(|i| dir.join(format!("{stem} ({i}){ext}")))
-        .find(|p| !p.exists())
-        .unwrap_or(first)
+        .map(|i| format!("{stem} ({i}){ext}"))
+        .find(|n| !taken(n))
+        .unwrap_or_else(|| name.to_string())
 }
 
 /// Salva um anexo (`index`) ou todos onde o usuário escolher no diálogo do
@@ -637,7 +636,14 @@ pub async fn attachment_save(
     message_id: i64,
     index: Option<usize>,
 ) -> Res<u32> {
-    let (_, _, eml) = source(&state, message_id)?;
+    // Vale também para o que foi importado: basta o original estar guardado.
+    let eml = crate::backup_cmds::with_store(&state, |s| {
+        let id = s
+            .messages_eml(&[message_id])?
+            .remove(&message_id)
+            .ok_or(mailflow_core::CoreError::NotFound)?;
+        s.eml_ref(&id)
+    })?;
     let root = state.profile.location.root.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let raw = eml.read(&root).map_err(CmdError::from)?;
@@ -677,20 +683,20 @@ pub async fn attachment_save(
                 "Este anexo não foi encontrado na mensagem.".into(),
             )),
             None => {
-                let dir = crate::pick_folder(
+                let dir = crate::folder::pick(
                     &app,
                     tr(
                         "Salvar todos os anexos nesta pasta",
                         "Save all attachments in this folder",
                         "Guardar todos los adjuntos en esta carpeta",
                     ),
-                );
+                )?;
                 let Some(dir) = dir else {
                     return Ok(0);
                 };
                 let mut n = 0;
                 for a in all {
-                    write_file(&free_path(&dir, &safe_file_name(&a.name)), &a.data)
+                    dir.save(&safe_file_name(&a.name), &a.data)
                         .map_err(failed)?;
                     n += 1;
                 }
@@ -705,6 +711,14 @@ pub async fn attachment_save(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_repeated_name_keeps_its_extension() {
+        let taken = |n: &str| ["nota.pdf", "nota (2).pdf", "leia"].contains(&n);
+        assert_eq!(free_name("nota.pdf", taken), "nota (3).pdf");
+        assert_eq!(free_name("leia", taken), "leia (2)");
+        assert_eq!(free_name("nova.pdf", taken), "nova.pdf");
+    }
 
     #[test]
     fn file_names_from_email_are_safe() {
@@ -727,8 +741,9 @@ mod tests {
     fn saves_without_overwriting_and_marks_origin() {
         let dir = std::env::temp_dir().join(format!("mf-att-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
+        let folder = crate::folder::Folder::from_text(&dir.to_string_lossy());
         for data in [b"1", b"2"] {
-            write_file(&free_path(&dir, "nota.pdf"), data).unwrap();
+            folder.save("nota.pdf", data).unwrap();
         }
         assert_eq!(std::fs::read(dir.join("nota.pdf")).unwrap(), b"1");
         assert_eq!(std::fs::read(dir.join("nota (2).pdf")).unwrap(), b"2");

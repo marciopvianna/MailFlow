@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 The notes for each version are in [docs/releases](docs/releases/).
 
+## Unreleased
+
+- Android: import `.eml` and MBOX, export to a folder, save a message or all attachments, and back up to a folder, memory card or USB drive. A backup made on the phone opens on the computer.
+- Fixed: with the app in English or Spanish, a subject equal to a text of the app, such as "Com anexos", appeared translated.
+- Fixed: attachments of imported emails could not be saved.
+
 ## 0.4.2 (2026-12-27)
 
 - Google accounts: adding an account and changing the password now show how to create the app password, with buttons that open the right pages. The app warns when the password typed is not an app password, and accepts the code with spaces.

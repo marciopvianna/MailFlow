@@ -686,6 +686,8 @@ textarea.fi { resize: none; }
 .app[data-android] .sh p { margin: 0; }
 .app[data-android] .sb { padding: 18px 16px 40px; }
 .app[data-android] .rw { grid-template-columns: minmax(0, 1fr) auto; }
+  /* Dois botões ao lado espremem o texto. */
+  .app[data-android] .rw > span:last-child:has(.tb + .tb) { grid-column: 1 / -1; margin-left: -8px; }
 .app[data-android] .rl { grid-column: 1 / -1; }
 .app[data-android] .re { padding-left: 0; }
 .app[data-android] :is(.pair, .srv) { grid-template-columns: minmax(0, 1fr); }

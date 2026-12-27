@@ -1,14 +1,12 @@
 //! Exportação de `.eml` e devolução de mensagens de um backup (ADR 0023).
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{BufWriter, Write};
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use mailflow_core::CoreError;
 use mailflow_storage::eml::no_faults;
 use mailflow_storage::export::{ExportRow, ExportScope};
-use mailflow_storage::profile::free_space;
 use serde::Serialize;
 
 use crate::sync::summary_row;
@@ -25,6 +23,9 @@ pub struct ExportReport {
 }
 
 fn io(e: std::io::Error) -> EngineError {
+    if e.kind() == std::io::ErrorKind::StorageFull {
+        return EngineError::NoSpace;
+    }
     CoreError::Storage(e.kind().to_string()).into()
 }
 
@@ -60,23 +61,22 @@ impl Engine {
         Ok(r.read(&self.root)?)
     }
 
-    /// Copia as mensagens para `dir`, que não pode existir, com uma lista em
-    /// CSV. Os bytes são os originais, conferidos um a um.
+    /// Copia as mensagens, com uma lista em CSV, para os arquivos que `create`
+    /// abre pelo nome. Os bytes são os originais, conferidos um a um. `room` =
+    /// espaço livre no destino, se conhecido.
     pub fn export(
         &self,
         rows: &[ExportRow],
-        dir: &Path,
+        room: Option<u64>,
+        create: &mut dyn FnMut(&str) -> std::io::Result<File>,
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<ExportReport, EngineError> {
         let total: u64 = rows.iter().map(|r| r.size).sum();
-        if let Some(parent) = dir.parent()
-            && free_space(parent).is_some_and(|f| f < total + total / 20)
-        {
+        if room.is_some_and(|f| f < total + total / 20) {
             return Err(EngineError::NoSpace);
         }
-        fs::create_dir(dir).map_err(io)?;
-        let mut list = BufWriter::new(File::create_new(dir.join(LIST_FILE)).map_err(io)?);
+        let mut list = BufWriter::new(create(LIST_FILE).map_err(io)?);
         list.write_all("\u{feff}arquivo;data;conta;de;assunto;sha256\r\n".as_bytes())
             .map_err(io)?;
         let mut rep = ExportReport::default();
@@ -92,7 +92,7 @@ impl Engine {
                 continue;
             };
             let name = export_name(r);
-            File::create_new(dir.join(&name))
+            create(&name)
                 .and_then(|mut f| f.write_all(&raw))
                 .map_err(io)?;
             let line = [

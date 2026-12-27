@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { count, known, lang, setLanguage, t, type Key } from './lib/i18n.svelte';
+  import { count, type Key, known, lang, marker, setLanguage, t } from './lib/i18n.svelte';
   import { folderTree, isInside } from './lib/folders';
   import { isPending } from './lib/calendar';
   import { onMount, tick, untrack } from 'svelte';
@@ -308,7 +308,7 @@
         label: c.follow_up ? t('Parar de acompanhar') : t('Acompanhar'),
         run: () => void updateConversation(c, { follow_up: !c.follow_up }, c.follow_up ? t('Você parou de acompanhar.') : t('Você está acompanhando esta conversa.')),
       },
-      ...(dataset?.synthetic ? [] : [...serverItems(c), ...(ANDROID ? [] : [{ label: t('Exportar conversa'), title: t('Copia os e-mails originais (.eml) para uma pasta'), run: () => void exportConversation(c.id) }])]),
+      ...(dataset?.synthetic ? [] : [...serverItems(c), { label: t('Exportar conversa'), title: t('Copia os e-mails originais (.eml) para uma pasta'), run: () => void exportConversation(c.id) }]),
       ...local.map(({ folder: f, path }, i): MenuItem => ({
         group: i === 0 ? t('Mover para') : undefined,
         label: path,
@@ -765,7 +765,7 @@
         </div>
       {/if}
       {#if drag.active}
-        <div class="ghost" style:transform="translate({drag.x + 12}px, {drag.y + 8}px)" aria-hidden="true">{known(drag.title)}</div>
+        <div class="ghost" style:transform="translate({drag.x + 12}px, {drag.y + 8}px)" aria-hidden="true">{marker(drag.title)}</div>
       {/if}
     </div>
   </div>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { known, number, t, type Key } from '../lib/i18n.svelte';
+  import { type Key, known, marker, number, t } from '../lib/i18n.svelte';
   import { ANDROID } from '../lib/platform';
   import { folderTree, isInside } from '../lib/folders';
   import { tick, untrack } from 'svelte';
@@ -457,8 +457,8 @@
       {/if}
       {#each hits as h (h.message_id)}
         <button class="hit" onclick={() => onopen(h.conversation_id, h.message_id)}>
-          <span class="top"><b>{known(h.title)}</b><time>{dayLabel(h.sent_at)}, {timeHM(h.sent_at)}</time></span>
-          <span class="who">{known(h.sender)}</span>
+          <span class="top"><b>{marker(h.title)}</b><time>{dayLabel(h.sent_at)}, {timeHM(h.sent_at)}</time></span>
+          <span class="who">{marker(h.sender)}</span>
           <p>{#each h.snippet as s}{#if s.hit}<mark>{s.text}</mark>{:else}{s.text}{/if}{/each}</p>
         </button>
       {/each}
@@ -469,11 +469,11 @@
       {#each drafts as d (d.id)}
         <div class="dr">
           <button class="hit" onclick={() => ondraft(d)}>
-            <span class="top"><b>{known(d.title)}</b><time>{listTime(d.updated_at)}</time></span>
+            <span class="top"><b>{marker(d.title)}</b><time>{listTime(d.updated_at)}</time></span>
             <span class="who">{d.to ? t('{kind} para {to}', { kind: t(MODE_TEXT[d.mode]), to: d.to }) : t(MODE_TEXT[d.mode])}</span>
             <p>{d.preview || t('Sem texto')}</p>
           </button>
-          <button class="ib" title={t('Apagar rascunho')} aria-label={t('Apagar rascunho: {title}', { title: known(d.title) })} onclick={() => removeDraft(d)}><Icon name="x" size={16} /></button>
+          <button class="ib" title={t('Apagar rascunho')} aria-label={t('Apagar rascunho: {title}', { title: marker(d.title) })} onclick={() => removeDraft(d)}><Icon name="x" size={16} /></button>
         </div>
       {:else}
         <div class="empty">{t('Nenhum rascunho. O que você escreve é guardado sozinho e aparece aqui até ser enviado.')}</div>
@@ -491,7 +491,7 @@
     >
       <div class="spacer-box" style:height="{items.length * rowH + (done ? 0 : 40)}px">
         {#each visible as c, i (c.id)}
-          {@const who = firstPerson(known(c.participants))}
+          {@const who = firstPerson(marker(c.participants))}
           {@const [bg, fg] = personTint(who)}
           <button
             class="cv"
@@ -505,10 +505,10 @@
             onclick={() => onopen(c.id)}
             onpointerdown={(e) => startDrag(c, e, (f) => onmove(c, f))}
             oncontextmenu={(e) => { e.preventDefault(); openRowMenu(c, e.currentTarget, { x: e.clientX, y: e.clientY }); }}
-            title={compact ? `${known(c.title)}\n${c.last_preview}` : accounts.length > 1 ? acctById.get(c.account_id)?.address : undefined}
+            title={compact ? `${marker(c.title)}\n${c.last_preview}` : accounts.length > 1 ? acctById.get(c.account_id)?.address : undefined}
           >
             <span class="av" style:background={bg} style:color={fg}>{personInitials(who)}</span>
-            <b>{known(c.title)}</b>
+            <b>{marker(c.title)}</b>
             <time>{listTime(c.last_at)}</time>
             <span class="pv">{c.last_preview}</span>
             {#if c.unread > 0}<i class="n" aria-label={t('{unread} não lidas', { unread: c.unread })}>{c.unread}</i>

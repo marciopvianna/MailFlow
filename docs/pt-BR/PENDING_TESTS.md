@@ -51,6 +51,9 @@ Em Configurações, Dispositivos.
 | [ ] | Ligar os Avisos, fechar o app e esperar uma mensagem | O aviso chega. O Android pode demorar mais de 15 minutos |
 | [ ] | Deixar um dia inteiro com os Avisos ligados | O gasto de bateria não chama atenção |
 | [ ] | Abrir o app logo depois de um aviso | Abre normal, sem erro e sem mensagem faltando |
+| [ ] | Fazer um backup num cartão de memória ou pendrive, depois fechar e abrir o app | A cópia continua na mesma pasta. Sem o cartão, o app avisa e não perde nada |
+| [ ] | Abrir esse backup no computador, com a chave de recuperação | Voltam as mesmas mensagens |
+| [ ] | Importar um .mbox e exportar uma conversa | As mensagens aparecem na pasta escolhida, e o .eml exportado abre em outro programa |
 | [ ] | Backup e restauração de uma conversa pelo Google Drive | Igual ao computador |
 | [ ] | Sincronizar com o computador pelo Google Drive | Pastas e marcas ficam iguais |
 

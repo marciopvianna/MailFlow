@@ -6,8 +6,11 @@ mod background;
 mod backup_cmds;
 mod commands;
 mod compose_cmds;
+#[cfg(any(test, target_os = "android"))]
+mod documents;
 mod drive_cmds;
 mod export_cmds;
+mod folder;
 mod import_cmds;
 mod mail_cmds;
 mod retention_cmds;
@@ -92,8 +95,8 @@ pub struct AppState {
     pub sync: sync_cmds::SyncRun,
 }
 
-/// Diálogo de escolher pasta. No Android ele não existe: é como cancelar, e a
-/// interface não oferece as funções que dependem dele.
+/// Diálogo de escolher pasta do computador. No Android as pastas não têm caminho
+/// (ver `folder`): é como cancelar, e a interface não oferece o que usa só isto.
 pub(crate) fn pick_folder(app: &tauri::AppHandle, title: &str) -> Option<std::path::PathBuf> {
     #[cfg(desktop)]
     {
@@ -218,7 +221,10 @@ pub fn run() {
     let store = Store::open(&profile.location.database_path())
         .unwrap_or_else(|e| fatal(&format!("não foi possível abrir o banco local ({e}).")));
     #[cfg(target_os = "android")]
-    android::drop_unused_copies(&store, &root.join("cache"));
+    {
+        android::drop_unused_copies(&store, &root.join("cache"));
+        import_cmds::drop_copies(&root);
+    }
     let state = app_state(profile, store, started);
 
     let app = tauri::Builder::default()

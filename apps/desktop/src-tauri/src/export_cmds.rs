@@ -18,7 +18,6 @@ use tauri_plugin_dialog::DialogExt;
 use crate::AppState;
 use crate::backup_cmds::{self as backup, Done, Kind, with_store};
 use crate::commands::CmdError;
-use crate::compose_cmds::write_file;
 use crate::mail_cmds::spawn_index_soon;
 
 type Res<T> = Result<T, CmdError>;
@@ -74,54 +73,79 @@ pub async fn export_run(app: AppHandle, scope: ExportScope) -> Res<Option<Export
         };
         if matches!(scope, ExportScope::Message(_)) {
             let raw = engine.export_bytes(&first.eml_id)?;
-            let picked = app
+            let dialog = app
                 .dialog()
                 .file()
                 .set_title(tr("Salvar e-mail", "Save email", "Guardar correo"))
-                .set_file_name(export_name(first))
-                .add_filter(
-                    tr("E-mail (.eml)", "Email (.eml)", "Correo (.eml)"),
-                    &["eml"],
-                )
-                .blocking_save_file();
-            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
-                return Ok(None);
+                .set_file_name(export_name(first));
+            #[cfg(target_os = "android")]
+            let saved = {
+                let Some(to) = dialog.blocking_save_file() else {
+                    return Ok(None);
+                };
+                crate::android::write_out(&app, to, &raw)
             };
-            write_file(&path, &raw)
+            #[cfg(not(target_os = "android"))]
+            let saved = {
+                let picked = dialog
+                    .add_filter(
+                        tr("E-mail (.eml)", "Email (.eml)", "Correo (.eml)"),
+                        &["eml"],
+                    )
+                    .blocking_save_file();
+                let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                    return Ok(None);
+                };
+                crate::compose_cmds::write_file(&path, &raw)
+            };
+            saved
                 .map_err(|_| failed("Não foi possível gravar nesse lugar. Escolha outra pasta."))?;
             return Ok(Some(ExportReport {
                 messages: 1,
                 ..ExportReport::default()
             }));
         }
-        let picked = crate::pick_folder(
+        let picked = crate::folder::pick(
             &app,
             tr(
                 "Exportar os e-mails para uma pasta nova dentro desta",
                 "Export the emails to a new folder inside this one",
                 "Exportar los correos a una carpeta nueva dentro de esta",
             ),
-        );
+        )?;
         let Some(dir) = picked else {
             return Ok(None);
         };
-        if dir.starts_with(&app.state::<AppState>().profile.location.root) {
+        if dir.inside(&app.state::<AppState>().profile.location.root) {
             return Err(failed(
                 "Esta é a pasta dos próprios e-mails. Escolha outra.",
             ));
         }
-        let out = dir.join(format!(
-            "MailFlow-exportado-{}",
-            bk::stamp(backup::unix_now())
-        ));
+        let name = format!("MailFlow-exportado-{}", bk::stamp(backup::unix_now()));
+        let room = dir.free_space();
+        // A pasta nasce com o primeiro arquivo: sem espaço, nada é criado.
+        let mut out = None;
+        let mut create = |file: &str| {
+            let at = match &out {
+                Some(at) => at,
+                None => out.insert(dir.sub(&name)?),
+            };
+            at.new_file(file)
+        };
         let mut last: Option<Instant> = None;
-        let rep = engine.export(&rows, &out, &state.0.cancel, &mut |done, total| {
-            if done < total && last.is_some_and(|t| t.elapsed() < Duration::from_millis(250)) {
-                return;
-            }
-            last = Some(Instant::now());
-            let _ = app.emit("export_progress", (done, total));
-        })?;
+        let rep = engine.export(
+            &rows,
+            room,
+            &mut create,
+            &state.0.cancel,
+            &mut |done, total| {
+                if done < total && last.is_some_and(|t| t.elapsed() < Duration::from_millis(250)) {
+                    return;
+                }
+                last = Some(Instant::now());
+                let _ = app.emit("export_progress", (done, total));
+            },
+        )?;
         Ok(Some(rep))
     })
     .await

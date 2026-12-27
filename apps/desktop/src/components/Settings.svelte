@@ -165,11 +165,10 @@
     ['storage', 'disk', t('Armazenamento'), storage ? t('{fileSize} neste {device}', { fileSize: fileSize(used), device: device() }) : t('Pasta de dados')],
     ['backup', 'shield', t('Backup'), backupState],
     ['devices', 'sync', t('Dispositivos'), syncState],
-    ['import', 'save', t('Importar e exportar'), t('EML, MBOX e Thunderbird')],
+    ['import', 'save', t('Importar e exportar'), ANDROID ? t('EML e MBOX') : t('EML, MBOX e Thunderbird')],
     ['privacy', 'lock', t('Privacidade'), t('Senhas no cofre do sistema')],
     ['about', 'info', t('Sobre'), info ? t('Versão {version}', { version: info.version }) : 'MailFlow'],
-    // Importar e exportar dependem de escolher pastas do sistema, o que no Android ainda não existe aqui.
-  ]).filter(([s]) => s !== (ANDROID ? 'import' : 'notices')));
+  ]).filter(([s]) => ANDROID || s !== 'notices'));
 
   function go(s: Section) {
     section = s;
@@ -195,7 +194,7 @@
   }
   const GROUPS: [Key, Section[]][] = [
     ['E-mail', ['accounts', 'notices']],
-    ['Suas mensagens', ['backup', 'devices', 'storage']],
+    ['Suas mensagens', ['backup', 'devices', 'import', 'storage']],
     ['Aplicativo', ['look', 'privacy', 'about']],
   ];
   const needsYou = (s: Section) =>

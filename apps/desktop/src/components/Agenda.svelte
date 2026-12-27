@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { count, known, t } from '../lib/i18n.svelte';
+  import { count, marker, t } from '../lib/i18n.svelte';
   import Icon from '../lib/Icon.svelte';
   import { agendaDay, monthName, monthTitle, startOfDay, timeHM, weekdayInitials } from '../lib/format';
   import { addMonths, dayInMonth, isPending, monthCells, monthOf, monthRange, type MonthRef } from '../lib/calendar';
@@ -87,7 +87,7 @@
 {#snippet item(inv: Invite)}
   <button class="agi" class:on={inv.conversation_id === selectedConversation} class:past={inv.ends_at < now} onclick={() => open(inv)}>
     <time class:ad={inv.all_day}>{inv.all_day ? t('Dia inteiro') : timeHM(inv.starts_at)}</time>
-    <span><b class:cut={inv.cancelled}>{known(inv.title)}</b><span>{inv.organizer}{inv.location ? `, ${inv.location}` : ''}</span></span>
+    <span><b class:cut={inv.cancelled}>{marker(inv.title)}</b><span>{inv.organizer}{inv.location ? `, ${inv.location}` : ''}</span></span>
     {#if inv.cancelled}<i class="stt">{t('Cancelada')}</i>
     {:else if inv.my_response}<i class="stt">{t(STATUS[inv.my_response])}</i>
     {:else if isPending(inv, now)}<i class="stt pend">{t('Responder')}</i>{/if}
@@ -153,8 +153,8 @@
                   <span class="dots">{#each evs.slice(0, 4) as ev (ev.id)}<i class:p={isPending(ev, now)}></i>{/each}</span>
                 {/if}
                 {#each evs as ev (ev.id)}
-                  <button class="ch" class:p={isPending(ev, now)} class:cut={ev.cancelled} title={known(ev.title)} tabindex={wide ? 0 : -1}
-                    onclick={(e) => { e.stopPropagation(); open(ev); }}>{ev.all_day ? '' : timeHM(ev.starts_at)} {known(ev.title)}</button>
+                  <button class="ch" class:p={isPending(ev, now)} class:cut={ev.cancelled} title={marker(ev.title)} tabindex={wide ? 0 : -1}
+                    onclick={(e) => { e.stopPropagation(); open(ev); }}>{ev.all_day ? '' : timeHM(ev.starts_at)} {marker(ev.title)}</button>
                 {/each}
               </div>
             {/if}

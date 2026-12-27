@@ -83,8 +83,15 @@ fn exported_files_are_the_original_bytes_with_a_list() {
     let rows = e.engine.export_rows(ExportScope::All).unwrap();
     assert_eq!(rows.len(), 3);
     let go = |rows: &[_], out: &std::path::Path| {
-        e.engine
-            .export(rows, out, &AtomicBool::new(false), &mut |_, _| {})
+        let _ = std::fs::create_dir(out);
+        let mut create = |name: &str| std::fs::File::create_new(out.join(name));
+        e.engine.export(
+            rows,
+            None,
+            &mut create,
+            &AtomicBool::new(false),
+            &mut |_, _| {},
+        )
     };
     let r = go(&rows, &out).unwrap();
     assert_eq!((r.messages, r.problems), (3, 0));

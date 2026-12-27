@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { en } from './i18n/en';
 import { es } from './i18n/es';
-import { count, known, lang, setLanguage, systemLang, t } from './i18n.svelte';
+import { count, known, lang, marker, setLanguage, systemLang, t } from './i18n.svelte';
 import { agendaDay, dayName, fileSize, listTime, timeHM } from './format';
 import { recurrenceText } from './calendar';
 
@@ -81,6 +81,9 @@ describe('idioma em uso', () => {
     expect(known('entrada inválida: nome da pasta vazio')).toBe('Invalid input: empty folder name');
     expect(known('mensagem nunca vista')).toBe('mensagem nunca vista');
     expect(known('constructor')).toBe('constructor');
+    // Um assunto igual a um texto da tela continua como veio.
+    expect(marker('Com anexos')).toBe('Com anexos');
+    expect(marker('(sem assunto)')).toBe('(no subject)');
   });
 
   it('escreve datas e tamanhos no formato do idioma', async () => {

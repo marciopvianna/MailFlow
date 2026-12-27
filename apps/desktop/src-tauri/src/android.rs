@@ -1,7 +1,9 @@
 //! O que só existe no Android: pasta do app, verificador de certificados do
 //! sistema e arquivos que o diálogo devolve como `content://`.
 
-use std::io::{Read, Write};
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::os::fd::FromRawFd;
 use std::path::{Path, PathBuf};
 
 use jni::objects::{JClass, JObject, JString};
@@ -13,6 +15,7 @@ use tauri_plugin_dialog::FilePath;
 use tauri_plugin_fs::{FsExt, OpenOptions};
 
 use crate::compose_cmds::safe_file_name;
+use crate::documents::{Doc, Documents};
 
 /// Pasta dos dados, na área privada do app.
 pub fn location() -> Option<DataLocation> {
@@ -24,9 +27,16 @@ pub fn location() -> Option<DataLocation> {
     .ok()
 }
 
-/// Chama um método de `Notices` (Background.kt). Threads do Rust não enxergam
-/// as classes do app: o carregador vem do contexto.
 fn notices<T>(
+    f: impl FnOnce(&mut Env<'_>, &JClass<'_>, &JObject<'_>) -> Result<T, jni::errors::Error>,
+) -> Option<T> {
+    with_class("app.mailflow.desktop.Notices", f)
+}
+
+/// Chama um método de uma classe do app. Threads do Rust não as enxergam: o
+/// carregador vem do contexto.
+fn with_class<T>(
+    name: &str,
     f: impl FnOnce(&mut Env<'_>, &JClass<'_>, &JObject<'_>) -> Result<T, jni::errors::Error>,
 ) -> Option<T> {
     let ctx = ndk_context::android_context();
@@ -44,7 +54,7 @@ fn notices<T>(
                     &[],
                 )?
                 .l()?;
-            let name = env.new_string("app.mailflow.desktop.Notices")?;
+            let name = env.new_string(name)?;
             let class = env
                 .call_method(
                     &loader,
@@ -100,6 +110,125 @@ pub fn browse(url: &str) -> bool {
         .z()
     })
     .unwrap_or(false)
+}
+
+/// Uma operação de `Folders` (Folders.kt).
+fn folders(op: &str, a: &str, b: &str) -> io::Result<serde_json::Value> {
+    let text = with_class("app.mailflow.desktop.Folders", |env, class, context| {
+        let (op, a, b) = (env.new_string(op)?, env.new_string(a)?, env.new_string(b)?);
+        let out = env
+            .call_static_method(
+                class,
+                jni_str!("call"),
+                jni_sig!("(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"),
+                &[context.into(), (&op).into(), (&a).into(), (&b).into()],
+            )?
+            .l()?;
+        env.cast_local::<JString>(out)?.try_to_string(env)
+    })
+    .ok_or(io::ErrorKind::Other)?;
+    let mut v: serde_json::Value = serde_json::from_str(&text)?;
+    if let Some(e) = v.get("e").and_then(|e| e.as_str()) {
+        return Err(match e {
+            "denied" => io::ErrorKind::PermissionDenied,
+            "missing" => io::ErrorKind::NotFound,
+            "unsupported" => io::ErrorKind::Unsupported,
+            _ => io::ErrorKind::Other,
+        }
+        .into());
+    }
+    Ok(v["v"].take())
+}
+
+/// Escolha de pasta do Android. `None` = fechada sem escolher.
+pub fn pick_tree() -> io::Result<Option<String>> {
+    let v = folders("pick", "", "")?;
+    Ok(v.as_str().filter(|s| !s.is_empty()).map(str::to_string))
+}
+
+/// Guarda ou devolve o acesso a uma pasta para depois de fechar o app.
+pub fn keep_tree(uri: &str, on: bool) -> io::Result<()> {
+    folders(if on { "keep" } else { "drop" }, uri, "").map(|_| ())
+}
+
+fn doc(v: serde_json::Value) -> io::Result<Doc> {
+    let (uri, name, size, folder) = serde_json::from_value(v)?;
+    // Tamanho desconhecido vem negativo em alguns provedores.
+    let size: i64 = size;
+    Ok(Doc {
+        uri,
+        name,
+        size: size.max(0) as u64,
+        folder,
+    })
+}
+
+/// Um arquivo escolhido no diálogo.
+pub fn picked_doc(file: &FilePath) -> io::Result<Doc> {
+    let FilePath::Url(url) = file else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    Ok(Doc {
+        uri: url.to_string(),
+        name: display_name(file).unwrap_or_else(|| "arquivo".into()),
+        size: Saf
+            .open(url.as_str(), false)?
+            .metadata()
+            .map_or(0, |m| m.len()),
+        folder: false,
+    })
+}
+
+/// A pasta escolhida, com o nome dela.
+pub fn folder_doc(uri: &str) -> io::Result<Doc> {
+    doc(folders("info", uri, "")?)
+}
+
+/// Espaço livre na área privada do app.
+pub fn private_space() -> Option<u64> {
+    Saf.free_space("")
+}
+
+/// Provedores de documentos do Android (Storage Access Framework).
+pub struct Saf;
+
+impl Documents for Saf {
+    fn children(&self, folder: &str) -> io::Result<Vec<Doc>> {
+        match folders("list", folder, "")? {
+            serde_json::Value::Array(all) => all.into_iter().map(doc).collect(),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+
+    fn create(&self, folder: &str, name: &str, is_folder: bool) -> io::Result<Doc> {
+        doc(folders(
+            if is_folder { "folder" } else { "file" },
+            folder,
+            name,
+        )?)
+    }
+
+    fn open(&self, uri: &str, write: bool) -> io::Result<File> {
+        let fd = folders("open", uri, if write { "w" } else { "r" })?
+            .as_i64()
+            .and_then(|n| i32::try_from(n).ok())
+            .filter(|n| *n >= 0)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        // SAFETY: `detachFd` entregou este descritor, e só a quem chamou.
+        Ok(unsafe { File::from_raw_fd(fd) })
+    }
+
+    fn rename(&self, uri: &str, name: &str) -> io::Result<Doc> {
+        doc(folders("rename", uri, name)?)
+    }
+
+    fn delete(&self, uri: &str) -> io::Result<()> {
+        folders("delete", uri, "").map(|_| ())
+    }
+
+    fn free_space(&self, folder: &str) -> Option<u64> {
+        u64::try_from(folders("free", folder, "").ok()?.as_i64()?).ok()
+    }
 }
 
 /// Texto de um arquivo escolhido no diálogo, até `max` bytes.

@@ -5,7 +5,7 @@
 </script>
 
 <script lang="ts">
-  import { known, t, type Key } from '../lib/i18n.svelte';
+  import { type Key, marker, t } from '../lib/i18n.svelte';
   import Icon from '../lib/Icon.svelte';
   import { monthName } from '../lib/format';
   import { attendeeSummary, canRespond, inviteWhen, recurrenceText } from '../lib/calendar';
@@ -74,7 +74,7 @@
     <small>{monthName(start.getMonth()).slice(0, 3)}</small><b>{start.getDate()}</b>
   </div>
   <div class="ii">
-    <b>{known(inv.title)}</b>
+    <b>{marker(inv.title)}</b>
     <span class="when">{inviteWhen(inv)}</span>
     {#if inv.recurrence}<span>{recurrenceText(inv.recurrence)}</span>{/if}
     {#if inv.location}<span>{inv.location}</span>{/if}

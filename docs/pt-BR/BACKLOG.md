@@ -111,7 +111,7 @@ Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-1
 | 6.3 | Avisos de mensagem nova, sem assunto, desligados por padrão | P1 | M | Feito, testado no emulador |
 | 6.4 | Backup e restauração em parte pelo Google Drive | P1 | M | Feito; login e Drive reais não testados |
 | 6.5 | Apagar cópias de anexos que nenhum rascunho usa | P2 | P | Feito |
-| 6.6 | Importar, exportar e backup em pasta pelo celular | P2 | M | Não feito: depende do seletor de pastas do Android |
+| 6.6 | Importar, exportar e backup em pasta pelo celular (ADR 0030) | P2 | M | Feito, testado no emulador com dados fictícios |
 | 6.7 | Uso num celular de verdade, com a sincronização entre ele e o computador | P0 | P | **Pendente do usuário** |
 | 6.8 | Configurações em lista de grupos. Escolha do usuário entre três mockups, em 2026-12-26 | P1 | P | Feito; testado no app do Windows em tamanho de celular, falta no aparelho |
 | 6.9 | Assinatura das pessoas no painel de detalhes da conversa, no computador. Escolha do usuário entre três mockups, em 2026-12-27 | P1 | M | Feito; testado com mensagens fictícias, falta com e-mails reais |

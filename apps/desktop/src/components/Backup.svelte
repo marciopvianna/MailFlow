@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { count, known, locale, lower, t, type Key } from '../lib/i18n.svelte';
+  import { count, type Key, known, locale, lower, marker, t } from '../lib/i18n.svelte';
   import { onMount } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
   import {
@@ -35,7 +35,7 @@
     type SavedAccount,
     type SavedConversation,
   } from '../lib/api';
-  import { backupErrorText, pointDate, when } from '../lib/backup';
+  import { backupErrorText, folderName, pointDate, when } from '../lib/backup';
   import { fileSize } from '../lib/format';
   import { ANDROID, device } from '../lib/platform';
 
@@ -242,8 +242,8 @@
         <input id="sf" class="fi" bind:value={find} maxlength="80" autocomplete="off" spellcheck="false" />
         {#if found}
           {#each found as c (c.id)}
-            <div class="rw"><span class="rv" title={known(c.participants)}><b>{known(c.title)}</b><br />{known(c.participants)}, {when(c.last_at)}, {messages(c.messages)}</span>
-              <button type="button" class="tb" disabled={busy} aria-label={t('Trazer {title}', { title: known(c.title) })} onclick={() => takeBack(c.id)}>{t('Trazer')}</button></div>
+            <div class="rw"><span class="rv" title={marker(c.participants)}><b>{marker(c.title)}</b><br />{marker(c.participants)}, {when(c.last_at)}, {messages(c.messages)}</span>
+              <button type="button" class="tb" disabled={busy} aria-label={t('Trazer {title}', { title: marker(c.title) })} onclick={() => takeBack(c.id)}>{t('Trazer')}</button></div>
           {:else}<p class="help">{t('Nenhuma conversa encontrada.')}</p>{/each}
           {#if found.length === 50}<p class="help">{t('Mostrando as 50 mais recentes. Escreva mais para achar as outras.')}</p>{/if}
         {/if}
@@ -297,6 +297,10 @@
   {/if}
 {/snippet}
 
+{#snippet useDrive()}
+  <button class="rb" class:pri={ANDROID} disabled={busy} aria-expanded={driveSteps === 'setup'} onclick={() => (driveSteps = 'setup')}>{t('Usar o Google Drive')}</button>
+{/snippet}
+
 <header class="sh">
   <div><h2>{t('Backup')}</h2><p>{t('Uma cópia criptografada dos seus e-mails, guardada em outro lugar.')}</p></div>
   {#if dest && !running}<button class="rb" class:pri={!!dest.last_error || !dest.last_ok_at} disabled={busy} onclick={() => act(backupRun)}>{t('Fazer backup agora')}</button>{/if}
@@ -328,13 +332,14 @@
   {#if !dest}
     {#if !running}
       <p>{t('Se este {device} quebrar ou for perdido, é da cópia que tudo volta: mensagens, pastas, rascunhos e contas.', { device: device() })}</p>
-      {#if !ANDROID}<p class="help">{t('Prefira um disco externo, uma pasta de rede ou o Google Drive. No mesmo disco, a cópia se perde junto com ele.')}</p>{/if}
+      <p class="help">{ANDROID ? t('Prefira o Google Drive, um cartão de memória ou um pendrive. No próprio celular, a cópia se perde junto com ele.') : t('Prefira um disco externo, uma pasta de rede ou o Google Drive. No mesmo disco, a cópia se perde junto com ele.')}</p>
       <div class="acts bk-a">
-        {#if !ANDROID}<button class="rb pri" disabled={busy} onclick={setup}>{t('Escolher pasta e começar')}</button>{/if}
-        <button class="rb" class:pri={ANDROID} disabled={busy} aria-expanded={driveSteps === 'setup'} onclick={() => (driveSteps = 'setup')}>{t('Usar o Google Drive')}</button>
+        {#if ANDROID}{@render useDrive()}{/if}
+        <button class="rb" class:pri={!ANDROID} disabled={busy} onclick={setup}>{t('Escolher pasta e começar')}</button>
+        {#if !ANDROID}{@render useDrive()}{/if}
       </div>
       <div class="rw"><span class="rl">{t('Restaurar')}</span><span class="rv">{t('Já tem um backup? Traga os e-mails de volta.')}</span>
-        <span>{#if !ANDROID}<button class="tb" disabled={busy} onclick={() => openPoints('folder')}>{t('De uma pasta')}</button>{/if}<button class="tb" disabled={busy} onclick={() => (driveSteps = 'restore')}>{t('Do Google Drive')}</button></span></div>
+        <span><button class="tb" disabled={busy} onclick={() => openPoints('folder')}>{t('De uma pasta')}</button><button class="tb" disabled={busy} onclick={() => (driveSteps = 'restore')}>{t('Do Google Drive')}</button></span></div>
       {@render driveBox()}
       {@render restoreBox()}
     {/if}
@@ -370,12 +375,12 @@
     <div class="rw"><span class="rl">Google Drive</span><span class="rv" title={dest.path}>{dest.path || t('Conta conectada')}<br />{t('Na pasta MailFlow-backup-{x}', { x: dest.id.slice(0, 8) })}</span>
       <button class="tb" disabled={busy || !!running} aria-expanded={moving} onclick={() => { moving = !moving; driveSteps = null; }}>{t('Trocar')}</button></div>
     {:else}
-    <div class="rw"><span class="rl">{t('Pasta')}</span><span class="rv" title={dest.path}>{dest.path.replace(/[\\/][0-9a-f-]{36}$/, '')}{#if !status.reachable}<br /><b class="bad">{t('Não está acessível agora.')}</b>{:else if status.same_disk}<br />{t('Fica no mesmo disco dos e-mails: não protege se ele quebrar.')}{/if}</span>
+    <div class="rw"><span class="rl">{t('Pasta')}</span><span class="rv" title={folderName(dest.path)}>{folderName(dest.path)}{#if !status.reachable}<br /><b class="bad">{t('Não está acessível agora.')}</b>{:else if status.same_disk}<br />{ANDROID ? t('Fica no próprio celular: não protege se ele quebrar ou for perdido.') : t('Fica no mesmo disco dos e-mails: não protege se ele quebrar.')}{/if}</span>
       <button class="tb" disabled={busy || !!running} aria-expanded={moving} onclick={() => { moving = !moving; driveSteps = null; }}>{t('Trocar')}</button></div>
     {/if}
     {#if moving && !running}
       <div class="re"><p class="help">{t('Começa um backup novo, com outra chave. As cópias daqui continuam onde estão.')}</p>
-        <div class="acts">{#if !ANDROID}<button class="rb" disabled={busy} onclick={setup}>{t('Outra pasta')}</button>{/if}<button class="rb" disabled={busy} onclick={() => (driveSteps = 'setup')}>{drive ? t('Outra conta do Google Drive') : 'Google Drive'}</button></div></div>
+        <div class="acts"><button class="rb" disabled={busy} onclick={setup}>{t('Outra pasta')}</button><button class="rb" disabled={busy} onclick={() => (driveSteps = 'setup')}>{drive ? t('Outra conta do Google Drive') : 'Google Drive'}</button></div></div>
     {/if}
     {#if !running}{@render driveBox()}{/if}
     <div class="rw"><span class="rl" id="bk-f">{t('Frequência')}</span>
@@ -394,7 +399,7 @@
       {/if}
     {/if}
     <div class="rw"><span class="rl">{t('Restaurar')}</span><span class="rv">{t('Volta os e-mails para um dia anterior, sem apagar os de agora.')}</span>
-      <span><button class="tb" disabled={busy || !!running || !status.reachable} onclick={() => openPoints('current')}>{t('Escolher dia')}</button>{#if !ANDROID}<button class="tb" disabled={busy || !!running} onclick={() => openPoints('folder')}>{t('Outra pasta')}</button>{/if}<button class="tb" disabled={busy || !!running} onclick={() => (driveSteps = 'restore')}>{t('Outro Drive')}</button></span></div>
+      <span><button class="tb" disabled={busy || !!running || !status.reachable} onclick={() => openPoints('current')}>{t('Escolher dia')}</button><button class="tb" disabled={busy || !!running} onclick={() => openPoints('folder')}>{t('Outra pasta')}</button><button class="tb" disabled={busy || !!running} onclick={() => (driveSteps = 'restore')}>{t('Outro Drive')}</button></span></div>
     {#if !running}{@render restoreBox()}{/if}
     <div class="rw"><span class="rl">{t('Parar')}</span><span class="rv">{leaving ? (drive ? t('Parar os backups nesta conta? As cópias ficam no Drive, e o acesso sai daqui.') : t('Parar os backups nesta pasta? As cópias ficam lá.')) : t('Deixa de copiar. As cópias já feitas não são apagadas.')}</span>
       {#if leaving}<span><button class="tb danger" disabled={busy} onclick={() => act(async () => { await backupForget(); leaving = false; })}>{t('Parar')}</button><button class="tb" onclick={() => (leaving = false)}>{t('Voltar')}</button></span>

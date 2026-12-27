@@ -40,3 +40,20 @@ export function backupErrorText(code: string, drive = false): string {
       return t('Algo deu errado. Tente de novo.');
   }
 }
+
+/** Pasta do backup como o usuário a conhece. No Android vem um endereço `content://`. */
+export function folderName(path: string): string {
+  const cut = (p: string) => p.replace(/[\\/][0-9a-f-]{36}$/, '');
+  if (!path.startsWith('content://')) return cut(path);
+  let id = path.slice(path.lastIndexOf('/') + 1);
+  try {
+    id = decodeURIComponent(id);
+  } catch {
+    // Endereço fora do padrão: mostra como veio.
+  }
+  const colon = id.indexOf(':');
+  const place = path.startsWith('content://com.android.externalstorage.documents/')
+    ? /^(primary|home):/.test(id) ? t('Memória do celular') : t('Cartão ou pendrive')
+    : '';
+  return [place, ...cut(id.slice(colon + 1)).split('/')].filter(Boolean).join(' / ');
+}

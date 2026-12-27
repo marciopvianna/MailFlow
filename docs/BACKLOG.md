@@ -111,7 +111,7 @@ Validation: with the user's real Gmail account (authorized by them on 2026-12-18
 | 6.3 | New message notifications, without the subject, off by default | P1 | M | Done, tested in the emulator |
 | 6.4 | Backup and partial restore through Google Drive | P1 | M | Done; real sign-in and Drive not tested |
 | 6.5 | Delete attachment copies that no draft uses | P2 | S | Done |
-| 6.6 | Import, export and folder backup on the phone | P2 | M | Not done: depends on Android's folder picker |
+| 6.6 | Import, export and folder backup on the phone (ADR 0030) | P2 | M | Done, tested in the emulator with fictional data |
 | 6.7 | Use on a real phone, with sync between it and the computer | P0 | S | **Pending on the user** |
 | 6.8 | Settings as a grouped list. User's choice among three mockups, on 2026-12-26 | P1 | S | Done; tested in the Windows app at phone size, the device is missing |
 | 6.9 | People's signatures in the conversation details panel, on the computer. User's choice among three mockups, on 2026-12-27 | P1 | M | Done; tested with fictional messages, real emails are missing |

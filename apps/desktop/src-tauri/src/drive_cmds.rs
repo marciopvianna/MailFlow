@@ -270,6 +270,7 @@ pub async fn backup_drive_setup(app: AppHandle) -> Res<bool> {
         let s = access.quick();
         let (email, _) = s.about().map_err(|e| drive_err(bk::dest_err(e)))?;
         let id = uuid::Uuid::new_v4().hyphenated().to_string();
+        let before = cmds::folder_in_use(&st)?;
         let prepare = || -> Res<()> {
             cmds::store_key(&st, &id, &bk::BackupKey::generate())?;
             store(&st, &id, &access)?;
@@ -284,6 +285,9 @@ pub async fn backup_drive_setup(app: AppHandle) -> Res<bool> {
             let _ = forget(&st, &id);
             let _ = cmds::forget_key(&st, &id);
             return Err(e);
+        }
+        if let Some(b) = before {
+            cmds::let_go(&b, None);
         }
         cmds::start(&app, Kind::Backup)?;
         Ok(true)

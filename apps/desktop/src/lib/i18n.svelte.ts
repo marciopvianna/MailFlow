@@ -74,6 +74,14 @@ export function known(text: string): string {
   return text;
 }
 
+/** O que o MailFlow grava no lugar do que o e-mail não trouxe. */
+const MARKERS: Key[] = ['Você', '(sem assunto)', '(sem remetente)', '(sem título)', 'Arquivos .eml'];
+
+/** Assunto, nome ou título: conteúdo de e-mail nunca é traduzido, só essas marcas. */
+export function marker(text: string): string {
+  return (MARKERS as string[]).includes(text) ? t(text as Key) : text;
+}
+
 /** Singular ou plural (as três línguas só têm essas duas formas); `{n}` é o número. */
 export function count(n: number, one: Key, many: Key, args?: Args): string {
   return t(n === 1 ? one : many, { ...args, n: number(n) });

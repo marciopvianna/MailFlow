@@ -51,6 +51,9 @@ In Settings, Devices.
 | [ ] | Turn on Notifications, close the app and wait for a message | The notification arrives. Android may take more than 15 minutes |
 | [ ] | Leave Notifications on for a whole day | Battery use does not stand out |
 | [ ] | Open the app right after a notification | Opens normally, with no error and no missing message |
+| [ ] | Make a backup on a memory card or USB drive, then close and open the app | The copy continues in the same folder. Without the card, the app warns and loses nothing |
+| [ ] | Open that backup on the computer, with the recovery key | The same messages come back |
+| [ ] | Import an .mbox and export a conversation | The messages appear in the folder chosen, and the exported .eml opens in another program |
 | [ ] | Backup and restore of a conversation through Google Drive | Same as on the computer |
 | [ ] | Sync with the computer through Google Drive | Folders and flags become the same |
 

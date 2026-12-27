@@ -57,7 +57,7 @@ Builds a new profile in `MailFlow-restaurado-<date>`, next to the current one, f
 With `age` 1.3 or newer and `zstd`: `age -d -i chave.txt packs/X.tar.zst.age | zstd -d | tar -x`. The format is the same, but this command has not been tested with the external tool yet.
 
 ## Limits
-- No export to open `.eml`, no restoring just one account or conversation.
+- On Android the folder is picked in the system screen, and only a memory card or USB drive counts as another disk ([ADR 0030](adr/0030-folders-on-android.md)). Restoring the whole profile is only on the computer.
 - Whoever can write to the folder can delete the copies or the newest points; the app shows the dates but does not prevent it.
 - Server removal requires each message to be read back from the backup in the same round, with the key confirmed ([ADR 0022](adr/0022-retention-policy.md)). A restored profile comes back with it turned off.
 - You can bring back just one account or conversation, without switching profiles ([ADR 0023](adr/0023-export-and-partial-restore.md)).

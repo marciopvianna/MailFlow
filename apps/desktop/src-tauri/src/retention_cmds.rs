@@ -2,7 +2,6 @@
 //! Só o que o backup acabou de devolver inteiro pode sair do servidor.
 
 use std::collections::HashSet;
-use std::path::Path;
 use std::time::Duration;
 
 use mailflow_backup as bk;
@@ -15,6 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::AppState;
 use crate::backup_cmds::{self as backup, Done, Kind, with_store};
 use crate::commands::CmdError;
+use crate::folder::Folder;
 use crate::mail_cmds;
 
 type Res<T> = Result<T, CmdError>;
@@ -43,7 +43,7 @@ fn block(st: &AppState, account: &str) -> Res<Option<&'static str>> {
     }
     let t = backup::target(st)?;
     if t.kind == TargetKind::Local
-        && backup::same_disk(Path::new(&t.path), &st.profile.location.root)
+        && Folder::from_text(&t.path).same_disk(&st.profile.location.root)
     {
         return Ok(Some("backup_same_disk"));
     }

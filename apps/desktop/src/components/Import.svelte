@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { count, known, number, t } from '../lib/i18n.svelte';
+  import { count, known, marker, number, t } from '../lib/i18n.svelte';
   import { onMount } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
   import {
@@ -28,6 +28,7 @@
   import { importSummary } from '../lib/import';
   import { exportSummary } from '../lib/retention';
   import { fileSize } from '../lib/format';
+  import { ANDROID } from '../lib/platform';
 
   const NEW_FOLDER = t('Importados');
 
@@ -109,7 +110,8 @@
     if (d.stage === 'scan') {
       picked = [];
       await load();
-      if (d.error) msg = { ok: true, text: t('Cancelado.') };
+      if (d.error === 'cancelled') msg = { ok: true, text: t('Cancelado.') };
+      else if (d.error) msg = { ok: false, text: known(d.message ?? '') };
       else if (groups.length === 0) msg = { ok: false, text: t('Nenhum e-mail encontrado aí.') };
       return;
     }
@@ -158,7 +160,7 @@
     {/if}
     <div class="rw"><span class="rl">{t('Arquivos')}</span><span class="rv">{t('Um ou mais .eml ou .mbox, como os do Google Takeout.')}</span>
       <button class="rb" disabled={busy} onclick={() => pick('files')}>{t('Escolher arquivos')}</button></div>
-    <div class="rw"><span class="rl">{t('Pasta')}</span><span class="rv">{t('Tudo o que houver nela e nas de dentro: .eml, MBOX, Maildir ou um perfil do Thunderbird.')}</span>
+    <div class="rw"><span class="rl">{t('Pasta')}</span><span class="rv">{t('Tudo o que houver nela e nas de dentro: .eml, MBOX, Maildir ou um perfil do Thunderbird.')}{#if ANDROID}<br />{t('Arquivos grandes são mais rápidos no computador.')}{/if}</span>
       <button class="rb" disabled={busy} onclick={() => pick('folder')}>{t('Escolher pasta')}</button></div>
     <div class="rw"><label class="rl" for="ex-w">{t('Exportar')}</label>
       <span class="rv"><select id="ex-w" class="fi" bind:value={what} disabled={busy}>
@@ -172,7 +174,7 @@
     <fieldset class="im-l">
       <legend class="fl">{t('O que importar')}</legend>
       {#each groups as g, i (i)}
-        <label><input type="checkbox" bind:checked={picked[i]} /><span title={g.name}>{g.name}</span><small>{number(g.messages)}</small></label>
+        <label><input type="checkbox" bind:checked={picked[i]} /><span title={marker(g.name)}>{marker(g.name)}</span><small>{number(g.messages)}</small></label>
       {/each}
     </fieldset>
     <div class="im-f">

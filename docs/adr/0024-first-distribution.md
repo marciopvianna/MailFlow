@@ -22,7 +22,7 @@
 - **Autofill off** in the app: without this, Android offers to save the email password in the Google account.
 - **Requirement:** Android System WebView 123 or newer, which the Play Store updates by itself.
 - **Google backup off** (`allowBackup=false`): emails do not leave the device through it.
-- **Out of the preview:** backup, import, export, sync with the app closed and notifications. The first three depend on choosing folders, which Tauri's dialog does not offer on Android. Without a backup, the retention policy cannot be turned on, which is the safe behavior.
+- **Out of the preview:** backup, import, export, sync with the app closed and notifications. The first three depend on choosing folders, which Tauri's dialog does not offer on Android (solved in ADR 0030). Without a backup, the retention policy cannot be turned on, which is the safe behavior.
 
 ## Consequences
 - **Permanent APK key created on 2026-12-26** (RSA 4096, certificate SHA-256 `ffeb276f…c222ab`, checked at each release). Whoever has 0.1.0 or 0.1.1 still needs to uninstall once, and with that the local data is lost; after that the app updates over it. Losing the key or the password forces uninstalling again.

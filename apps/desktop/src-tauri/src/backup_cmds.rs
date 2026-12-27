@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mailflow_backup as bk;
-use mailflow_backup::{BackupError, BackupKey, Destination, LocalFolder, Progress};
+use mailflow_backup::{BackupError, BackupKey, Destination, Progress};
 use mailflow_drive::DriveFolder;
 use mailflow_storage::backup::{BackupTarget, Frequency, TargetKind};
 use mailflow_storage::profile::{self, DataMode};
@@ -26,6 +26,7 @@ use crate::AppState;
 use crate::commands::CmdError;
 pub(crate) use crate::commands::unix_now;
 use crate::drive_cmds::{self as drive, Access, drive_err};
+use crate::folder::{self, Folder};
 
 type Res<T> = Result<T, CmdError>;
 
@@ -57,7 +58,7 @@ pub struct Running {
 
 #[derive(Clone)]
 pub(crate) enum Place {
-    Folder(PathBuf),
+    Folder(Folder),
     Drive(Access),
 }
 
@@ -219,7 +220,7 @@ pub(crate) fn open_target(
     quick: bool,
 ) -> Res<Box<dyn Destination>> {
     match t.kind {
-        TargetKind::Local => Ok(Box::new(LocalFolder::new(PathBuf::from(&t.path)))),
+        TargetKind::Local => Ok(Folder::from_text(&t.path).dest()),
         TargetKind::GoogleDrive => {
             let a = drive::stored(st, &t.id)?.ok_or(BackupError::SignIn)?;
             let s = if quick {
@@ -266,6 +267,7 @@ pub struct Status {
     can_restore: bool,
 }
 
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub(crate) fn same_disk(a: &Path, b: &Path) -> bool {
     #[cfg(unix)]
     {
@@ -298,9 +300,9 @@ pub async fn backup_status(app: AppHandle) -> Res<Status> {
         if let Some(t) = &t {
             match t.kind {
                 TargetKind::Local => {
-                    let p = Path::new(&t.path);
-                    reachable = p.join("backup.json").is_file();
-                    same = same_disk(p, &loc.root);
+                    let f = Folder::from_text(&t.path);
+                    reachable = f.dest().open("backup.json").is_ok();
+                    same = f.same_disk(&loc.root);
                 }
                 // Sem rede aqui: basta haver acesso guardado e aceito.
                 TargetKind::GoogleDrive => {
@@ -341,18 +343,18 @@ pub async fn backup_setup(app: AppHandle) -> Res<bool> {
         if st.backup.running().is_some() {
             return Err(busy());
         }
-        let picked = crate::pick_folder(
+        let picked = folder::pick(
             &app,
             tr(
                 "Guardar o backup nesta pasta",
                 "Keep the backup in this folder",
                 "Guardar la copia de seguridad en esta carpeta",
             ),
-        );
+        )?;
         let Some(dir) = picked else {
             return Ok(false);
         };
-        if dir.starts_with(&st.profile.location.root) {
+        if dir.inside(&st.profile.location.root) {
             return Err(CmdError::new(
                 "invalid_input",
                 "Esta é a pasta dos próprios e-mails. Escolha outra, de preferência em outro disco."
@@ -360,24 +362,54 @@ pub async fn backup_setup(app: AppHandle) -> Res<bool> {
             ));
         }
         let id = uuid::Uuid::new_v4().hyphenated().to_string();
-        let root = dir.join(bk::FOLDER).join(&id);
-        std::fs::create_dir_all(&root).map_err(|_| {
+        let refused = |_| {
             CmdError::new(
                 "destination",
                 "Não foi possível gravar nesta pasta. Escolha outra.".into(),
             )
-        })?;
-        let key = BackupKey::generate();
-        store_key(&st, &id, &key)?;
-        let dest = LocalFolder::new(root.clone());
-        bk::create(&dest, &work_dir(&st), &id, unix_now())?;
-        with_store(&st, |s| {
-            s.backup_target_set(&id, TargetKind::Local, &shown(&root))
-        })?;
+        };
+        let before = folder_in_use(&st)?;
+        let root = dir
+            .sub(bk::FOLDER)
+            .and_then(|d| d.sub(&id))
+            .and_then(|d| d.keep().map(|()| d))
+            .map_err(refused)?;
+        let prepare = || -> Res<()> {
+            store_key(&st, &id, &BackupKey::generate())?;
+            bk::create(root.dest().as_ref(), &work_dir(&st), &id, unix_now())?;
+            with_store(&st, |s| {
+                s.backup_target_set(&id, TargetKind::Local, &root.text())
+            })
+        };
+        if let Err(e) = prepare() {
+            // Backup que não chegou a existir: não deixa segredo nem acesso.
+            let _ = forget_key(&st, &id);
+            let_go(&root.text(), before.as_deref());
+            return Err(e);
+        }
+        if let Some(b) = before {
+            let_go(&b, Some(&root.text()));
+        }
         start(&app, Kind::Backup)?;
         Ok(true)
     })
     .await
+}
+
+/// Devolve ao sistema o acesso a uma pasta que não é mais usada. `used` = a
+/// que continua em uso.
+pub(crate) fn let_go(unused: &str, used: Option<&str>) {
+    // O acesso é da pasta escolhida, que pode ser a mesma nas duas.
+    let tree = |s: &str| s.split("/document/").next().map(str::to_string);
+    if used.is_none_or(|u| tree(u) != tree(unused)) {
+        Folder::from_text(unused).let_go();
+    }
+}
+
+/// Pasta do backup em uso, se for uma pasta.
+pub(crate) fn folder_in_use(st: &AppState) -> Res<Option<String>> {
+    let t = with_store(st, |s| s.backup_target())?;
+    Ok(t.filter(|t| t.kind == TargetKind::Local).map(|t| t.path))
 }
 
 pub fn work_dir(st: &AppState) -> PathBuf {
@@ -563,7 +595,11 @@ pub async fn backup_forget(state: State<'_, AppState>) -> Res<()> {
     if t.kind == TargetKind::GoogleDrive {
         drive::forget(&state, &t.id)?;
     }
-    with_store(&state, |s| s.backup_target_forget(&t.id))
+    with_store(&state, |s| s.backup_target_forget(&t.id))?;
+    if t.kind == TargetKind::Local {
+        let_go(&t.path, None);
+    }
+    Ok(())
 }
 
 /// Chave de recuperação, a pedido do usuário.
@@ -587,8 +623,25 @@ fn key_not_saved() -> CmdError {
     )
 }
 
+fn key_beside() -> CmdError {
+    CmdError::new(
+        "invalid_input",
+        "Não guarde a chave junto do backup: quem achar a pasta abriria tudo. Escolha outro lugar."
+            .into(),
+    )
+}
+
 #[cfg(target_os = "android")]
-fn write_key(app: &AppHandle, to: FilePath, _: &BackupTarget, text: &str) -> Res<()> {
+fn write_key(app: &AppHandle, to: FilePath, t: &BackupTarget, text: &str) -> Res<()> {
+    if t.kind == TargetKind::Local
+        && let FilePath::Url(url) = &to
+        && crate::documents::beside(url.as_str(), &t.path)
+    {
+        // O diálogo do Android já criou o arquivo, vazio.
+        use crate::documents::Documents;
+        let _ = crate::android::Saf.delete(url.as_str());
+        return Err(key_beside());
+    }
     crate::android::write_out(app, to, text.as_bytes()).map_err(|_| key_not_saved())
 }
 
@@ -597,11 +650,7 @@ fn write_key(_: &AppHandle, to: FilePath, t: &BackupTarget, text: &str) -> Res<(
     let path = to.into_path().map_err(|_| key_not_saved())?;
     let folder = Path::new(&t.path).parent().unwrap_or(Path::new(&t.path));
     if t.kind == TargetKind::Local && path.starts_with(folder) {
-        return Err(CmdError::new(
-            "invalid_input",
-            "Não guarde a chave junto do backup: quem achar a pasta abriria tudo. Escolha outro lugar."
-                .into(),
-        ));
+        return Err(key_beside());
     }
     mailflow_storage::eml::write_durable(&path, text.as_bytes()).map_err(|_| key_not_saved())
 }
@@ -721,26 +770,27 @@ fn look_for(app: &AppHandle, st: &AppState, from: Origin) -> Res<Option<Vec<(Pla
         ));
     }
     let folder = if from == Origin::Folder {
-        let picked = crate::pick_folder(
+        let picked = folder::pick(
             app,
             tr(
                 "Pasta onde está o backup do MailFlow",
                 "Folder with the MailFlow backup",
                 "Carpeta con la copia de MailFlow",
             ),
-        );
+        )?;
         match picked {
             Some(p) => p,
             None => return Ok(None),
         }
     } else {
-        PathBuf::from(current.map(|t| t.path).unwrap_or_default())
+        Folder::from_text(&current.map(|t| t.path).unwrap_or_default())
     };
-    if !folder.is_dir() {
+    if !folder.exists() {
         return Err(BackupError::Destination.into());
     }
     Ok(Some(
-        bk::find_backups(&folder)?
+        folder
+            .backups()?
             .into_iter()
             .map(|(p, m)| (Place::Folder(p), m.backup_id))
             .collect(),
@@ -754,7 +804,7 @@ pub(crate) fn open_place(
     long: Option<Arc<AtomicBool>>,
 ) -> Res<(Box<dyn Destination>, Told)> {
     Ok(match place {
-        Place::Folder(p) => (Box::new(LocalFolder::new(p.clone())), CmdError::from),
+        Place::Folder(p) => (p.dest(), CmdError::from),
         Place::Drive(a) => {
             let s = match long {
                 Some(cancel) => a.session(cancel, Duration::from_secs(1)),

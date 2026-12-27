@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { count, known, t } from '../lib/i18n.svelte';
+  import { count, marker, t } from '../lib/i18n.svelte';
   import { tick, untrack } from 'svelte';
   import Icon from '../lib/Icon.svelte';
   import InviteCard from './InviteCard.svelte';
@@ -119,7 +119,7 @@
         title: t('Abrir o e-mail como foi enviado, em outra janela'),
         run: () => openOriginal(m.id),
       });
-      if (!ANDROID) items.push({ label: t('Salvar como .eml'), title: t('O e-mail original, para abrir em outro programa'), run: () => void saveEml(m.id) });
+      items.push({ label: t('Salvar como .eml'), title: t('O e-mail original, para abrir em outro programa'), run: () => void saveEml(m.id) });
       if (ondelete) {
         items.push({
           group: '',
@@ -341,8 +341,8 @@
 <section class="conv" aria-label={t('Conversa')}>
   <header class="th">
     <div class="grow">
-      <h2>{known(conversation.title)}</h2>
-      <p>{known(conversation.participants)}, {count(conversation.msg_count, '1 mensagem', '{n} mensagens')}</p>
+      <h2>{marker(conversation.title)}</h2>
+      <p>{marker(conversation.participants)}, {count(conversation.msg_count, '1 mensagem', '{n} mensagens')}</p>
     </div>
     <button class="ib" title={t('Opções da conversa')} aria-label={t('Opções da conversa')} aria-haspopup="menu" aria-expanded={convMenu !== null}
       onclick={(e) => (convMenu = convMenu ? null : e.currentTarget)}><Icon name="more" /></button>
@@ -365,7 +365,7 @@
           <div class="m" class:me={m.is_sent}>
             {#if groupStart(i)}
               <div class="mh">
-                {#if !m.is_sent}<b>{known(m.sender)}</b>{/if}<time>{timeHM(m.sent_at)}</time>
+                {#if !m.is_sent}<b>{marker(m.sender)}</b>{/if}<time>{timeHM(m.sent_at)}</time>
               </div>
             {/if}
             {#if m.invite_counter}
@@ -398,7 +398,7 @@
                       {/if}
                     </div>
                   {/each}
-                  {#if atts.length > 1 && m.has_original && !ANDROID}
+                  {#if atts.length > 1 && m.has_original}
                     <button class="lnk" onclick={() => saveAttachment(m, null)}>{t('Salvar os {n} anexos', { n: atts.length })}</button>
                   {/if}
                 </div>

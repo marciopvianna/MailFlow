@@ -57,7 +57,7 @@ Monta um perfil novo em `MailFlow-restaurado-<data>`, ao lado do atual, a partir
 Com `age` 1.3 ou mais novo e `zstd`: `age -d -i chave.txt packs/X.tar.zst.age | zstd -d | tar -x`. O formato é o mesmo, mas este comando ainda não foi testado com a ferramenta externa.
 
 ## Limites
-- Sem exportação em `.eml` aberto, sem restaurar só uma conta ou conversa.
+- No Android a pasta é escolhida na tela do sistema, e só um cartão de memória ou pendrive conta como outro disco ([ADR 0030](adr/0030-folders-on-android.md)). Restaurar o perfil inteiro é só no computador.
 - Quem pode gravar na pasta pode apagar as cópias ou os pontos mais novos; o app mostra as datas, mas não impede.
 - A remoção no servidor exige que cada mensagem seja lida de volta do backup na mesma rodada, com a chave confirmada ([ADR 0022](adr/0022-retention-policy.md)). Um perfil restaurado volta com ela desligada.
 - Dá para trazer de volta só uma conta ou conversa, sem trocar de perfil ([ADR 0023](adr/0023-export-and-partial-restore.md)).

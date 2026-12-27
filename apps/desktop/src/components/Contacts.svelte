@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { count, known, t } from '../lib/i18n.svelte';
+  import { count, marker, t } from '../lib/i18n.svelte';
   // Contatos tirados das mensagens guardadas (ADR 0016). Nada é digitado
   // aqui nem enviado a lugar nenhum.
   import { untrack } from 'svelte';
@@ -178,7 +178,7 @@
       {#if convs === null}<p>{t('Carregando…')}</p>{:else if !convs.length}<p>{t('Nenhuma conversa visível.')}</p>{/if}
       {#each convs ?? [] as v (v.id)}
         <button class="ctv" onclick={() => onopen(v.id)}>
-          <b>{known(v.title)}</b><time>{listTime(v.last_at)}</time><span>{v.last_preview}</span>
+          <b>{marker(v.title)}</b><time>{listTime(v.last_at)}</time><span>{v.last_preview}</span>
         </button>
       {/each}
     </div>

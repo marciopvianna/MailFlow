@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { known, t } from '../lib/i18n.svelte';
+  import { known, marker, t } from '../lib/i18n.svelte';
   import Icon, { type IconName } from '../lib/Icon.svelte';
   import { personInitials, personTint, shortDate } from '../lib/format';
   import {
@@ -27,7 +27,7 @@
     onnotice: (text: string) => void;
   } = $props();
 
-  const names = $derived(conversation.participants.split(',').map((p) => known(p.trim())).filter(Boolean));
+  const names = $derived(conversation.participants.split(',').map((p) => marker(p.trim())).filter(Boolean));
 
   /** Quem escreveu, com a assinatura; nulo = carregando ou indisponível. */
   let people = $state.raw<Person[] | null>(null);

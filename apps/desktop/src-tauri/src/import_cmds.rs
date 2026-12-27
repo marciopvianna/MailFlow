@@ -5,7 +5,7 @@
 //! (`import_progress`, `import_done`) levam só números e códigos.
 
 use mailflow_core::lang::tr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -63,6 +63,16 @@ impl Drop for Guard {
             *g = None;
         }
     }
+}
+
+/// Cópias que o Android precisa fazer antes de importar (ADR 0030).
+fn copies(root: &Path) -> PathBuf {
+    root.join("cache").join("importar")
+}
+
+/// Apaga essas cópias: ao abrir o app, ao desistir e ao terminar.
+pub fn drop_copies(root: &Path) {
+    let _ = std::fs::remove_dir_all(copies(root));
 }
 
 fn broken<T>(_: T) -> CmdError {
@@ -131,27 +141,53 @@ fn reporter(app: &AppHandle, stage: Stage) -> impl FnMut(u64, u64) + use<> {
     }
 }
 
-/// Escolhe a origem e procura as mensagens em segundo plano. `false` =
-/// diálogo fechado. O fim vem em `import_done`.
-#[tauri::command]
-pub async fn import_pick(app: AppHandle, origin: Origin) -> Res<bool> {
-    let dialog_app = app.clone();
-    let roots: Vec<PathBuf> = tauri::async_runtime::spawn_blocking(move || match origin {
-        Origin::Thunderbird => import::thunderbird_roots(),
-        Origin::Folder => crate::pick_folder(
-            &dialog_app,
-            tr(
-                "Importar e-mails desta pasta",
-                "Import emails from this folder",
-                "Importar correos de esta carpeta",
-            ),
-        )
-        .into_iter()
-        .collect(),
-        Origin::Files => dialog_app
-            .dialog()
+/// O que foi escolhido: caminhos no computador, documentos no Android.
+#[cfg(not(target_os = "android"))]
+type Picked = PathBuf;
+#[cfg(target_os = "android")]
+type Picked = crate::documents::Doc;
+
+/// Vazio = diálogo fechado.
+fn pick(app: &AppHandle, origin: Origin) -> Res<Vec<Picked>> {
+    let folder_title = tr(
+        "Importar e-mails desta pasta",
+        "Import emails from this folder",
+        "Importar correos de esta carpeta",
+    );
+    let files =
+        app.dialog()
             .file()
-            .set_title(tr("Importar e-mails", "Import emails", "Importar correos"))
+            .set_title(tr("Importar e-mails", "Import emails", "Importar correos"));
+    #[cfg(target_os = "android")]
+    {
+        let unreadable = |_| {
+            CmdError::new(
+                "destination",
+                "Não foi possível abrir o que você escolheu. Tente de outra pasta.".into(),
+            )
+        };
+        match origin {
+            Origin::Thunderbird => Ok(Vec::new()),
+            Origin::Folder => crate::folder::pick(app, folder_title)?
+                .map(|f| crate::android::folder_doc(&f.text()))
+                .into_iter()
+                .collect::<Result<_, _>>()
+                .map_err(unreadable),
+            // Sem filtro: o Android não conhece o tipo de um .mbox.
+            Origin::Files => files
+                .blocking_pick_files()
+                .unwrap_or_default()
+                .iter()
+                .map(crate::android::picked_doc)
+                .collect::<Result<_, _>>()
+                .map_err(unreadable),
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    Ok(match origin {
+        Origin::Thunderbird => import::thunderbird_roots(),
+        Origin::Folder => crate::pick_folder(app, folder_title).into_iter().collect(),
+        Origin::Files => files
             .add_filter(
                 tr(
                     "E-mails (.eml, .mbox)",
@@ -170,29 +206,76 @@ pub async fn import_pick(app: AppHandle, origin: Origin) -> Res<bool> {
             .filter_map(|p| p.into_path().ok())
             .collect(),
     })
-    .await
-    .map_err(broken)?;
-    if roots.is_empty() {
+}
+
+/// Onde procurar. No Android, uma cópia na área privada do app. `None` =
+/// cancelado.
+fn roots(app: &AppHandle, state: &ImportState, picked: Vec<Picked>) -> Res<Option<Vec<PathBuf>>> {
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, state);
+        Ok(Some(picked))
+    }
+    #[cfg(target_os = "android")]
+    {
+        let root = &app.state::<AppState>().profile.location.root;
+        drop_copies(root);
+        crate::documents::bring_in(
+            &crate::android::Saf,
+            picked,
+            &copies(root),
+            crate::android::private_space(),
+            &state.0.cancel,
+            &mut reporter(app, Stage::Scan),
+        )
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::StorageFull => CmdError::new(
+                "no_space",
+                "Não há espaço suficiente no celular para importar isto.".into(),
+            ),
+            _ => CmdError::new(
+                "destination",
+                "Não foi possível abrir o que você escolheu. Tente de outra pasta.".into(),
+            ),
+        })
+    }
+}
+
+/// Escolhe a origem e procura as mensagens em segundo plano. `false` =
+/// diálogo fechado. O fim vem em `import_done`.
+#[tauri::command]
+pub async fn import_pick(app: AppHandle, origin: Origin) -> Res<bool> {
+    let dialog_app = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || pick(&dialog_app, origin))
+        .await
+        .map_err(broken)??;
+    if picked.is_empty() {
         return Ok(false);
     }
     let state = app.state::<AppState>().import.clone();
     let guard = state.begin(Stage::Scan)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let found = import::scan(&roots, &state.0.cancel, &mut reporter(&app, Stage::Scan));
-        let error = if found.is_none() {
-            Some("cancelled")
-        } else {
-            None
+        let found = roots(&app, &state, picked).map(|r| {
+            r.and_then(|r| import::scan(&r, &state.0.cancel, &mut reporter(&app, Stage::Scan)))
+        });
+        let (error, message) = match &found {
+            Ok(Some(_)) => (None, None),
+            Ok(None) => (Some("cancelled"), None),
+            Err(e) => (Some(e.code()), Some(e.message().to_string())),
         };
+        let found = found.ok().flatten().unwrap_or_default();
+        if found.is_empty() {
+            drop_copies(&app.state::<AppState>().profile.location.root);
+        }
         if let Ok(mut g) = state.0.groups.lock() {
-            *g = found.unwrap_or_default();
+            *g = found;
         }
         // A interface relê o estado ao receber o evento: libera antes.
         drop(guard);
         let done = Done {
             stage: Stage::Scan,
             error,
-            message: None,
+            message,
             report: None,
         };
         let _ = app.emit("import_done", done);
@@ -243,6 +326,7 @@ pub async fn import_run(
             && let Ok(mut g) = state.0.groups.lock()
         {
             g.clear();
+            drop_copies(&worker.state::<AppState>().profile.location.root);
         }
         drop(guard);
         // Mesmo interrompida, o que entrou vira conversa.
@@ -280,5 +364,6 @@ pub async fn import_cancel(state: State<'_, AppState>) -> Res<()> {
 pub async fn import_clear(state: State<'_, AppState>) -> Res<()> {
     let _guard = state.import.begin(Stage::Scan)?;
     state.import.0.groups.lock().map_err(broken)?.clear();
+    drop_copies(&state.profile.location.root);
     Ok(())
 }
