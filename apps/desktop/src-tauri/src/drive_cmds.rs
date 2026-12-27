@@ -3,7 +3,6 @@
 //! O login acontece no navegador do usuário. Credencial e token ficam no
 //! cofre do SO, sob o identificador do backup, e nunca atravessam o IPC.
 
-#[cfg(not(target_os = "android"))]
 use mailflow_core::lang::tr;
 use std::io::Read;
 use std::sync::Arc;
@@ -102,7 +101,11 @@ fn pick_client(app: &AppHandle) -> Res<Option<Client>> {
         ))
         // O Android filtra por tipo, e muitos provedores não conhecem o do JSON.
         .add_filter(
-            "Credencial (JSON)",
+            tr(
+                "Credencial (JSON)",
+                "Credential (JSON)",
+                "Credencial (JSON)",
+            ),
             if cfg!(target_os = "android") {
                 &[]
             } else {
