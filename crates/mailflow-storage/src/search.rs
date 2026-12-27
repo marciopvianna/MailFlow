@@ -208,20 +208,26 @@ pub fn parse(raw: &str, tz_offset_min: i32) -> Parsed {
             let known = match op.as_str() {
                 "de" | "from" => Some(Field::Sender),
                 "para" | "to" => Some(Field::Recipients),
-                "assunto" | "subject" => Some(Field::Title),
-                "anexo" | "arquivo" | "filename" => Some(Field::Files),
+                "assunto" | "subject" | "asunto" => Some(Field::Title),
+                "anexo" | "arquivo" | "filename" | "adjunto" | "archivo" => Some(Field::Files),
                 _ => None,
             };
             if let Some(f) = known {
                 field = f;
                 text = value;
-            } else if matches!(op.as_str(), "tem" | "has") {
+            } else if matches!(op.as_str(), "tem" | "has" | "tiene") {
                 let v: String = value.chars().map(fold).collect();
-                if matches!(v.as_str(), "anexo" | "anexos" | "attachment") {
+                if matches!(
+                    v.as_str(),
+                    "anexo" | "anexos" | "attachment" | "attachments" | "adjunto" | "adjuntos"
+                ) {
                     p.has_attachment = true;
                     continue;
                 }
-            } else if matches!(op.as_str(), "antes" | "before" | "depois" | "after") {
+            } else if matches!(
+                op.as_str(),
+                "antes" | "before" | "depois" | "after" | "despues"
+            ) {
                 if value.is_empty() {
                     continue;
                 }
@@ -515,6 +521,20 @@ mod tests {
         // Pontuação separa palavras, como no índice (antes colava e não achava).
         assert_eq!(fts("ana@x.org"), Some("\"ana x org\"*".into()));
         assert_eq!(fts("https://x.org/a"), Some("\"https x org a\"*".into()));
+    }
+
+    #[test]
+    fn operators_work_in_the_three_languages() {
+        let pt = parse("de:ana assunto:obra anexo:nota tem:anexo depois:01/2026", 0);
+        for q in [
+            "from:ana subject:obra filename:nota has:attachment after:2026-01",
+            "de:ana asunto:obra adjunto:nota tiene:adjunto después:01/2026",
+        ] {
+            assert_eq!(fts(q), fts("de:ana assunto:obra anexo:nota"), "{q}");
+            let p = parse(q, 0);
+            assert!(p.has_attachment, "{q}");
+            assert_eq!(p.from, pt.from, "{q}");
+        }
     }
 
     #[test]

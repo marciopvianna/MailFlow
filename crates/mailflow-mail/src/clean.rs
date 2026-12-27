@@ -73,12 +73,13 @@ fn only_bracket_tokens(line: &str) -> bool {
     depth == 0
 }
 
-const FORWARD_MARKERS: [&str; 6] = [
+const FORWARD_MARKERS: [&str; 7] = [
     "forwarded message",
     "mensagem encaminhada",
     "begin forwarded message",
     "início da mensagem encaminhada",
     "mensaje reenviado",
+    "inicio del mensaje reenviado",
     "message transféré",
 ];
 const ORIGINAL_MARKERS: [&str; 4] = [
@@ -88,7 +89,7 @@ const ORIGINAL_MARKERS: [&str; 4] = [
     "message d'origine",
 ];
 const HEADER_FROM: [&str; 3] = ["de:", "from:", "von:"];
-const HEADER_REST: [&str; 12] = [
+const HEADER_REST: [&str; 16] = [
     "enviada em:",
     "enviado em:",
     "enviada:",
@@ -101,6 +102,10 @@ const HEADER_REST: [&str; 12] = [
     "assunto:",
     "subject:",
     "cc:",
+    "enviado el:",
+    "enviada el:",
+    "fecha:",
+    "asunto:",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,8 +131,11 @@ fn header_block_at(lines: &[&str], i: usize) -> bool {
 /// "Em … escreveu:" / "On … wrote:", inclusive quebrado em duas linhas.
 fn attribution_at(lines: &[&str], i: usize) -> bool {
     let one = bare(lines[i]);
-    let ends =
-        |s: &str| s.ends_with("escreveu:") || s.ends_with("wrote:") || s.ends_with("a écrit :");
+    let ends = |s: &str| {
+        ["escreveu:", "wrote:", "escribió:", "a écrit :"]
+            .iter()
+            .any(|e| s.ends_with(e))
+    };
     let begins =
         |s: &str| starts_any(s, &["em ", "on ", "no dia ", "le ", "el "]) || s.contains('@');
     if ends(&one) && begins(&one) {
@@ -195,7 +203,7 @@ fn forwarded_body<'a>(lines: &[&'a str], marker: usize) -> Vec<&'a str> {
     lines[i.min(lines.len())..].to_vec()
 }
 
-const CLOSINGS: [&str; 27] = [
+const CLOSINGS: [&str; 45] = [
     "att",
     "att.",
     "atte",
@@ -223,8 +231,26 @@ const CLOSINGS: [&str; 27] = [
     "thank you",
     "cheers",
     "sinceramente",
+    "saludos",
+    "un saludo",
+    "saludos cordiales",
+    "un cordial saludo",
+    "cordial saludo",
+    "cordiales saludos",
+    "atentamente",
+    "un abrazo",
+    "abrazos",
+    "gracias",
+    "muchas gracias",
+    "gracias y saludos",
+    "quedo atento",
+    "quedo atenta",
+    "warm regards",
+    "many thanks",
+    "sincerely",
+    "yours sincerely",
 ];
-const MOBILE: [&str; 7] = [
+const MOBILE: [&str; 10] = [
     "enviado do meu",
     "enviado de meu",
     "sent from my",
@@ -232,8 +258,11 @@ const MOBILE: [&str; 7] = [
     "get outlook for",
     "obter o outlook",
     "enviado pelo",
+    "enviado desde mi",
+    "enviado desde outlook",
+    "obtener outlook",
 ];
-const DISCLAIMERS: [&str; 11] = [
+const DISCLAIMERS: [&str; 14] = [
     "esta mensagem",
     "este e-mail",
     "este email",
@@ -245,6 +274,9 @@ const DISCLAIMERS: [&str; 11] = [
     "confidencialidade",
     "antes de imprimir",
     "disclaimer",
+    "este mensaje",
+    "este correo",
+    "aviso de confidencialidad",
 ];
 
 fn is_closing(line: &str) -> bool {
@@ -262,6 +294,8 @@ fn is_closing(line: &str) -> bool {
         "abs,",
         "abraços,",
         "regards,",
+        "atentamente,",
+        "saludos,",
     ]
     .iter()
     .any(|p| l.starts_with(p))
@@ -282,7 +316,9 @@ fn is_contact_line(line: &str) -> bool {
         || (digits >= 8 && letters <= 12)
         || starts_any(
             &l,
-            &["tel", "fone", "cel", "whatsapp", "phone", "mobile", "ramal"],
+            &[
+                "tel", "fone", "cel", "whatsapp", "phone", "mobile", "ramal", "móvil", "movil",
+            ],
         )
         || l.contains("whatsapp")
 }
@@ -648,6 +684,22 @@ mod tests {
         let s = "Faltam os links:\n\ninstagram\nwhatsapp\n\nConsegue mandar hoje?";
         assert_eq!(clean(s), s);
         let t = "O campo mobilePhone veio vazio.\n\nPode ver o emailAddress também?";
+        assert_eq!(clean(t), t);
+    }
+
+    #[test]
+    fn spanish_history_and_closings_are_cut() {
+        for t in [
+            "Perfecto.\n\nEl jue, 18 dic 2026 a las 10:00, Ana <ana@example.test> escribió:\n> Hola",
+            "Perfecto.\n\nDe: Ana <ana@example.test>\nEnviado el: jueves, 18 de diciembre\nPara: Luis\nAsunto: Obra\n\nHola",
+            "Perfecto.\n\nUn saludo,\nLuis",
+            "Perfecto.\n\nSaludos cordiales\nLuis Pérez",
+            "Perfecto.\n\nEnviado desde mi iPhone",
+        ] {
+            assert_eq!(clean(t), "Perfecto.", "{t}");
+        }
+        // No meio da frase, as mesmas palavras ficam.
+        let t = "Muchas gracias por el presupuesto.\n\nEl jefe escribió: está aprobado.";
         assert_eq!(clean(t), t);
     }
 }

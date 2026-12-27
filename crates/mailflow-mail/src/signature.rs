@@ -95,7 +95,7 @@ fn block(text: &str, name: &str) -> Vec<String> {
     }
 }
 
-const ROLES: [&str; 56] = [
+const ROLES: [&str; 70] = [
     "gerente",
     "diretor",
     "coordenador",
@@ -152,6 +152,20 @@ const ROLES: [&str; 56] = [
     "consultant",
     "architect",
     "assistant",
+    "coordinador",
+    "ingenier",
+    "abogad",
+    "asistente",
+    "desarrollador",
+    "socia",
+    "secretari",
+    "jefe",
+    "jefa",
+    "encargad",
+    "responsable",
+    "propietari",
+    "asesor",
+    "gerencia",
 ];
 
 /// `consultor`/`consultora` é cargo; `consultoria` não.
@@ -681,6 +695,8 @@ mod tests {
     #[test]
     fn roles_are_not_company_names() {
         assert!(is_role("Engenheira civil"));
+        assert!(is_role("Jefa de compras"));
+        assert!(is_role("Ingeniero civil"));
         assert!(!is_role("Alfa Consultoria"));
         assert!(!is_role("Beta Arquitetura"));
         assert!(is_company("Alfa Consultoria Ltda.", ""));

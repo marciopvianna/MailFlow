@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use mailflow_core::{
-    ConversationFilter, ConversationPatch, ConversationQuery, Density, InviteResponse, ListView,
-    Palette, Settings, Theme,
+    ConversationFilter, ConversationPatch, ConversationQuery, Density, InviteResponse, Lang,
+    Language, ListView, Palette, Settings, Theme,
 };
 use mailflow_storage::synthetic::seed;
 use mailflow_storage::{SeedConfig, Store};
@@ -304,6 +304,8 @@ fn settings_roundtrip() {
     let want = Settings {
         theme: Theme::Dark,
         palette: Palette::Pine,
+        language: Language::Es,
+        lang: Lang::Es,
         density: Density::Compact,
         rail_collapsed: true,
         context_open: true,
