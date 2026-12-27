@@ -1,6 +1,6 @@
 # Testes pendentes
 
-O que o MailFlow 0.2.0 já faz, mas ninguém conferiu fora do ambiente de teste. Em 2026-12-26 o usuário autorizou concluir o roteiro e publicar com estes testes em aberto. **Os gates das Fases 4, 5, 6 e 7 só fecham depois deles.**
+O que o MailFlow 0.2.1 já faz, mas ninguém conferiu fora do ambiente de teste. Em 2026-12-26 o usuário autorizou concluir o roteiro e publicar com estes testes em aberto. **Os gates das Fases 4, 5, 6 e 7 só fecham depois deles.**
 
 Use uma conta de teste sempre que o item mexer no servidor. Antes de começar, tenha uma cópia do que for importante.
 
@@ -13,7 +13,7 @@ Protegem contra perda de mensagens.
 | [ ] | **Restaurar um backup seu.** Em Configurações, Backup, faça uma cópia numa pasta, salve a chave e restaure num dia da lista | As mensagens voltam para uma pasta nova, e as de agora continuam onde estão |
 | [ ] | **Ações no Gmail.** Numa conta de teste, marque como lida, dê estrela, arquive, mova para um marcador e exclua | O mesmo aparece no site do Gmail. A excluída vai para a Lixeira de lá |
 | [ ] | **POP3.** Conecte uma conta POP3 | As mensagens aparecem nas conversas, inclusive as que já tinham sido baixadas, e nada sai do servidor |
-| [ ] | **Atualizar da 0.1.2.** Instale a 0.2.0 por cima no Windows | Contas, conversas e pastas continuam lá |
+| [ ] | **Atualizar da 0.1.2.** Instale a 0.2.1 por cima no Windows | Contas, conversas e pastas continuam lá |
 
 ## Google Drive
 
@@ -42,8 +42,8 @@ Em Configurações, Dispositivos.
 
 | Feito | Teste | O que deve acontecer |
 |---|---|---|
-| [ ] | Instalar a 0.2.0 por cima da 0.1.2 | Os dados continuam lá. Vindo da 0.1.0 ou 0.1.1, é preciso desinstalar antes |
-| [ ] | Abrir cada item das Configurações e voltar pelo gesto ou botão do Android (depois da 0.2.0) | Volta para a lista de grupos, sem fechar o app |
+| [ ] | Instalar a 0.2.1 por cima da 0.1.2 ou da 0.2.0 | Os dados continuam lá. Vindo da 0.1.0 ou 0.1.1, é preciso desinstalar antes |
+| [ ] | Abrir cada item das Configurações e voltar pelo gesto ou botão do Android | Volta para a lista de grupos, sem fechar o app |
 | [ ] | Conectar uma conta, ler, responder com anexo | Funciona como no computador |
 | [ ] | Ligar os Avisos, fechar o app e esperar uma mensagem | O aviso chega. O Android pode demorar mais de 15 minutos |
 | [ ] | Deixar um dia inteiro com os Avisos ligados | O gasto de bateria não chama atenção |
