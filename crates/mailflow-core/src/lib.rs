@@ -7,6 +7,9 @@
 use serde::{Deserialize, Serialize};
 
 pub mod account;
+pub mod lang;
+
+pub use lang::Lang;
 
 /// Maior página aceita em listagens (conversas, mensagens).
 pub const MAX_PAGE: u32 = 100;
@@ -389,6 +392,17 @@ pub enum Palette {
     Pine,
 }
 
+/// Idioma da interface escolhido em Configurações (ADR 0029).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Language {
+    #[default]
+    System,
+    Pt,
+    En,
+    Es,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Density {
@@ -403,6 +417,11 @@ pub struct Settings {
     pub theme: Theme,
     #[serde(default)]
     pub palette: Palette,
+    #[serde(default)]
+    pub language: Language,
+    /// Idioma em uso, informado pela interface (que conhece o do sistema).
+    #[serde(default)]
+    pub lang: Lang,
     pub density: Density,
     pub rail_collapsed: bool,
     pub context_open: bool,

@@ -1,7 +1,7 @@
 use mailflow_core::{
     Account, Attachment, Attendee, ConversationFilter, ConversationPatch, ConversationQuery,
     ConversationSummary, CoreError, Cursor, DatasetInfo, Density, FilterCounts, Folder, FolderKind,
-    Invite, InviteCounter, InviteResponse, LIST_WIDTH_COMPACT, LIST_WIDTH_RANGE,
+    Invite, InviteCounter, InviteResponse, LIST_WIDTH_COMPACT, LIST_WIDTH_RANGE, Lang, Language,
     MAX_AGENDA_RANGE_SECS, MAX_PAGE, MessageItem, Page, Palette, Settings, Theme, clamp_limit,
     validate_folder_name,
 };
@@ -715,6 +715,15 @@ impl Store {
                     Some(("palette", "graphite")) => s.palette = Palette::Graphite,
                     Some(("palette", "pine")) => s.palette = Palette::Pine,
                     Some(("palette", _)) => s.palette = Palette::Cobalt,
+                    Some(("language", v)) => {
+                        s.language = match v {
+                            "pt" => Language::Pt,
+                            "en" => Language::En,
+                            "es" => Language::Es,
+                            _ => Language::System,
+                        }
+                    }
+                    Some(("lang", v)) => s.lang = Lang::parse(v),
                     Some(("density", "compact")) => s.density = Density::Compact,
                     Some(("density", "comfortable")) => s.density = Density::Comfortable,
                     Some(("density", _)) => s.density = Density::Normal,
@@ -765,6 +774,12 @@ impl Store {
             Palette::Graphite => "graphite",
             Palette::Pine => "pine",
         };
+        let language = match s.language {
+            Language::System => "system",
+            Language::Pt => "pt",
+            Language::En => "en",
+            Language::Es => "es",
+        };
         let density = match s.density {
             Density::Compact => "compact",
             Density::Normal => "normal",
@@ -772,7 +787,8 @@ impl Store {
         };
         let id = |v: Option<i64>| v.map(|v| v.to_string()).unwrap_or_default();
         let raw = format!(
-            "theme={theme};palette={palette};density={density};rail={};context={};list={};filter={};account={};folder={};mailbox={};updates={}",
+            "theme={theme};palette={palette};language={language};lang={};density={density};rail={};context={};list={};filter={};account={};folder={};mailbox={};updates={}",
+            s.lang.code(),
             u8::from(s.rail_collapsed),
             u8::from(s.context_open),
             clamp_list_width(s.list_width),
@@ -821,5 +837,24 @@ impl Store {
             invites: count("invites")?,
             db_bytes: (pages * page_size) as u64,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_saved_before_languages_follow_the_system() {
+        let s = Store::open_in_memory().unwrap();
+        s.conn
+            .execute(
+                "INSERT INTO settings(key, value) VALUES ('ui', 'theme=dark;palette=pine;density=normal')",
+                [],
+            )
+            .unwrap();
+        let got = s.settings_get().unwrap();
+        assert_eq!((got.theme, got.palette), (Theme::Dark, Palette::Pine));
+        assert_eq!((got.language, got.lang), (Language::System, Lang::Pt));
     }
 }
