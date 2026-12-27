@@ -181,6 +181,20 @@ Limites desta medição:
 - Outro processo do MailFlow, de um teste, ainda estava aberto no primeiro minuto, durante o cenário `empty`. Ele não entra na soma de memória, mas pode ter afetado o tempo de início desse cenário.
 - Contas conectadas, com a escuta de mensagens novas ligada, não entram no roteiro. A execução de 24 h também não foi feita.
 
+## Versão 0.4.0: idiomas do app (2026-12-27)
+
+Executável release da 0.4.0, mesmo método, computador e dados sintéticos, três execuções por cenário. Arquivos brutos: [português](../../benchmarks/results/windows-20261227-091928-summary.csv) e [inglês](../../benchmarks/results/windows-20261227-092748-summary.csv).
+
+| Cenário | Idioma | Início (mediana; mín–máx) | Ocioso (mediana; faixa) | Pico (mediana; máximo) | Meta | Situação |
+|---|---|---|---|---|---|---|
+| `empty` | português | 393 ms; 352–504 | **77,3 MB**; 74,8–77,8 | 78,5 MB; 79,1 | ≤ 100 MB | atendida |
+| `small` | português | 433 ms; 392–504 | **121,1 MB**; 119,3–121,8 | 142,0 MB; 143,0 | ≤ 120 MB | **passou 1,1 MB** |
+| `small` | inglês | 354 ms; 347–355 | **122,6 MB**; 119,1–124,3 | 143,9 MB; 144,4 | ≤ 120 MB | **passou 2,6 MB** |
+| `standard` (50.000) | português | 373 ms; 361–378 | **122,9 MB**; 117,1–127,2 | 138,5 MB; 153,6 | ≤ 150 MB | atendida em repouso; uma execução passou por instantes |
+| `standard` (50.000) | inglês | 353 ms; 348–362 | **125,0 MB**; 122,3–127,3 | 138,8 MB; 139,2 | ≤ 150 MB | atendida |
+
+O inglês usou de 1,5 a 2,1 MB a mais que o português, que não precisa de dicionário. A diferença é menor que a variação entre execuções. O instalador do Windows foi de 6,27 para 6,33 MB. O cenário `large` e o espanhol não foram medidos nesta versão.
+
 ## Consultas SQLite
 
 [`mailflow-sqlbench`](../../crates/mailflow-storage/src/bin/mailflow-sqlbench.rs), em release, 50 execuções por consulta depois de um aquecimento. Saídas completas: [50k](../../benchmarks/results/sqlbench-50k-20261218.txt) e [100k](../../benchmarks/results/sqlbench-100k-20261218.txt).
