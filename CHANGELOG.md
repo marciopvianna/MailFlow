@@ -6,7 +6,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 The notes for each version are in [docs/releases](docs/releases/).
 
-## Unreleased
+## 0.5.0 (2026-12-27)
 
 - Android: import `.eml` and MBOX, export to a folder, save a message or all attachments, and back up to a folder, memory card or USB drive. A backup made on the phone opens on the computer.
 - Fixed: with the app in English or Spanish, a subject equal to a text of the app, such as "Com anexos", appeared translated.
