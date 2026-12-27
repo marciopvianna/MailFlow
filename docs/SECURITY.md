@@ -29,7 +29,7 @@
 - **OS vault** (ADR 0008): tested in the real Windows Credential Manager; no real credentials exist yet. Linux (Secret Service): round trip tested in a container. Android (Keystore): tested in the emulator.
 - **Profile**: refuses network, removable or synced folders; instance lock; 0700 permissions on Unix (Windows inherits the ACL of `LOCALAPPDATA`).
 - **`.eml` files**: the name is always a UUID; never overwritten; nothing from the content goes into a path.
-- `cargo audit` and `pnpm audit` (2026-12-18): no vulnerabilities; 3 "unmaintained" warnings in the zbus stack (Linux only), recorded in ADR 0008.
+- `cargo audit` (2026-12-27): no vulnerabilities after updating the Linux vault component (RUSTSEC-2026-0724, ADR 0008); 3 "unmaintained" warnings (`basic-toml`, `chrono`, `pin-utils`). `pnpm audit` runs in CI on every push.
 
 ## Phase 2: controls applied and tested (ADR 0010)
 - **Deleting on the server** only happens through the retention policy, off by default, with the backup read back in the same round and the exact target checked ([ADR 0022](adr/0022-retention-policy.md)). The code has no plain `EXPUNGE` and no folder `DELETE`. Reading uses `EXAMINE` and `BODY.PEEK[]`. Only a user action causes `UID STORE` of `\Seen`, `UID MOVE` and, on Gmail, `UID COPY`, on exact UIDs ([ADR 0019](adr/0019-server-actions.md)). Note: the server may empty the Trash by itself; that is why moving there requires an intact local copy.

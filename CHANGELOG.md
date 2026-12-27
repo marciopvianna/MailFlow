@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 The notes for each version are in [docs/releases](docs/releases/).
 
+## 0.4.1 (2026-12-27)
+
+- Security, Linux only: updated the component that talks to the system password vault (`zbus`, RUSTSEC-2026-0724). Saved passwords keep working.
+
 ## 0.4.0 (2026-12-27)
 
 - The app now speaks Portuguese, English and Spanish. It follows the system, and you can choose in Settings, Appearance.
