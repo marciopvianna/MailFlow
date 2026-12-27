@@ -189,7 +189,7 @@ pub async fn backup_drive_help(page: HelpPage) -> Res<()> {
     }
 }
 
-fn no_browser() -> CmdError {
+pub fn no_browser() -> CmdError {
     CmdError::new("browser", "Não foi possível abrir o navegador.".into())
 }
 
@@ -198,6 +198,7 @@ pub fn open_browser(url: &str) -> bool {
     let ours = [
         "https://accounts.google.com/",
         "https://console.cloud.google.com/",
+        "https://myaccount.google.com/",
         mailflow_mail::update::RELEASES_PAGE,
     ];
     if !ours.iter().any(|o| url.starts_with(o)) {

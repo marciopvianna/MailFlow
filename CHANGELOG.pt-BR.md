@@ -6,9 +6,11 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As notas de cada versão estão em [docs/releases](docs/pt-BR/releases/).
 
-## Não lançado
+## 0.4.2 (2026-12-27)
 
+- Contas do Google: o cadastro e a troca de senha mostram como criar a senha de app, com os botões que abrem as páginas certas. O app avisa quando a senha digitada não é uma senha de app e aceita o código com espaços.
 - Windows: o app usa cerca de 18 MB a menos de memória, desenhando sem a placa de vídeo.
+- Corrigido: em janela estreita, os dados da conta em Configurações apareciam espremidos.
 
 ## 0.4.1 (2026-12-27)
 

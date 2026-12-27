@@ -491,6 +491,26 @@ textarea.fi { resize: vertical; }
 .help { font-size: 14px; color: var(--mf-ink-2); line-height: 1.45; }
 .note { font-size: 14px; }
 .sc .bad { color: var(--mf-danger); font-weight: 700; }
+.apw { display: grid; gap: 14px; margin-bottom: 18px; padding: 16px; border-radius: 12px; background: light-dark(var(--mf-desk), var(--mf-received)); }
+.apw h3 { margin: 0; font-size: 17px; font-weight: 800; }
+.apw p { margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--mf-ink-2); }
+.apw > p:not(.bad) { margin-top: -9px; }
+.apw p.bad { color: var(--mf-danger); }
+.apw ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.apw li { position: relative; display: grid; justify-items: start; gap: 8px; min-height: 28px; padding: 2px 0 0 40px; line-height: 1.45; counter-increment: step; }
+.apw li::before { content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; box-sizing: border-box; border: 1.5px solid var(--mf-control-line); border-radius: 50%; font-size: 14px; font-weight: 700; }
+.apw .rb { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; max-width: 100%; border-color: var(--mf-control-line); text-align: left; }
+.apw .rb svg { flex: none; }
+.fi[aria-invalid] { border: 2px solid var(--mf-danger); }
+.why summary { color: var(--mf-ink); display: inline-flex; align-items: center; min-height: 44px; font-size: 14.5px; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.why .help { margin: 0; }
+/* Janela estreita: o passo a passo ocupa a linha toda na troca de senha. */
+@media (max-width: 1150px) { .re:has(.apw) { padding-left: 0; } }
+@media (max-width: 1000px) {
+  .settings .rw { grid-template-columns: minmax(0, 1fr) auto; }
+  .settings .rl { grid-column: 1 / -1; }
+  .settings .re { padding-left: 0; }
+}
 .back { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; border-radius: 8px; min-height: 36px; padding: 4px 8px 4px 0; margin-bottom: 8px; font-weight: 700; font-size: 14px; }
 .back:hover { background: var(--mf-hover); }
 .tiles { display: flex; gap: 14px; margin-bottom: 28px; }

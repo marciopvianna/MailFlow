@@ -51,6 +51,18 @@ export function withUsernames(s: AccountSettings): AccountSettings {
   };
 }
 
+/** Conta no Google, que só aceita senha de app. */
+export const usesGoogle = (s: AccountSettings): boolean => /^(imap|pop)\.gmail\.com$/i.test(s.incoming.host.trim());
+
+/**
+ * Senha de app sem os espaços com que o Google a mostra ("abcd efgh ijkl mnop").
+ * `null` = não tem 16 caracteres, então não é uma.
+ */
+export function appPassword(typed: string): string | null {
+  const p = typed.replace(/\s+/g, '');
+  return p.length === 16 ? p : null;
+}
+
 export function defaultPort(kind: 'incoming' | 'smtp', protocol: 'imap' | 'pop3', security: 'tls' | 'start_tls'): number {
   if (kind === 'smtp') return security === 'tls' ? 465 : 587;
   if (protocol === 'imap') return security === 'tls' ? 993 : 143;

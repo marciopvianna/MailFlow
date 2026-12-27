@@ -351,6 +351,7 @@ pub fn run() {
             commands::vault_status,
             mail_cmds::mail_accounts,
             mail_cmds::mail_account_check,
+            mail_cmds::mail_account_help,
             mail_cmds::mail_certificate_probe,
             mail_cmds::mail_account_add,
             mail_cmds::mail_account_update,

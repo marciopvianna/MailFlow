@@ -787,6 +787,8 @@ export const backupSetup = () => invoke<boolean>('backup_setup');
 export const backupDriveSetup = () => invoke<boolean>('backup_drive_setup');
 export const backupDriveReconnect = () => invoke<boolean>('backup_drive_reconnect');
 /** Abre no navegador a página de criar a credencial ou a de ativar a API. */
+/** Abre no navegador a página do Google para criar a senha de app. */
+export const mailAccountHelp = (page: 'security' | 'app_passwords') => invoke<void>('mail_account_help', { page });
 export const backupDriveHelp = (page: 'credential' | 'api') => invoke<void>('backup_drive_help', { page });
 export const backupRun = () => invoke<void>('backup_run');
 export const backupVerify = () => invoke<void>('backup_verify');

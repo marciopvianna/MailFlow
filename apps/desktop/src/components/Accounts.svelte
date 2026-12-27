@@ -2,12 +2,13 @@
   import { count, known, locale, number, t, type Key } from '../lib/i18n.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+  import AppPassword from './AppPassword.svelte';
   import Icon from '../lib/Icon.svelte';
   import AccountNew from './AccountNew.svelte';
   import ServerFields from './ServerFields.svelte';
   import SignatureEditor from './SignatureEditor.svelte';
   import { initials, tint } from '../lib/format';
-  import { signatureSummary, withUsernames } from '../lib/providers';
+  import { appPassword, signatureSummary, usesGoogle, withUsernames } from '../lib/providers';
   import { device } from '../lib/platform';
   import { TERMS, reachText, retentionReason, retentionText } from '../lib/retention';
   import {
@@ -68,6 +69,8 @@
   let password = $state('');
   let busy = $state(false);
   let editError = $state<string | null>(null);
+  /** Senha que não é de app numa conta Google; o aviso some quando ela muda. */
+  let rejected = $state<string | null>(null);
   let signature = $state<SignatureEditor>();
 
   const COPY: Record<SentCopy, Key> = {
@@ -109,20 +112,24 @@
   async function save() {
     if (!edit || !form) return;
     const { id, field } = edit;
+    const secret = field === 'password' && usesGoogle(form) ? appPassword(password) : password;
+    rejected = secret === null ? password : null;
+    if (secret === null) return;
     busy = true;
     editError = null;
     try {
       let settings = withUsernames($state.snapshot(form));
       if (field === 'signature' && signature) settings = { ...settings, ...signature.value() };
       if (field === 'password') {
-        const c = await mailAccountCheck(settings, password);
+        const c = await mailAccountCheck(settings, secret);
         const err = 'Err' in c.incoming ? c.incoming.Err : 'Err' in c.smtp ? c.smtp.Err : null;
         if (err) {
-          editError = `${t('A senha não foi trocada.')} ${mailErrorText(err)}`;
+          const why = err === 'auth' && usesGoogle(form) ? t('O Google recusou a senha. Confira se o endereço é o mesmo da conta em que você criou a senha de app, ou crie outra.') : mailErrorText(err);
+          editError = `${t('A senha não foi trocada.')} ${why}`;
           return;
         }
       }
-      await mailAccountUpdate(id, settings, field === 'password' ? password : null);
+      await mailAccountUpdate(id, settings, field === 'password' ? secret : null);
       cancel();
       messages[id] = { ok: true, text: t('Alteração salva.') };
       await load();
@@ -414,8 +421,12 @@
           {@render row(a, 'password', t('Senha'), t('Guardada no cofre do sistema'), t('Trocar'))}
           {#if editing(a, 'password')}
             <form class="re" onsubmit={(e) => { e.preventDefault(); void save(); }}>
-              <input class="fi" type="password" aria-label={t('Nova senha')} placeholder={t('Nova senha')} bind:value={password} autocomplete="new-password" />
-              <p class="help">{t('O MailFlow testa a senha antes de trocar. No Gmail, use uma senha de app.')}</p>
+              {#if usesGoogle(a.settings)}
+                <AppPassword bind:password id="pw-{a.id}" label={t('Nova senha de app')} wrong={rejected !== null && rejected === password} />
+              {:else}
+                <input class="fi" type="password" aria-label={t('Nova senha')} placeholder={t('Nova senha')} bind:value={password} autocomplete="new-password" />
+                <p class="help">{t('O MailFlow testa a senha antes de trocar.')}</p>
+              {/if}
               {@render actions(t('Testar e trocar'), !password)}
             </form>
           {/if}

@@ -3,14 +3,15 @@
   // Conectar uma conta: provedor, quem é você e a senha. Servidores só em "Outro".
   import Icon from '../lib/Icon.svelte';
   import { ANDROID } from '../lib/platform';
+  import AppPassword from './AppPassword.svelte';
   import ServerFields from './ServerFields.svelte';
   import { errorMessage, mailAccountAdd, mailAccountCheck, mailErrorText, type AccountSettings } from '../lib/api';
-  import { applyProvider, blankAccount, withUsernames, type Provider } from '../lib/providers';
+  import { appPassword, applyProvider, blankAccount, withUsernames, type Provider } from '../lib/providers';
 
   let { onclose, onadded }: { onclose: () => void; onadded: () => void } = $props();
 
   const PROVIDERS: [Provider, string, Key][] = [
-    ['gmail', 'Gmail', 'Com senha de app'],
+    ['gmail', 'Gmail', 'Gmail e Google Workspace'],
     ['gmx', 'GMX', 'Com a senha da conta'],
     ['other', '', 'IMAP ou POP3'],
   ];
@@ -20,6 +21,8 @@
   let password = $state('');
   let busy = $state(false);
   let errors = $state<string[]>([]);
+  /** Senha que foi recusada antes de testar; o aviso some quando ela muda. */
+  let rejected = $state<string | null>(null);
 
   function pick(p: Provider) {
     provider = p;
@@ -28,15 +31,22 @@
   }
 
   async function connect() {
-    busy = true;
     errors = [];
+    const secret = provider === 'gmail' ? appPassword(password) : password;
+    rejected = secret === null ? password : null;
+    if (secret === null) return;
+    busy = true;
     try {
       const settings = withUsernames($state.snapshot(form));
-      const c = await mailAccountCheck(settings, password);
+      const c = await mailAccountCheck(settings, secret);
+      if (provider === 'gmail' && 'Err' in c.incoming && c.incoming.Err === 'auth') {
+        errors = [t('O Google recusou a senha. Confira se o endereço é o mesmo da conta em que você criou a senha de app, ou crie outra.')];
+        return;
+      }
       if ('Err' in c.incoming) errors.push(`${t('Recebimento')}: ${mailErrorText(c.incoming.Err)}`);
       if ('Err' in c.smtp) errors.push(`${t('Envio')}: ${mailErrorText(c.smtp.Err)}`);
       if (errors.length) return;
-      await mailAccountAdd(settings, password);
+      await mailAccountAdd(settings, secret);
       password = '';
       onadded();
     } catch (e) {
@@ -62,10 +72,13 @@
     <div class="fld"><label class="fl" for="na-mail">{t('Endereço')}</label>
       <input id="na-mail" class="fi" bind:value={form.email} required autocomplete="off" spellcheck="false" placeholder={t('voce@exemplo.com')} /></div>
   </div>
-  <div class="fld"><label class="fl" for="na-pass">{provider === 'gmail' ? t('Senha de app') : t('Senha')}</label>
-    <input id="na-pass" class="fi" type="password" bind:value={password} required autocomplete="new-password" aria-describedby="na-help" />
-    <p class="help" id="na-help">
-      {#if provider === 'gmail'}{t('O Gmail pede uma senha de app, criada na sua Conta Google com a verificação em duas etapas ativa.')}{/if} {t('A senha vai direto para o cofre do sistema.')} </p></div>
+  {#if provider === 'gmail'}
+    <AppPassword bind:password id="na-pass" label={t('Senha de app')} wrong={rejected !== null && rejected === password} />
+  {:else}
+    <div class="fld"><label class="fl" for="na-pass">{t('Senha')}</label>
+      <input id="na-pass" class="fi" type="password" bind:value={password} required autocomplete="new-password" aria-describedby="na-help" />
+      <p class="help" id="na-help">{t('A senha vai direto para o cofre do sistema.')}</p></div>
+  {/if}
   {#if provider === 'other'}
     <ServerFields bind:form id="na" />
     {#if form.incoming_protocol === 'imap'}

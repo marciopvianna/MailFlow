@@ -200,6 +200,28 @@ pub async fn mail_accounts(state: State<'_, AppState>) -> Res<Vec<AccountView>> 
         .collect()
 }
 
+/// Páginas do Google para criar a senha de app. Endereços fixos: a interface
+/// só diz qual das duas.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountHelp {
+    Security,
+    AppPasswords,
+}
+
+#[tauri::command]
+pub async fn mail_account_help(page: AccountHelp) -> Res<()> {
+    let url = match page {
+        AccountHelp::Security => "https://myaccount.google.com/security",
+        AccountHelp::AppPasswords => "https://myaccount.google.com/apppasswords",
+    };
+    if crate::drive_cmds::open_browser(url) {
+        Ok(())
+    } else {
+        Err(crate::drive_cmds::no_browser())
+    }
+}
+
 #[tauri::command]
 pub async fn mail_account_check(
     settings: AccountSettings,
