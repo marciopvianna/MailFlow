@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { known, number, t, type Key } from '../lib/i18n.svelte';
   import { ANDROID } from '../lib/platform';
   import { folderTree, isInside } from '../lib/folders';
   import { tick, untrack } from 'svelte';
@@ -62,7 +63,7 @@
 
   const ROW: Record<Density, number> = { compact: 58, normal: 68, comfortable: 78 };
   const PAGE = 100;
-  const FILTERS: [ConversationFilter, string][] = [
+  const FILTERS: [ConversationFilter, Key][] = [
     ['all', 'Todas'],
     ['unread', 'Não lidas'],
     ['pinned', 'Fixadas'],
@@ -108,7 +109,7 @@
   const MODE_TEXT = { new: 'Mensagem nova', reply: 'Resposta', reply_all: 'Resposta a todos', forward: 'Encaminhamento' } as const;
 
   async function removeDraft(d: DraftSummary) {
-    if (!confirm('Apagar este rascunho?')) return;
+    if (!confirm(t('Apagar este rascunho?'))) return;
     try {
       await draftDelete(d.id);
       draftsChanged.n++;
@@ -145,7 +146,7 @@
   const range = $derived(fixedRange(scrollTop, viewport, rowH, items.length));
   const visible = $derived(items.slice(range.start, range.end));
   const title = $derived(
-    showDrafts ? 'Rascunhos' : mailboxId !== null ? (mailbox?.label ?? 'Pasta do servidor') : (folderId === null ? 'Conversas' : (folders.find((f) => f.id === folderId)?.name ?? 'Pasta')),
+    showDrafts ? t('Rascunhos') : mailboxId !== null ? (mailbox ? known(mailbox.label) : t('Pasta do servidor')) : (folderId === null ? t('Conversas') : (folders.find((f) => f.id === folderId)?.name ?? t('Pasta'))),
   );
   const narrowed = $derived(filter !== 'all' || accountId !== null || mailboxId !== null || folderId !== null || hits !== null || showDrafts);
   const scoped = $derived(mailboxId !== null || folderId !== null);
@@ -196,7 +197,7 @@
     });
   });
 
-  const filterLabel = $derived(FILTERS.find(([v]) => v === filter)![1]);
+  const filterLabel = $derived(t(FILTERS.find(([v]) => v === filter)![1]));
   const filtered = $derived(filter !== 'all' && !showDrafts);
 
   /** De onde vêm as conversas em exibição, para as ações: papel da pasta do
@@ -248,12 +249,12 @@
     void onview(patch);
   }
 
-  const num = (n: number) => (n > 0 ? n.toLocaleString('pt-BR') : undefined);
+  const num = (n: number) => (n > 0 ? number(n) : undefined);
 
   function menuItems(kind: 'filter' | 'folder' | 'server', anchor: HTMLElement): MenuItem[] {
     if (kind === 'folder')
       return [
-        { label: 'Todas as conversas', checked: !showDrafts && !scoped, run: () => choose({ folder_id: null, mailbox_id: null }) },
+        { label: t('Todas as conversas'), checked: !showDrafts && !scoped, run: () => choose({ folder_id: null, mailbox_id: null }) },
         ...folderTree(folders).map(({ folder: f, depth }): MenuItem => ({
           label: f.name,
           indent: depth - 1,
@@ -265,26 +266,26 @@
       ];
     if (kind === 'server')
       return boxes.length === 0
-        ? [{ label: 'Nenhuma pasta sincronizada ainda', run: () => {} }]
+        ? [{ label: t('Nenhuma pasta sincronizada ainda'), run: () => {} }]
         : [
-            { label: 'Todas as conversas', checked: !showDrafts && mailboxId === null, run: () => choose({ mailbox_id: null }) },
+            { label: t('Todas as conversas'), checked: !showDrafts && mailboxId === null, run: () => choose({ mailbox_id: null }) },
             ...boxes.map((b, i): MenuItem => ({
-              group: i === 0 || boxes[i - 1].account_id !== b.account_id ? (accounts.length > 1 ? (acctById.get(b.account_id)?.address ?? 'Conta') : '') : undefined,
-              label: b.label,
-              hint: b.unread > 0 ? `${num(b.unread)} ${b.unread === 1 ? 'não lida' : 'não lidas'}` : num(b.conversations),
+              group: i === 0 || boxes[i - 1].account_id !== b.account_id ? (accounts.length > 1 ? (acctById.get(b.account_id)?.address ?? t('Conta')) : '') : undefined,
+              label: known(b.label),
+              hint: b.unread > 0 ? `${num(b.unread)} ${b.unread === 1 ? t('não lida') : t('não lidas')}` : num(b.conversations),
               checked: !showDrafts && mailboxId === b.id,
               run: () => choose({ mailbox_id: b.id, folder_id: null }),
             })),
           ];
     return [
       ...FILTERS.map(([v, label]): MenuItem => ({
-        label,
+        label: t(label),
         hint: v === 'all' || !counts ? undefined : num(counts[v]),
         checked: !showDrafts && filter === v,
         run: () => choose({ filter: v }),
       })),
-      { group: '', label: 'Rascunhos', hint: num(drafts.length), checked: showDrafts, run: () => { clearSearch(); showDrafts = true; } },
-      { label: 'Pastas do servidor…', hint: mailbox?.label, run: () => void openServerFolders(anchor) },
+      { group: '', label: t('Rascunhos'), hint: num(drafts.length), checked: showDrafts, run: () => { clearSearch(); showDrafts = true; } },
+      { label: t('Pastas do servidor…'), hint: mailbox ? known(mailbox.label) : undefined, run: () => void openServerFolders(anchor) },
     ];
   }
 
@@ -389,33 +390,33 @@
 
 </script>
 
-<section class="list" aria-label="Lista de conversas">
+<section class="list" aria-label={t('Lista de conversas')}>
   {#if compact}
     <div class="lh mini">
-      <button class="ib" class:on={narrowed} title={narrowed ? `${title}: filtro ou busca em uso. Expandir a lista` : 'Buscar e filtrar (expande a lista)'}
-        aria-label="Expandir a lista para buscar e filtrar" onclick={expand}><Icon name="search" size={18} /></button>
+      <button class="ib" class:on={narrowed} title={narrowed ? t('{title}: filtro ou busca em uso. Expandir a lista', { title }) : t('Buscar e filtrar (expande a lista)')}
+        aria-label={t('Expandir a lista para buscar e filtrar')} onclick={expand}><Icon name="search" size={18} /></button>
     </div>
   {:else}
   <div class="lh">
     <div class="lt">
       <h1>
         {#if folders.length > 0}
-          <button class="pick" title="Escolher pasta" aria-haspopup="menu" aria-expanded={menu?.kind === 'folder'} onclick={(e) => openFolders(e.currentTarget)}>
+          <button class="pick" title={t('Escolher pasta')} aria-haspopup="menu" aria-expanded={menu?.kind === 'folder'} onclick={(e) => openFolders(e.currentTarget)}>
             <span>{title}</span><Icon name="down" size={17} />
           </button>
         {:else}{title}{/if}
       </h1>
       {#if accounts.length > 1}
-        <select class="acct" aria-label="Conta" value={accountId} onchange={(e) => choose({ account_id: e.currentTarget.value ? Number(e.currentTarget.value) : null })}>
-          <option value="">Todas as contas</option>
+        <select class="acct" aria-label={t('Conta')} value={accountId ?? ''} onchange={(e) => choose({ account_id: e.currentTarget.value ? Number(e.currentTarget.value) : null })}>
+          <option value="">{t('Todas as contas')}</option>
           {#each accounts as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
         </select>
       {/if}
     </div>
     <div class="search">
       <Icon name="search" size={17} />
-      <input placeholder={scoped ? `Buscar em ${title}` : 'Buscar em todas as mensagens'}
-        aria-label="Buscar"
+      <input placeholder={scoped ? t('Buscar em {title}', { title }) : t('Buscar em todas as mensagens')}
+        aria-label={t('Buscar')}
         bind:this={searchInput}
         maxlength="200"
         bind:value={q}
@@ -423,9 +424,9 @@
         onkeydown={(e) => e.key === 'Escape' && clearSearch()}
       />
       {#if q}
-        <button class="ib" title="Limpar busca" onclick={clearSearch}><Icon name="x" size={15} /></button>
+        <button class="ib" title={t('Limpar busca')} onclick={clearSearch}><Icon name="x" size={15} /></button>
       {/if}
-      <button class="fbtn" class:on={filtered} title={filtered ? `Filtro: ${filterLabel}` : 'Filtrar'} aria-label={filtered ? `Filtro: ${filterLabel}` : 'Filtrar'}
+      <button class="fbtn" class:on={filtered} title={filtered ? t('Filtro: {name}', { name: filterLabel }) : t('Filtrar')} aria-label={filtered ? t('Filtro: {name}', { name: filterLabel }) : t('Filtrar')}
         aria-haspopup="menu" aria-expanded={menu?.kind === 'filter'} onclick={(e) => openFilters(e.currentTarget)}>
         <Icon name="filter" size={17} />{#if filtered}<span>{filterLabel}</span>{/if}
       </button>
@@ -438,37 +439,37 @@
   {#if hits !== null && !compact}
     <div class="hits" aria-live="polite">
       {#if pending > 0}
-        <p class="note">Preparando a busca: faltam {pending} mensagens. Os resultados ainda podem estar incompletos.</p>
+        <p class="note">{t('Preparando a busca: faltam {pending} mensagens. Os resultados ainda podem estar incompletos.', { pending })}</p>
       {/if}
       {#if hits.length === 0 && !searching}
         <div class="empty">
-          <p>Nenhuma mensagem encontrada para “{q.trim()}”{scoped ? ` em ${title}` : ''}{filtered ? `, só em “${filterLabel}”` : ''}.</p>
-          <p>Para refinar: <code>de:ana</code> <code>para:bia</code> <code>assunto:proposta</code> <code>anexo:nota</code>
-            <code>tem:anexo</code> <code>depois:01/2026</code> <code>antes:31/12/2026</code> <code>"frase exata"</code></p>
+          <p>{scoped ? t('Nenhuma mensagem encontrada para “{q}” em {title}.', { q: q.trim(), title }) : t('Nenhuma mensagem encontrada para “{q}”.', { q: q.trim() })} {filtered ? t('Filtro em uso: “{name}”.', { name: filterLabel }) : ''}</p>
+          <p>{t('Para refinar:')} <code>{t('de:ana')}</code> <code>{t('para:bia')}</code> <code>{t('assunto:proposta')}</code> <code>{t('anexo:nota')}</code>
+            <code>{t('tem:anexo')}</code> <code>{t('depois:01/2026')}</code> <code>{t('antes:31/12/2026')}</code> <code>{t('"frase exata"')}</code></p>
         </div>
       {/if}
       {#each hits as h (h.message_id)}
         <button class="hit" onclick={() => onopen(h.conversation_id, h.message_id)}>
-          <span class="top"><b>{h.title}</b><time>{dayLabel(h.sent_at)}, {timeHM(h.sent_at)}</time></span>
-          <span class="who">{h.sender}</span>
+          <span class="top"><b>{known(h.title)}</b><time>{dayLabel(h.sent_at)}, {timeHM(h.sent_at)}</time></span>
+          <span class="who">{known(h.sender)}</span>
           <p>{#each h.snippet as s}{#if s.hit}<mark>{s.text}</mark>{:else}{s.text}{/if}{/each}</p>
         </button>
       {/each}
-      {#if hitsCursor}<button class="more-btn" onclick={() => runSearch(true)}>Mostrar mais resultados</button>{/if}
+      {#if hitsCursor}<button class="more-btn" onclick={() => runSearch(true)}>{t('Mostrar mais resultados')}</button>{/if}
     </div>
   {:else if showDrafts && !compact}
     <div class="hits">
       {#each drafts as d (d.id)}
         <div class="dr">
           <button class="hit" onclick={() => ondraft(d)}>
-            <span class="top"><b>{d.title}</b><time>{listTime(d.updated_at)}</time></span>
-            <span class="who">{MODE_TEXT[d.mode]}{d.to ? ` para ${d.to}` : ''}</span>
-            <p>{d.preview || 'Sem texto'}</p>
+            <span class="top"><b>{known(d.title)}</b><time>{listTime(d.updated_at)}</time></span>
+            <span class="who">{d.to ? t('{kind} para {to}', { kind: t(MODE_TEXT[d.mode]), to: d.to }) : t(MODE_TEXT[d.mode])}</span>
+            <p>{d.preview || t('Sem texto')}</p>
           </button>
-          <button class="ib" title="Apagar rascunho" aria-label="Apagar rascunho: {d.title}" onclick={() => removeDraft(d)}><Icon name="x" size={16} /></button>
+          <button class="ib" title={t('Apagar rascunho')} aria-label={t('Apagar rascunho: {title}', { title: known(d.title) })} onclick={() => removeDraft(d)}><Icon name="x" size={16} /></button>
         </div>
       {:else}
-        <div class="empty">Nenhum rascunho. O que você escreve é guardado sozinho e aparece aqui até ser enviado.</div>
+        <div class="empty">{t('Nenhum rascunho. O que você escreve é guardado sozinho e aparece aqui até ser enviado.')}</div>
       {/each}
     </div>
   {:else}
@@ -479,11 +480,11 @@
       {onscroll}
       onkeydown={onkey}
       {...items.length ? { role: 'listbox', tabindex: 0 } : { role: 'group' }}
-      aria-label="Conversas"
+      aria-label={t('Conversas')}
     >
       <div class="spacer-box" style:height="{items.length * rowH + (done ? 0 : 40)}px">
         {#each visible as c, i (c.id)}
-          {@const who = firstPerson(c.participants)}
+          {@const who = firstPerson(known(c.participants))}
           {@const [bg, fg] = personTint(who)}
           <button
             class="cv"
@@ -497,39 +498,39 @@
             onclick={() => onopen(c.id)}
             onpointerdown={(e) => startDrag(c, e, (f) => onmove(c, f))}
             oncontextmenu={(e) => { e.preventDefault(); openRowMenu(c, e.currentTarget, { x: e.clientX, y: e.clientY }); }}
-            title={compact ? `${c.title}\n${c.last_preview}` : accounts.length > 1 ? acctById.get(c.account_id)?.address : undefined}
+            title={compact ? `${known(c.title)}\n${c.last_preview}` : accounts.length > 1 ? acctById.get(c.account_id)?.address : undefined}
           >
             <span class="av" style:background={bg} style:color={fg}>{personInitials(who)}</span>
-            <b>{c.title}</b>
+            <b>{known(c.title)}</b>
             <time>{listTime(c.last_at)}</time>
             <span class="pv">{c.last_preview}</span>
-            {#if c.unread > 0}<i class="n" aria-label="{c.unread} não lidas">{c.unread}</i>
-            {:else if c.pinned}<span class="pin" title="Fixada"><Icon name="pin" size={15} /></span>
-            {:else if c.starred}<span class="pin" title="Com estrela"><Icon name="star" size={15} /></span>
-            {:else if c.follow_up}<span class="pin" title="Acompanhando"><Icon name="flag" size={15} /></span>
+            {#if c.unread > 0}<i class="n" aria-label={t('{unread} não lidas', { unread: c.unread })}>{c.unread}</i>
+            {:else if c.pinned}<span class="pin" title={t('Fixada')}><Icon name="pin" size={15} /></span>
+            {:else if c.starred}<span class="pin" title={t('Com estrela')}><Icon name="star" size={15} /></span>
+            {:else if c.follow_up}<span class="pin" title={t('Acompanhando')}><Icon name="flag" size={15} /></span>
             {:else}<span></span>{/if}
           </button>
         {/each}
         {#if !done}
-          <div class="loading-row" style:top="{items.length * rowH}px">Carregando…</div>
+          <div class="loading-row" style:top="{items.length * rowH}px">{t('Carregando…')}</div>
         {/if}
       </div>
       {#if done && items.length === 0}
         <div class="empty">
-          <p>{ANDROID && !accounts.length ? 'Abra o menu e adicione uma conta em Configurações.' : `Nenhuma conversa aqui${filtered ? ` com o filtro “${filterLabel}”` : ''}.`}</p>
-          {#if narrowed}<button class="more-btn" onclick={() => choose(ALL_CONVERSATIONS)}>Mostrar todas</button>{/if}
+          <p>{ANDROID && !accounts.length ? t('Abra o menu e adicione uma conta em Configurações.') : filtered ? t('Nenhuma conversa aqui com o filtro “{name}”.', { name: filterLabel }) : t('Nenhuma conversa aqui.')}</p>
+          {#if narrowed}<button class="more-btn" onclick={() => choose(ALL_CONVERSATIONS)}>{t('Mostrar todas')}</button>{/if}
         </div>
       {/if}
     </div>
   {/if}
   {#if menu}
     {#key menu}
-      <MessageMenu anchor={menu.anchor} items={menuItems(menu.kind, menu.anchor)} width={260} alignEnd={menu.kind !== 'folder'} label={menu.kind === 'filter' ? 'Filtros' : 'Pastas'} onclose={() => (menu = null)} />
+      <MessageMenu anchor={menu.anchor} items={menuItems(menu.kind, menu.anchor)} width={260} alignEnd={menu.kind !== 'folder'} label={menu.kind === 'filter' ? t('Filtros') : t('Pastas')} onclose={() => (menu = null)} />
     {/key}
   {/if}
   {#if rowMenu}
     {#key rowMenu}
-      <MessageMenu anchor={rowMenu.anchor} at={rowMenu.at} items={menuFor(rowMenu.c)} label="Opções da conversa" onclose={() => (rowMenu = null)} />
+      <MessageMenu anchor={rowMenu.anchor} at={rowMenu.at} items={menuFor(rowMenu.c)} label={t('Opções da conversa')} onclose={() => (rowMenu = null)} />
     {/key}
   {/if}
 </section>

@@ -1,5 +1,6 @@
 // Rascunhos guardados enquanto se digita (ADR 0015). As gravações seguem uma
 // fila: uma gravação atrasada nunca ressuscita um rascunho enviado ou apagado.
+import { t } from './i18n.svelte';
 import { draftDelete, draftSave, errorMessage, type DraftInput } from './api';
 
 const DELAY = 500;
@@ -50,7 +51,7 @@ export class DraftSaver {
       this.#run(async () => {
         await draftSave(d);
         draftsChanged.n++;
-      }, 'O rascunho não foi guardado.');
+      }, t('O rascunho não foi guardado.'));
     }
     return this.#chain;
   }
@@ -61,7 +62,7 @@ export class DraftSaver {
     this.#run(async () => {
       await draftDelete(id);
       draftsChanged.n++;
-    }, 'O rascunho não foi apagado.');
+    }, t('O rascunho não foi apagado.'));
     return this.#chain;
   }
 

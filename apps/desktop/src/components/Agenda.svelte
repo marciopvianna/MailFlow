@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { count, known, t } from '../lib/i18n.svelte';
   import Icon from '../lib/Icon.svelte';
-  import { agendaDay, MONTHS, startOfDay, timeHM } from '../lib/format';
+  import { agendaDay, monthName, monthTitle, startOfDay, timeHM, weekdayInitials } from '../lib/format';
   import { addMonths, dayInMonth, isPending, monthCells, monthOf, monthRange, type MonthRef } from '../lib/calendar';
   import { errorMessage, invitesRange, type Invite } from '../lib/api';
 
@@ -20,7 +21,6 @@
     onwide: (on: boolean) => void;
   } = $props();
 
-  const WEEK = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
   const STATUS = { accepted: 'Aceito', tentative: 'Talvez', declined: 'Recusado' } as const;
 
   let month = $state<MonthRef>(monthOf(new Date()));
@@ -86,26 +86,26 @@
 
 {#snippet item(inv: Invite)}
   <button class="agi" class:on={inv.conversation_id === selectedConversation} class:past={inv.ends_at < now} onclick={() => open(inv)}>
-    <time class:ad={inv.all_day}>{inv.all_day ? 'Dia inteiro' : timeHM(inv.starts_at)}</time>
-    <span><b class:cut={inv.cancelled}>{inv.title}</b><span>{inv.organizer}{inv.location ? `, ${inv.location}` : ''}</span></span>
-    {#if inv.cancelled}<i class="stt">Cancelada</i>
-    {:else if inv.my_response}<i class="stt">{STATUS[inv.my_response]}</i>
-    {:else if isPending(inv, now)}<i class="stt pend">Responder</i>{/if}
+    <time class:ad={inv.all_day}>{inv.all_day ? t('Dia inteiro') : timeHM(inv.starts_at)}</time>
+    <span><b class:cut={inv.cancelled}>{known(inv.title)}</b><span>{inv.organizer}{inv.location ? `, ${inv.location}` : ''}</span></span>
+    {#if inv.cancelled}<i class="stt">{t('Cancelada')}</i>
+    {:else if inv.my_response}<i class="stt">{t(STATUS[inv.my_response])}</i>
+    {:else if isPending(inv, now)}<i class="stt pend">{t('Responder')}</i>{/if}
   </button>
 {/snippet}
 
-<section class="list" aria-label="Agenda">
+<section class="list" aria-label={t('Agenda')}>
   <div class="lh">
-    <div class="lt"><h1>Agenda</h1></div>
+    <div class="lt"><h1>{t('Agenda')}</h1></div>
   </div>
   <div class="agt">
-    <div class="seg2" role="group" aria-label="Visualização">
-      <button aria-pressed={mode === 'list'} onclick={() => setMode('list')}>Lista</button>
-      <button aria-pressed={mode === 'month'} onclick={() => setMode('month')}>Mês</button>
+    <div class="seg2" role="group" aria-label={t('Visualização')}>
+      <button aria-pressed={mode === 'list'} onclick={() => setMode('list')}>{t('Lista')}</button>
+      <button aria-pressed={mode === 'month'} onclick={() => setMode('month')}>{t('Mês')}</button>
     </div>
     {#if mode === 'month'}
       <button class="xb" aria-pressed={wide} onclick={() => onwide(!wide)}>
-        <Icon name={wide ? 'shrink' : 'grow'} size={16} />{wide ? 'Reduzir calendário' : 'Ampliar calendário'}
+        <Icon name={wide ? 'shrink' : 'grow'} size={16} />{wide ? t('Reduzir calendário') : t('Ampliar calendário')}
       </button>
     {/if}
   </div>
@@ -113,25 +113,25 @@
 
   <div class="agscroll">
     {#if mode === 'list'}
-      <p class="agh">Reuniões recebidas por e-mail em convites .ics, de 7 dias atrás até os próximos 60 dias. Reuniões que se repetem mostram só a próxima data.</p>
+      <p class="agh">{t('Reuniões recebidas por e-mail em convites .ics, de 7 dias atrás até os próximos 60 dias. Reuniões que se repetem mostram só a próxima data.')}</p>
       {#each byDay as g (g.day.getTime())}
         <div class="agd">{agendaDay(g.day)}</div>
         {#each g.items as inv (inv.id)}{@render item(inv)}{/each}
       {:else}
-        <p class="agh">Nenhum convite nesse período.</p>
+        <p class="agh">{t('Nenhum convite nesse período.')}</p>
       {/each}
     {:else}
       <div class="mon">
         <div class="monh">
-          <button class="ib" title="Mês anterior" onclick={() => { month = addMonths(month, -1); selDay = null; }}><Icon name="left" /></button>
-          <h2>{MONTHS[month.month].charAt(0).toUpperCase() + MONTHS[month.month].slice(1)} de {month.year}</h2>
+          <button class="ib" title={t('Mês anterior')} onclick={() => { month = addMonths(month, -1); selDay = null; }}><Icon name="left" /></button>
+          <h2>{monthTitle(month.year, month.month)}</h2>
           {#if !isThisMonth}
-            <button class="xb" onclick={() => { month = monthOf(today); selDay = today.getDate(); }}>Hoje</button>
+            <button class="xb" onclick={() => { month = monthOf(today); selDay = today.getDate(); }}>{t('Hoje')}</button>
           {/if}
-          <button class="ib" title="Próximo mês" onclick={() => { month = addMonths(month, 1); selDay = null; }}><Icon name="right" /></button>
+          <button class="ib" title={t('Próximo mês')} onclick={() => { month = addMonths(month, 1); selDay = null; }}><Icon name="right" /></button>
         </div>
         <div class="grid">
-          {#each WEEK as w, i (i)}<div class="wd" aria-hidden="true">{w}</div>{/each}
+          {#each weekdayInitials() as w, i (i)}<div class="wd" aria-hidden="true">{w}</div>{/each}
           {#each cells as d, i (i)}
             {#if d === null}
               <div></div>
@@ -144,7 +144,7 @@
                 class:sel={selDay === d}
                 role="button"
                 tabindex="0"
-                aria-label="{d} de {MONTHS[month.month]}, {evs.length} reuniões"
+                aria-label={count(evs.length, '{d} de {month}, 1 reunião', '{d} de {month}, {n} reuniões', { d, month: monthName(month.month) })}
                 onclick={() => (selDay = d)}
                 onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (selDay = d)}
               >
@@ -153,8 +153,8 @@
                   <span class="dots">{#each evs.slice(0, 4) as ev (ev.id)}<i class:p={isPending(ev, now)}></i>{/each}</span>
                 {/if}
                 {#each evs as ev (ev.id)}
-                  <button class="ch" class:p={isPending(ev, now)} class:cut={ev.cancelled} title={ev.title} tabindex={wide ? 0 : -1}
-                    onclick={(e) => { e.stopPropagation(); open(ev); }}>{ev.all_day ? '' : timeHM(ev.starts_at)} {ev.title}</button>
+                  <button class="ch" class:p={isPending(ev, now)} class:cut={ev.cancelled} title={known(ev.title)} tabindex={wide ? 0 : -1}
+                    onclick={(e) => { e.stopPropagation(); open(ev); }}>{ev.all_day ? '' : timeHM(ev.starts_at)} {known(ev.title)}</button>
                 {/each}
               </div>
             {/if}
@@ -163,7 +163,7 @@
       </div>
       {#if !wide && selDay !== null}
         <div class="agd">{agendaDay(new Date(month.year, month.month, selDay))}</div>
-        {#each dayItems as inv (inv.id)}{@render item(inv)}{:else}<p class="agh">Nenhuma reunião neste dia.</p>{/each}
+        {#each dayItems as inv (inv.id)}{@render item(inv)}{:else}<p class="agh">{t('Nenhuma reunião neste dia.')}</p>{/each}
       {/if}
     {/if}
   </div>

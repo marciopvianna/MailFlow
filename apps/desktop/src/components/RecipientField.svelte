@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   // Campo de destinatários com sugestões dos contatos (só deste computador).
   import type { Snippet } from 'svelte';
   import { contactsSuggest, type Contact } from '../lib/api';
@@ -86,7 +87,7 @@
     onblur={close}
     autocomplete="off"
     spellcheck="false"
-    placeholder={id.endsWith('-to') ? 'Nome ou endereço' : undefined}
+    placeholder={id.endsWith('-to') ? t('Nome ou endereço') : undefined}
     role="combobox"
     aria-autocomplete="list"
     aria-expanded={items.length > 0}
@@ -100,7 +101,7 @@
     class="menu sugg"
     id="{id}-list"
     role="listbox"
-    aria-label="Contatos"
+    aria-label={t('Contatos')}
     style:left="{pos.left}px"
     style:top={pos.up ? 'auto' : `${pos.top}px`}
     style:bottom={pos.up ? `${pos.bottom}px` : 'auto'}

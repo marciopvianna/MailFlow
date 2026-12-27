@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, type Key } from '../lib/i18n.svelte';
   import { onDestroy, untrack } from 'svelte';
   // Compositor da conversa (Fase 3, ADR 0012): responder, responder a todos
   // e encaminhar. A UI manda só a mensagem de origem, o modo e o que foi
@@ -30,7 +31,7 @@
     onnotice,
   }: { conversationId: number; lastMessageId: number | null; onnotice: (text: string) => void } = $props();
 
-  const MODES: [ComposeMode, string, string?][] = [
+  const MODES: [ComposeMode, Key, Key?][] = [
     ['reply_all', 'Responder a todos', 'padrão'],
     ['reply', 'Responder', 'só o remetente'],
     ['forward', 'Encaminhar'],
@@ -62,7 +63,7 @@
   let draftId: string | null = null;
   /** Veio do banco: ao abrir, valem os destinatários guardados, não os do preparo. */
   let restored = false;
-  const saver = new DraftSaver((t) => (status = { ok: false, text: t }));
+  const saver = new DraftSaver((text) => (status = { ok: false, text }));
   /** Saiu da tela com um envio em andamento: o resultado vira aviso. */
   let gone = false;
   /** Leitura do rascunho da conversa: escrever espera por ela. */
@@ -72,9 +73,9 @@
     saver.close();
   });
 
-  const modeLabel = $derived(MODES.find(([m]) => m === mode)![1]);
+  const modeLabel = $derived(t(MODES.find(([m]) => m === mode)![1]));
   const menuItems = $derived(
-    MODES.map(([m, label, hint]): MenuItem => ({ label, hint, checked: mode === m, run: () => void choose(m) })),
+    MODES.map(([m, label, hint]): MenuItem => ({ label: t(label), hint: hint && t(hint), checked: mode === m, run: () => void choose(m) })),
   );
 
   const dirty = $derived(text.trim().length > 0 || picked.length > 0);
@@ -139,7 +140,7 @@
       draftId = d.id;
       restored = !!(to.trim() || cc.trim() || bcc.trim());
       if (d.missing.length) {
-        status = { ok: false, text: `Anexo não encontrado: ${d.missing.join(', ')}. Anexe de novo se precisar.` };
+        status = { ok: false, text: t('Anexo não encontrado: {x}. Anexe de novo se precisar.', { x: d.missing.join(', ') }) };
       }
       // Só uma edição regrava: a referência a um anexo que sumiu não se perde ao abrir.
       saver.known({
@@ -252,7 +253,7 @@
       if (gone || conversationId !== id) {
         // O diálogo ficou aberto e a conversa mudou: o arquivo não vai para a errada.
         for (const f of files) void attachmentDiscard(f.token);
-        if (files.length) onnotice('Você mudou de conversa; os arquivos não foram anexados.');
+        if (files.length) onnotice(t('Você mudou de conversa; os arquivos não foram anexados.'));
         return;
       }
       picked = [...picked, ...files];
@@ -280,7 +281,7 @@
   async function send() {
     if (!canSend || target === null) return;
     const originals = mode === 'forward' && includeOriginal && init!.original_attachments.length > 0;
-    if (!picked.length && !originals && mentionsAttachment(text) && !confirm('O texto fala em anexo, mas nada foi anexado. Enviar assim mesmo?')) return;
+    if (!picked.length && !originals && mentionsAttachment(text) && !confirm(t('O texto fala em anexo, mas nada foi anexado. Enviar assim mesmo?'))) return;
     const sentFrom = conversationId;
     // Montado antes de qualquer espera: trocar de conversa não muda o que sai.
     const req: ComposeRequest = {
@@ -308,7 +309,7 @@
       reset();
       status = result;
     } catch (e) {
-      if (gone || conversationId !== sentFrom) onnotice(`A resposta não foi enviada e continua em Rascunhos. ${errorMessage(e)}`);
+      if (gone || conversationId !== sentFrom) onnotice(t('A resposta não foi enviada e continua em Rascunhos. {errorMessage}', { errorMessage: errorMessage(e) }));
       else status = { ok: false, text: errorMessage(e) };
     } finally {
       busy = false;
@@ -325,7 +326,7 @@
 
 {#if lastMessageId === null}
   <div class="cmp">
-    <div class="cmp-note">Responder e encaminhar funcionam nas conversas de contas conectadas.</div>
+    <div class="cmp-note">{t('Responder e encaminhar funcionam nas conversas de contas conectadas.')}</div>
   </div>
 {:else}
   <div class="cmp">
@@ -333,20 +334,20 @@
       {#if open && init}
         <div class="cmp-head">
           <span>{modeLabel}</span>
-          <button type="button" class="ib cmp-close" title="Fechar (o rascunho fica guardado)" aria-label="Fechar" onclick={close}>
+          <button type="button" class="ib cmp-close" title={t('Fechar (o rascunho fica guardado)')} aria-label={t('Fechar')} onclick={close}>
             <Icon name="x" size={16} />
           </button>
         </div>
         <div class="cmp-fields">
-          <RecipientField id="cmp-to" label="Para" bind:value={to} readonly={busy}>
-            {#if !showCc}<button type="button" class="cmp-cc" onclick={() => (showCc = true)}>Cc</button>{/if}
-            {#if !showBcc}<button type="button" class="cmp-cc" title="Cópia oculta: os outros não veem" onclick={() => (showBcc = true)}>Cco</button>{/if}
+          <RecipientField id="cmp-to" label={t('Para')} bind:value={to} readonly={busy}>
+            {#if !showCc}<button type="button" class="cmp-cc" onclick={() => (showCc = true)}>{t('Cc')}</button>{/if}
+            {#if !showBcc}<button type="button" class="cmp-cc" title={t('Cópia oculta: os outros não veem')} onclick={() => (showBcc = true)}>{t('Cco')}</button>{/if}
           </RecipientField>
-          {#if showCc}<RecipientField id="cmp-cc" label="Cc" bind:value={cc} readonly={busy} />{/if}
-          {#if showBcc}<RecipientField id="cmp-bcc" label="Cco" bind:value={bcc} readonly={busy} />{/if}
+          {#if showCc}<RecipientField id="cmp-cc" label={t('Cc')} bind:value={cc} readonly={busy} />{/if}
+          {#if showBcc}<RecipientField id="cmp-bcc" label={t('Cco')} bind:value={bcc} readonly={busy} />{/if}
           {#if mode === 'forward'}
             <div class="cmp-row">
-              <label for="cmp-subj">Assunto</label>
+              <label for="cmp-subj">{t('Assunto')}</label>
               <input id="cmp-subj" bind:value={subject} autocomplete="off" />
             </div>
           {/if}
@@ -356,8 +357,8 @@
       <textarea
         bind:this={textarea}
         rows="1"
-        placeholder={open ? 'Escreva sua mensagem' : `${modeLabel}…`}
-        aria-label="Mensagem"
+        placeholder={open ? t('Escreva sua mensagem') : `${modeLabel}…`}
+        aria-label={t('Mensagem')}
         bind:value={text}
         readonly={busy}
         onfocus={ensurePrepared}
@@ -371,27 +372,27 @@
             <label class="chip">
               <input type="checkbox" bind:checked={includeOriginal} />
               {init.original_attachments.length === 1
-                ? `Anexo do original: ${init.original_attachments[0].name}`
-                : `${init.original_attachments.length} anexos do original`}
+                ? t('Anexo do original: {x}', { x: init.original_attachments[0].name })
+                : t('{n} anexos do original', { n: init.original_attachments.length })}
             </label>
           {/if}
           {#each picked as p (p.token)}
             <span class="chip">
               <Icon name="file" size={15} />
               <span class="nm">{p.name}</span> <small>{fileSize(p.size)}</small>
-              <button type="button" class="x" aria-label="Remover {p.name}" onclick={() => unpick(p)}><Icon name="x" size={14} /></button>
+              <button type="button" class="x" aria-label={t('Remover {name}', { name: p.name })} onclick={() => unpick(p)}><Icon name="x" size={14} /></button>
             </span>
           {/each}
         </div>
       {/if}
 
       <div class="cmp-foot">
-        <button type="button" class="ib" title="Anexar arquivos" aria-label="Anexar arquivos" onclick={attach}><Icon name="clip" /></button>
+        <button type="button" class="ib" title={t('Anexar arquivos')} aria-label={t('Anexar arquivos')} onclick={attach}><Icon name="clip" /></button>
         <button
           type="button"
           class="ib cmp-mode"
-          title="Responder a todos, responder ou encaminhar"
-          aria-label="Tipo de envio: {modeLabel}"
+          title={t('Responder a todos, responder ou encaminhar')}
+          aria-label={t('Tipo de envio: {modeLabel}', { modeLabel })}
           aria-haspopup="menu"
           aria-expanded={menuAnchor !== null}
           onclick={(e) => (menuAnchor = menuAnchor ? null : e.currentTarget)}
@@ -399,17 +400,15 @@
         {#if status}
           <span class="cmp-note" class:bad={!status.ok} role="status">{status.text}</span>
         {:else if open && init}
-          <span class="cmp-note" title="De {init.from}. A citação e a assinatura vão automaticamente.">
-            De {init.from}, com citação e assinatura
-          </span>
+          <span class="cmp-note" title={t('De {from}. A citação e a assinatura vão automaticamente.', { from: init.from })}> {t('De {from}, com citação e assinatura', { from: init.from })} </span>
         {:else}
-          <span class="cmp-note">{text.trim() ? `Rascunho: ${modeLabel}` : ''}</span>
+          <span class="cmp-note">{text.trim() ? t('Rascunho: {mode}', { mode: modeLabel }) : ''}</span>
         {/if}
-        <button type="button" class="send" disabled={!canSend} onclick={send} title="Enviar (Ctrl+Enter)">{busy ? 'Enviando…' : 'Enviar'}</button>
+        <button type="button" class="send" disabled={!canSend} onclick={send} title={t('Enviar (Ctrl+Enter)')}>{busy ? t('Enviando…') : t('Enviar')}</button>
       </div>
     </div>
   </div>
   {#if menuAnchor}
-    <MessageMenu anchor={menuAnchor} items={menuItems} label="Tipo de envio" onclose={() => (menuAnchor = null)} />
+    <MessageMenu anchor={menuAnchor} items={menuItems} label={t('Tipo de envio')} onclose={() => (menuAnchor = null)} />
   {/if}
 {/if}

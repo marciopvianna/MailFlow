@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { count, known, lang, setLanguage, t, type Key } from './lib/i18n.svelte';
   import { folderTree, isInside } from './lib/folders';
   import { isPending } from './lib/calendar';
   import { onMount, tick, untrack } from 'svelte';
@@ -76,7 +77,7 @@
   let ready = $state(false);
   let fatal = $state<string | null>(null);
   let dataset = $state<DatasetInfo | null>(null);
-  let settings = $state<AppSettings>({ theme: 'system', palette: 'cobalt', density: 'normal', rail_collapsed: false, context_open: false, list_width: 0, list: ALL_CONVERSATIONS, check_updates: false });
+  let settings = $state<AppSettings>({ theme: 'system', palette: 'cobalt', language: 'system', lang: lang(), density: 'normal', rail_collapsed: false, context_open: false, list_width: 0, list: ALL_CONVERSATIONS, check_updates: false });
   let resizing = $state(false);
   let folders = $state<Folder[]>([]);
   let accounts = $state<Account[]>([]);
@@ -188,7 +189,7 @@
     }
   }
 
-  const ACTION_NOTICE: Record<ConversationAction, string> = {
+  const ACTION_NOTICE: Record<ConversationAction, Key> = {
     read: 'Marcada como lida.',
     unread: 'Marcada como não lida.',
     archive: 'Conversa arquivada. Ela volta quando chegar mensagem nova.',
@@ -206,7 +207,7 @@
       if ((action === 'trash' || action === 'archive') && conversation?.id === c.id) conversation = null;
       else if (conversation?.id === c.id) Object.assign(conversation, await conversationGet(c.id));
       const undo = action === 'archive' || action === 'trash' || action === 'move';
-      notify(ACTION_NOTICE[action], undo ? () => void undoServerAction(q.batch, action === 'archive' ? c.id : null) : undefined);
+      notify(t(ACTION_NOTICE[action]), undo ? () => void undoServerAction(q.batch, action === 'archive' ? c.id : null) : undefined);
       await Promise.all([refreshPending(), listRef?.reload()]);
     } catch (e) {
       notify(errorMessage(e));
@@ -220,7 +221,7 @@
         conversation = null;
         void listRef?.reload();
       }
-      notify('Mensagem excluída: vai para a Lixeira do servidor.', () => void undoServerAction(q.batch, null));
+      notify(t('Mensagem excluída: vai para a Lixeira do servidor.'), () => void undoServerAction(q.batch, null));
     } catch (e) {
       notify(errorMessage(e));
     }
@@ -243,7 +244,7 @@
 
   async function undoServerAction(batch: number | null, archived: number | null) {
     try {
-      notify((await conversationActionUndo(batch, archived)) ? 'Desfeito.' : 'Já foi ao servidor. Para trazer de volta, abra a pasta em "Pastas do servidor".');
+      notify((await conversationActionUndo(batch, archived)) ? t('Desfeito.') : t('Já foi ao servidor. Para trazer de volta, abra a pasta em "Pastas do servidor".'));
     } catch (e) {
       notify(errorMessage(e));
       return;
@@ -254,7 +255,7 @@
   function moveConversation(c: ConversationSummary, id: number | null) {
     if (c.folder_id === id) return;
     const name = folders.find((f) => f.id === id)?.name;
-    void updateConversation(c, { folder_id: id }, name ? `Movida para ${name}.` : 'Tirada da pasta.');
+    void updateConversation(c, { folder_id: id }, name ? t('Movida para {name}.', { name }) : t('Tirada da pasta.'));
   }
 
   /** Escolha da pasta do servidor para onde vai a conversa. */
@@ -263,7 +264,7 @@
   async function pickServerFolder(c: ConversationSummary) {
     try {
       const options = await moveTargets(c.id);
-      if (options.length === 0) notify('Esta conversa não tem outra pasta do servidor para onde ir.');
+      if (options.length === 0) notify(t('Esta conversa não tem outra pasta do servidor para onde ir.'));
       else serverMove = { c, options };
     } catch (e) {
       notify(errorMessage(e));
@@ -275,17 +276,17 @@
     const out = role === 'trash' || role === 'junk' || role === 'archived';
     const items: MenuItem[] = [
       c.unread > 0
-        ? { label: 'Marcar como lida', run: () => void serverAction(c, 'read') }
-        : { label: 'Marcar como não lida', run: () => void serverAction(c, 'unread') },
+        ? { label: t('Marcar como lida'), run: () => void serverAction(c, 'read') }
+        : { label: t('Marcar como não lida'), run: () => void serverAction(c, 'unread') },
       out
-        ? { label: 'Voltar para a lista', run: () => void serverAction(c, 'restore') }
-        : { label: 'Arquivar', title: 'Tira da lista e da Caixa de entrada do servidor', run: () => void serverAction(c, 'archive') },
+        ? { label: t('Voltar para a lista'), run: () => void serverAction(c, 'restore') }
+        : { label: t('Arquivar'), title: t('Tira da lista e da Caixa de entrada do servidor'), run: () => void serverAction(c, 'archive') },
     ];
     items.push(c.starred
-      ? { label: 'Tirar estrela', run: () => void serverAction(c, 'unstar') }
-      : { label: 'Marcar com estrela', title: 'A estrela aparece também nos outros programas', run: () => void serverAction(c, 'star') });
-    if (!out) items.push({ label: 'Mover no servidor…', title: 'Para uma pasta ou marcador da conta de e-mail', run: () => void pickServerFolder(c) });
-    if (role !== 'trash') items.push({ label: 'Excluir conversa', title: 'Vai para a Lixeira do servidor', run: () => void serverAction(c, 'trash') });
+      ? { label: t('Tirar estrela'), run: () => void serverAction(c, 'unstar') }
+      : { label: t('Marcar com estrela'), title: t('A estrela aparece também nos outros programas'), run: () => void serverAction(c, 'star') });
+    if (!out) items.push({ label: t('Mover no servidor…'), title: t('Para uma pasta ou marcador da conta de e-mail'), run: () => void pickServerFolder(c) });
+    if (role !== 'trash') items.push({ label: t('Excluir conversa'), title: t('Vai para a Lixeira do servidor'), run: () => void serverAction(c, 'trash') });
     items[0].group = '';
     return items;
   }
@@ -302,19 +303,19 @@
   function conversationMenu(c: ConversationSummary): MenuItem[] {
     const local = folderTree(folders).filter((n) => n.folder.kind === 'local');
     return [
-      { label: c.pinned ? 'Desafixar' : 'Fixar', run: () => void updateConversation(c, { pinned: !c.pinned }, c.pinned ? 'Conversa desafixada.' : 'Conversa fixada.') },
+      { label: c.pinned ? t('Desafixar') : t('Fixar'), run: () => void updateConversation(c, { pinned: !c.pinned }, c.pinned ? t('Conversa desafixada.') : t('Conversa fixada.')) },
       {
-        label: c.follow_up ? 'Parar de acompanhar' : 'Acompanhar',
-        run: () => void updateConversation(c, { follow_up: !c.follow_up }, c.follow_up ? 'Você parou de acompanhar.' : 'Você está acompanhando esta conversa.'),
+        label: c.follow_up ? t('Parar de acompanhar') : t('Acompanhar'),
+        run: () => void updateConversation(c, { follow_up: !c.follow_up }, c.follow_up ? t('Você parou de acompanhar.') : t('Você está acompanhando esta conversa.')),
       },
-      ...(dataset?.synthetic ? [] : [...serverItems(c), ...(ANDROID ? [] : [{ label: 'Exportar conversa', title: 'Copia os e-mails originais (.eml) para uma pasta', run: () => void exportConversation(c.id) }])]),
+      ...(dataset?.synthetic ? [] : [...serverItems(c), ...(ANDROID ? [] : [{ label: t('Exportar conversa'), title: t('Copia os e-mails originais (.eml) para uma pasta'), run: () => void exportConversation(c.id) }])]),
       ...local.map(({ folder: f, path }, i): MenuItem => ({
-        group: i === 0 ? 'Mover para' : undefined,
+        group: i === 0 ? t('Mover para') : undefined,
         label: path,
         checked: c.folder_id === f.id,
         run: () => moveConversation(c, f.id),
       })),
-      ...(c.folder_id === null ? [] : [{ label: 'Tirar da pasta', run: () => moveConversation(c, null) }]),
+      ...(c.folder_id === null ? [] : [{ label: t('Tirar da pasta'), run: () => moveConversation(c, null) }]),
     ];
   }
 
@@ -338,6 +339,15 @@
     if (settings.theme === 'system') delete root.dataset.theme;
     else root.dataset.theme = settings.theme;
     root.dataset.palette = settings.palette;
+  });
+
+  // Troca de idioma: a tela muda na hora; o backend guarda o idioma em uso.
+  $effect(() => {
+    const choice = settings.language;
+    if (!ready) return;
+    void setLanguage(choice).then((l) => {
+      if (l !== settings.lang) void patchSettings({ lang: l });
+    });
   });
 
   let settingsSeq = 0;
@@ -401,15 +411,16 @@
 
   async function deleteFolder(f: Folder) {
     const inside = folderTree(folders).filter((n) => n.folder.id !== f.id && isInside(folders, n.folder.id, f.id)).length;
-    const extra = inside === 0 ? '' : inside === 1 ? ' e a subpasta dela' : ` e as ${inside} subpastas dela`;
-    if (!confirm(`Excluir a pasta "${f.name}"${extra}? As conversas não são apagadas: continuam em Conversas, sem pasta.`)) return;
+    if (!confirm(
+      `${inside === 0 ? t('Excluir a pasta "{name}"?', { name: f.name }) : count(inside, 'Excluir a pasta "{name}" e a subpasta dela?', 'Excluir a pasta "{name}" e as {n} subpastas dela?', { name: f.name })} ${t('As conversas não são apagadas: continuam em Conversas, sem pasta.')}`,
+    )) return;
     try {
       if (isInside(folders, folderId, f.id)) await setList({ folder_id: null });
       await folderDelete(f.id);
       await refreshFolders();
       if (conversation) Object.assign(conversation, await conversationGet(conversation.id));
       await listRef?.reload();
-      notify('Pasta excluída. As conversas continuam na lista.');
+      notify(t('Pasta excluída. As conversas continuam na lista.'));
     } catch (e) {
       notify(errorMessage(e));
     }
@@ -473,7 +484,7 @@
         mail.syncing = true;
         mail.progress = e.payload;
       }),
-      listen<string>('update_available', (e) => notify(`O MailFlow ${e.payload} está disponível. Veja em Configurações, Sobre.`)),
+      listen<string>('update_available', (e) => notify(t('O MailFlow {payload} está disponível. Veja em Configurações, Sobre.', { payload: e.payload }))),
       listen(MAIL_EVENTS.syncDone, () => (mail.progress = null)),
       listen<IndexProgress>(MAIL_EVENTS.indexProgress, (e) => (mail.index = e.payload)),
       listen<ConversationsChanged>(MAIL_EVENTS.conversationsChanged, () => {
@@ -482,8 +493,8 @@
       }),
       listen<ActionsDone>(MAIL_EVENTS.actionsDone, (e) => {
         const { error, report } = e.payload;
-        if (report.failed > 0) notify(`O servidor não fez a mudança. ${mailErrorText(error)}`);
-        else if (error) notify(`A mudança será tentada de novo. ${mailErrorText(error)}`);
+        if (report.failed > 0) notify(t('O servidor não fez a mudança. {mailErrorText}', { mailErrorText: mailErrorText(error) }));
+        else if (error) notify(t('A mudança será tentada de novo. {mailErrorText}', { mailErrorText: mailErrorText(error) }));
       }),
       ...MAIL_CHANGE_EVENTS.map((ev) => listen(ev, () => void loadMail())),
     ];
@@ -572,10 +583,10 @@
 
 {#if selftest}
   <main class="selftest">
-    <p>Autoteste de isolamento ({selftest.mode}). A janela fecha sozinha.</p>
+    <p>{t('Autoteste de isolamento ({mode}). A janela fecha sozinha.', { mode: selftest.mode })}</p>
     <IsolatedView
       src={selftest.src}
-      title="Conteúdo de teste"
+      title={t('Conteúdo de teste')}
       sandboxed={selftest.sandboxed}
       onload={() => (frameLoaded = true)}
     />
@@ -583,9 +594,9 @@
 {:else if fatal}
   {#if !ANDROID}<WindowControls />{/if}
   <main class="fatal">
-    <h1>O MailFlow não conseguiu abrir os dados locais</h1>
+    <h1>{t('O MailFlow não conseguiu abrir os dados locais')}</h1>
     <p>{fatal}</p>
-    <p>Nada foi apagado. Feche o app e abra de novo. Se o erro continuar, não apague a pasta de dados: suas mensagens estão nela.</p>
+    <p>{t('Nada foi apagado. Feche o app e abra de novo. Se o erro continuar, não apague a pasta de dados: suas mensagens estão nela.')}</p>
   </main>
 {:else if ready}
   <div
@@ -599,17 +610,11 @@
     data-drawer={drawer ? 'on' : 'off'}
   >
     {#if storageWarning}
-      <div class="synthetic" role="alert">
-        A verificação de integridade dos arquivos falhou. Nada foi apagado; feche e abra o MailFlow de novo.
-      </div>
+      <div class="synthetic" role="alert"> {t('A verificação de integridade dos arquivos falhou. Nada foi apagado; feche e abra o MailFlow de novo.')} </div>
     {:else if dataset?.synthetic && mail.count > 0}
-      <div class="synthetic" role="status">
-        Organizando as conversas das contas reais. Até terminar, a lista mostra dados sintéticos.
-      </div>
+      <div class="synthetic" role="status"> {t('Organizando as conversas das contas reais. Até terminar, a lista mostra dados sintéticos.')} </div>
     {:else if dataset?.synthetic}
-      <div class="synthetic" role="status">
-        Dados sintéticos para avaliar desempenho. Nenhuma conta conectada; nada é enviado.
-      </div>
+      <div class="synthetic" role="status"> {t('Dados sintéticos para avaliar desempenho. Nenhuma conta conectada; nada é enviado.')} </div>
     {:else}
       <div></div>
     {/if}
@@ -716,19 +721,19 @@
           <ContextPanel {conversation} {account} {folder} onnotice={notify} />
         {/if}
       {:else}
-        <section class="conv" aria-label="Conversa">
+        <section class="conv" aria-label={t('Conversa')}>
           <div class="dragbar" data-drag></div>
           <div class="tl-empty">
             {dataset && dataset.conversations > 0
-              ? 'Escolha uma conversa na lista.'
-              : 'Nenhuma conversa ainda. Conecte uma conta em Configurações → Contas.'}
+              ? t('Escolha uma conversa na lista.')
+              : t('Nenhuma conversa ainda. Conecte uma conta em Configurações → Contas.')}
           </div>
         </section>
       {/if}
       </main>
       {#if ANDROID}
-        {#if drawer}<button class="scrim" aria-label="Fechar menu" onclick={() => (drawer = false)}></button>{/if}
-        <button class="ib mbk" aria-label={detail ? 'Voltar' : 'Menu'} onclick={() => (detail ? history.back() : (drawer = true))}>
+        {#if drawer}<button class="scrim" aria-label={t('Fechar menu')} onclick={() => (drawer = false)}></button>{/if}
+        <button class="ib mbk" aria-label={detail ? t('Voltar') : t('Menu')} onclick={() => (detail ? history.back() : (drawer = true))}>
           <Icon name={detail ? 'back' : 'menu'} size={22} />
           {#if !detail && (unread > 0 || pendingInvites > 0)}<i class="dot"></i>{/if}
         </button>
@@ -741,10 +746,10 @@
         anchor={document.body}
         at={{ x: Math.max(8, window.innerWidth / 2 - 150), y: 90 }}
         width={300}
-        label="Mover para uma pasta do servidor"
+        label={t('Mover para uma pasta do servidor')}
         items={m.options.map((o, i): MenuItem => ({
-          group: i === 0 ? 'Mover no servidor para' : undefined,
-          label: o.label,
+          group: i === 0 ? t('Mover no servidor para') : undefined,
+          label: known(o.label),
           run: () => void serverAction(m.c, 'move', o.id),
         }))}
         onclose={() => (serverMove = null)}
@@ -753,12 +758,12 @@
     {#if toast}
         <div class="toast" role="status">
           <span>{toast.text}</span>
-          {#if toast.undo}<button onclick={() => toast?.undo?.()}>Desfazer</button>{/if}
-          <button class="ib" title="Fechar aviso" aria-label="Fechar aviso" onclick={() => (toast = null)}><Icon name="x" size={15} /></button>
+          {#if toast.undo}<button onclick={() => toast?.undo?.()}>{t('Desfazer')}</button>{/if}
+          <button class="ib" title={t('Fechar aviso')} aria-label={t('Fechar aviso')} onclick={() => (toast = null)}><Icon name="x" size={15} /></button>
         </div>
       {/if}
       {#if drag.active}
-        <div class="ghost" style:transform="translate({drag.x + 12}px, {drag.y + 8}px)" aria-hidden="true">{drag.title}</div>
+        <div class="ghost" style:transform="translate({drag.x + 12}px, {drag.y + 8}px)" aria-hidden="true">{known(drag.title)}</div>
       {/if}
     </div>
   </div>

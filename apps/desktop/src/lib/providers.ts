@@ -1,4 +1,5 @@
 // Modelos de conta: servidores preenchidos a partir do provedor escolhido.
+import { t } from './i18n.svelte';
 import type { AccountSettings, ServerConfig } from './api';
 
 export type Provider = 'gmail' | 'gmx' | 'other';
@@ -58,7 +59,7 @@ export function defaultPort(kind: 'incoming' | 'smtp', protocol: 'imap' | 'pop3'
 
 /** Resumo de uma linha da assinatura. */
 export function signatureSummary(s: AccountSettings): string {
-  if (s.signature_html.trim()) return 'Em HTML, com pré-visualização ao editar';
+  if (s.signature_html.trim()) return t('Em HTML, com pré-visualização ao editar');
   const lines = s.signature.split('\n').map((l) => l.trim()).filter(Boolean);
-  return lines.length ? lines.slice(0, 2).join(', ') : 'Sem assinatura';
+  return lines.length ? lines.slice(0, 2).join(', ') : t('Sem assinatura');
 }

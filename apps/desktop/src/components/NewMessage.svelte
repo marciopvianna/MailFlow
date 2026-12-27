@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   // Mensagem nova (ADR 0015): ocupa o lugar da conversa e vira rascunho
   // sozinha enquanto se digita.
   import { onDestroy, onMount, untrack } from 'svelte';
@@ -48,12 +49,12 @@
   let picked = $state<PickedAttachment[]>(first?.attachments ?? []);
   let busy = $state(false);
   let error = $state<string | null>(
-    first?.missing.length ? `Anexo não encontrado: ${first.missing.join(', ')}. Anexe de novo se precisar.` : null,
+    first?.missing.length ? t('Anexo não encontrado: {x}. Anexe de novo se precisar.', { x: first.missing.join(', ') }) : null,
   );
   let toField = $state<RecipientField>();
   let textarea = $state<HTMLTextAreaElement>();
 
-  const saver = new DraftSaver((t) => (error = t));
+  const saver = new DraftSaver((e) => (error = e));
   const from = $derived(accounts?.find((a) => a.id === accountId) ?? null);
   const blank = $derived(!text.trim() && !subject.trim() && !to.trim() && !cc.trim() && !bcc.trim() && !picked.length);
 
@@ -125,8 +126,8 @@
 
   async function send() {
     if (!canSend) return;
-    if (!picked.length && mentionsAttachment(text) && !confirm('O texto fala em anexo, mas nada foi anexado. Enviar assim mesmo?')) return;
-    if (!subject.trim() && !confirm('Enviar sem assunto?')) return;
+    if (!picked.length && mentionsAttachment(text) && !confirm(t('O texto fala em anexo, mas nada foi anexado. Enviar assim mesmo?'))) return;
+    if (!subject.trim() && !confirm(t('Enviar sem assunto?'))) return;
     busy = true;
     error = null;
     try {
@@ -150,17 +151,17 @@
     } catch (e) {
       error = errorMessage(e);
       busy = false;
-      if (gone) onnotice(`A mensagem não foi enviada e continua em Rascunhos. ${error}`);
+      if (gone) onnotice(t('A mensagem não foi enviada e continua em Rascunhos. {error}', { error }));
     }
   }
 
   function close() {
-    if (saved) onnotice('Rascunho guardado. Ele fica no filtro da lista, em Rascunhos.');
+    if (saved) onnotice(t('Rascunho guardado. Ele fica no filtro da lista, em Rascunhos.'));
     onclose();
   }
 
   async function discard() {
-    if (!blank && !confirm('Apagar este rascunho?')) return;
+    if (!blank && !confirm(t('Apagar este rascunho?'))) return;
     busy = true;
     await saver.drop(id);
     saved = false;
@@ -176,49 +177,49 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="conv nm-pane" aria-label="Nova mensagem" {onkeydown}>
+<section class="conv nm-pane" aria-label={t('Nova mensagem')} {onkeydown}>
   <header class="th">
-    <div class="grow"><h2>Nova mensagem</h2><p>{from ? `De ${from.settings.email}` : ' '}</p></div>
-    <button class="tb" title="O rascunho fica guardado no filtro da lista, em Rascunhos" onclick={close}>Fechar</button>
+    <div class="grow"><h2>{t('Nova mensagem')}</h2><p>{from ? t('De {email}', { email: from.settings.email }) : ' '}</p></div>
+    <button class="tb" title={t('O rascunho fica guardado no filtro da lista, em Rascunhos')} onclick={close}>{t('Fechar')}</button>
   </header>
   <div class="cmp-fields">
     {#if accounts && accounts.length > 1}
       <div class="cmp-row">
-        <label for="nm-from">De</label>
+        <label for="nm-from">{t('De')}</label>
         <select id="nm-from" bind:value={accountId} disabled={busy}>
           {#each accounts as a (a.id)}<option value={a.id}>{a.settings.email}</option>{/each}
         </select>
       </div>
     {/if}
-    <RecipientField bind:this={toField} id="nm-to" label="Para" bind:value={to} readonly={busy}>
-      {#if !showCc}<button type="button" class="cmp-cc" onclick={() => (showCc = true)}>Cc</button>{/if}
-      {#if !showBcc}<button type="button" class="cmp-cc" title="Cópia oculta: os outros não veem" onclick={() => (showBcc = true)}>Cco</button>{/if}
+    <RecipientField bind:this={toField} id="nm-to" label={t('Para')} bind:value={to} readonly={busy}>
+      {#if !showCc}<button type="button" class="cmp-cc" onclick={() => (showCc = true)}>{t('Cc')}</button>{/if}
+      {#if !showBcc}<button type="button" class="cmp-cc" title={t('Cópia oculta: os outros não veem')} onclick={() => (showBcc = true)}>{t('Cco')}</button>{/if}
     </RecipientField>
-    {#if showCc}<RecipientField id="nm-cc" label="Cc" bind:value={cc} readonly={busy} />{/if}
-    {#if showBcc}<RecipientField id="nm-bcc" label="Cco" bind:value={bcc} readonly={busy} />{/if}
+    {#if showCc}<RecipientField id="nm-cc" label={t('Cc')} bind:value={cc} readonly={busy} />{/if}
+    {#if showBcc}<RecipientField id="nm-bcc" label={t('Cco')} bind:value={bcc} readonly={busy} />{/if}
     <div class="cmp-row">
-      <label for="nm-subj">Assunto</label>
+      <label for="nm-subj">{t('Assunto')}</label>
       <input id="nm-subj" bind:value={subject} maxlength="900" autocomplete="off" readonly={busy} />
     </div>
   </div>
-  <textarea bind:this={textarea} bind:value={text} readonly={busy} placeholder="Escreva sua mensagem" aria-label="Mensagem"></textarea>
+  <textarea bind:this={textarea} bind:value={text} readonly={busy} placeholder={t('Escreva sua mensagem')} aria-label={t('Mensagem')}></textarea>
   {#if picked.length}
     <div class="cmp-atts">
       {#each picked as p (p.token)}
         <span class="chip">
           <Icon name="file" size={15} />
           <span class="nm">{p.name}</span> <small>{fileSize(p.size)}</small>
-          <button type="button" class="x" aria-label="Remover {p.name}" onclick={() => unpick(p)}><Icon name="x" size={14} /></button>
+          <button type="button" class="x" aria-label={t('Remover {name}', { name: p.name })} onclick={() => unpick(p)}><Icon name="x" size={14} /></button>
         </span>
       {/each}
     </div>
   {/if}
   <div class="cmp-foot">
-    <button type="button" class="ib" title="Anexar arquivos" aria-label="Anexar arquivos" onclick={attach} disabled={busy}><Icon name="clip" /></button>
+    <button type="button" class="ib" title={t('Anexar arquivos')} aria-label={t('Anexar arquivos')} onclick={attach} disabled={busy}><Icon name="clip" /></button>
     <span class="cmp-note" class:bad={error} role="status">
-      {#if error}{error}{:else if accounts && !accounts.length}Conecte uma conta em Configurações para enviar.{:else}A assinatura da conta vai automaticamente.{/if}
+      {#if error}{error}{:else if accounts && !accounts.length}{t('Conecte uma conta em Configurações para enviar.')}{:else}{t('A assinatura da conta vai automaticamente.')}{/if}
     </span>
-    <button type="button" class="tb" onclick={discard} disabled={busy}>Descartar</button>
-    <button type="button" class="send" disabled={!canSend} onclick={send} title="Enviar (Ctrl+Enter)">{busy ? 'Enviando…' : 'Enviar'}</button>
+    <button type="button" class="tb" onclick={discard} disabled={busy}>{t('Descartar')}</button>
+    <button type="button" class="send" disabled={!canSend} onclick={send} title={t('Enviar (Ctrl+Enter)')}>{busy ? t('Enviando…') : t('Enviar')}</button>
   </div>
 </section>

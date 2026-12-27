@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { known, t } from '../lib/i18n.svelte';
   import Icon, { type IconName } from '../lib/Icon.svelte';
   import { personInitials, personTint, shortDate } from '../lib/format';
   import {
@@ -26,7 +27,7 @@
     onnotice: (text: string) => void;
   } = $props();
 
-  const names = $derived(conversation.participants.split(',').map((p) => p.trim()).filter(Boolean));
+  const names = $derived(conversation.participants.split(',').map((p) => known(p.trim())).filter(Boolean));
 
   /** Quem escreveu, com a assinatura; nulo = carregando ou indisponível. */
   let people = $state.raw<Person[] | null>(null);
@@ -90,9 +91,9 @@
     try {
       await navigator.clipboard.writeText(text);
       copied = text;
-      onnotice('Copiado.');
+      onnotice(t('Copiado.'));
     } catch {
-      onnotice('Não foi possível copiar.');
+      onnotice(t('Não foi possível copiar.'));
     }
   }
 
@@ -114,7 +115,7 @@
     onServer = null;
     conversationFolders(id)
       .then((v) => {
-        if (live) onServer = v.map((f) => f.label);
+        if (live) onServer = v.map((f) => known(f.label));
       })
       .catch(() => {
         if (live) onServer = [];
@@ -131,9 +132,9 @@
   <span class="who"><b>{name}</b>{#if sub}<small>{sub}</small>{/if}</span>
 {/snippet}
 
-<aside class="ctx" aria-label="Detalhes da conversa">
+<aside class="ctx" aria-label={t('Detalhes da conversa')}>
   <div class="dragbar" data-drag></div>
-  <h3>Participantes</h3>
+  <h3>{t('Participantes')}</h3>
   <ul class="pl">
     {#if people && people.length > 0}
       {#each people as p (personKey(p))}
@@ -142,40 +143,40 @@
         <li>
           {#if s}
             <button class="ph" aria-expanded={on} onclick={() => toggle(p)}>
-              {@render head(p.name, s.role ?? s.company ?? 'Ver assinatura')}
+              {@render head(p.name, s.role ?? s.company ?? t('Ver assinatura'))}
               <Icon name={on ? 'up' : 'down'} size={18} />
             </button>
             {#if on}
               <div class="sg">
                 {#if original}
-                  <IsolatedView src={original.src} title={`Assinatura de ${p.name}`} />
+                  <IsolatedView src={original.src} title={t('Assinatura de {name}', { name: p.name })} />
                 {:else}
                   {#if s.company}<b>{s.company}</b>{/if}
                   {#each s.other as line, i (i)}<p>{line}</p>{/each}
                   {#each fields(p, s) as [icon, value] (icon + value)}
                     <div class="sgf">
                       <Icon name={icon} size={18} /><span>{value}</span>
-                      <button class="ib" title="Copiar" aria-label={`Copiar ${value}`} onclick={() => copy(value)}>
+                      <button class="ib" title={t('Copiar')} aria-label={t('Copiar {value}', { value })} onclick={() => copy(value)}>
                         <Icon name={copied === value ? 'check' : 'copy'} size={16} />
                       </button>
                     </div>
                   {/each}
                 {/if}
                 <div class="ft">
-                  <span>Do e-mail de {shortDate(s.sent_at)}</span>
+                  <span>{t('Do e-mail de {shortDate}', { shortDate: shortDate(s.sent_at) })}</span>
                   {#if original}
                     {#if original.remote_blocked > 0}
-                      <button class="lnk" title="Abrir avisa o remetente" onclick={() => showOriginal(s, true)}>Carregar imagens</button>
+                      <button class="lnk" title={t('Abrir avisa o remetente')} onclick={() => showOriginal(s, true)}>{t('Carregar imagens')}</button>
                     {/if}
-                    <button class="lnk" onclick={() => (original = null)}>Ver dados</button>
+                    <button class="lnk" onclick={() => (original = null)}>{t('Ver dados')}</button>
                   {:else}
-                    <button class="lnk" onclick={() => showOriginal(s, false)}>Ver original</button>
+                    <button class="lnk" onclick={() => showOriginal(s, false)}>{t('Ver original')}</button>
                   {/if}
                 </div>
               </div>
             {/if}
           {:else}
-            <div class="ph">{@render head(p.name, 'Sem assinatura nesta conversa')}</div>
+            <div class="ph">{@render head(p.name, t('Sem assinatura nesta conversa'))}</div>
           {/if}
         </li>
       {/each}
@@ -185,13 +186,13 @@
       {/each}
     {/if}
   </ul>
-  <h3>Detalhes</h3>
+  <h3>{t('Detalhes')}</h3>
   <dl class="kv">
-    <dt>Conta</dt><dd>{account ? `${account.name} (${account.address})` : 'Desconhecida'}</dd>
-    <dt>Pasta</dt><dd>{folder ? `${folder.name}${folder.kind === 'imap' ? ' (servidor)' : ' (local)'}` : 'Nenhuma'}</dd>
+    <dt>{t('Conta')}</dt><dd>{account ? `${account.name} (${account.address})` : t('Desconhecida')}</dd>
+    <dt>{t('Pasta')}</dt><dd>{folder ? `${folder.name}${folder.kind === 'imap' ? ` (${t('servidor')})` : ` (${t('local')})`}` : t('Nenhuma')}</dd>
     {#if onServer && onServer.length > 0}
-      <dt>No servidor</dt><dd>{onServer.join(', ')}</dd>
+      <dt>{t('No servidor')}</dt><dd>{onServer.join(', ')}</dd>
     {/if}
-    <dt>Mensagens</dt><dd>{conversation.msg_count}</dd>
+    <dt>{t('Mensagens')}</dt><dd>{conversation.msg_count}</dd>
   </dl>
 </aside>

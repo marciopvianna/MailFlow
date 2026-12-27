@@ -15,6 +15,7 @@
 </script>
 
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { onMount } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
 
@@ -24,7 +25,7 @@
     anchor,
     at = null,
     items,
-    label = 'Opções da mensagem',
+    label = t('Opções da mensagem'),
     width = 220,
     alignEnd = false,
     onclose,
@@ -61,8 +62,8 @@
   function pop(_: Element) {
     return {
       duration: prefersReducedMotion.current ? 0 : 150,
-      easing: (t: number) => 1 - (1 - t) ** 3,
-      css: (t: number) => `opacity:${t};transform:scale(${0.9 + 0.1 * t}, ${0.7 + 0.3 * t})`,
+      easing: (k: number) => 1 - (1 - k) ** 3,
+      css: (k: number) => `opacity:${k};transform:scale(${0.9 + 0.1 * k}, ${0.7 + 0.3 * k})`,
     };
   }
 
@@ -93,8 +94,8 @@
   }
 
   function outside(e: PointerEvent) {
-    const t = e.target as Node;
-    if (!menu?.contains(t) && (at || !anchor.contains(t))) onclose();
+    const hit = e.target as Node;
+    if (!menu?.contains(hit) && (at || !anchor.contains(hit))) onclose();
   }
 </script>
 

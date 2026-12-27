@@ -1,5 +1,6 @@
 // Agenda: grade mensal (semana começa no domingo) e o que mostrar de cada convite.
 
+import { count, known, lang, locale, t, type Key } from './i18n.svelte';
 import type { Attendee, Invite } from './api';
 import { dayName, timeHM } from './format';
 
@@ -18,11 +19,33 @@ export function inviteWhen(i: Invite): string {
   const start = new Date(i.starts_at * 1000);
   const last = new Date((i.all_day ? Math.max(i.ends_at - 1, i.starts_at) : i.ends_at) * 1000);
   const sameDay = start.toDateString() === last.toDateString();
-  if (i.all_day) return sameDay ? `${dayName(start)}, dia inteiro` : `${dayName(start)} até ${dayName(last)}`;
+  if (i.all_day) return sameDay ? t('{day}, dia inteiro', { day: dayName(start) }) : t('{from} até {to}', { from: dayName(start), to: dayName(last) });
   if (i.ends_at <= i.starts_at) return `${dayName(start)}, ${timeHM(i.starts_at)}`;
   return sameDay
-    ? `${dayName(start)}, ${timeHM(i.starts_at)} às ${timeHM(i.ends_at)}`
-    : `${dayName(start)}, ${timeHM(i.starts_at)} até ${dayName(last)}, ${timeHM(i.ends_at)}`;
+    ? t('{day}, {from} às {to}', { day: dayName(start), from: timeHM(i.starts_at), to: timeHM(i.ends_at) })
+    : t('{from} até {to}', { from: `${dayName(start)}, ${timeHM(i.starts_at)}`, to: `${dayName(last)}, ${timeHM(i.ends_at)}` });
+}
+
+/** Repetição que o backend descreve em português ("Toda semana, seg, sex, até 31/01/2027"). */
+export function recurrenceText(s: string): string {
+  if (lang() === 'pt') return s;
+  const DAYS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
+  // 1/1/2024 foi uma segunda.
+  const day = (i: number) => new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: 'short' });
+  const EVERY: Record<string, Key> = { dias: 'A cada {n} dias', semanas: 'A cada {n} semanas', meses: 'A cada {n} meses', anos: 'A cada {n} anos' };
+  return s
+    .split(', ')
+    .map((p) => {
+      const every = /^A cada (\d+) (dias|semanas|meses|anos)$/.exec(p);
+      if (every) return t(EVERY[every[2]], { n: every[1] });
+      const times = /^(\d+) vezes$/.exec(p);
+      if (times) return count(Number(times[1]), '1 vez', '{n} vezes');
+      const until = /^até (\d\d)\/(\d\d)\/(\d{4})$/.exec(p);
+      if (until) return t('até {date}', { date: new Date(Number(until[3]), Number(until[2]) - 1, Number(until[1])).toLocaleDateString(locale()) });
+      if (p === 'de seg a sex') return `${day(0)}–${day(4)}`;
+      return DAYS.includes(p) ? day(DAYS.indexOf(p)) : known(p);
+    })
+    .join(', ');
 }
 
 /** Respostas dos outros convidados numa linha; vazio se ninguém respondeu. */
@@ -31,10 +54,10 @@ export function attendeeSummary(list: Attendee[]): string {
   const [yes, maybe, no, none] = [n('accepted'), n('tentative'), n('declined'), n(null)];
   if (none === list.length) return '';
   const parts: string[] = [];
-  if (yes) parts.push(yes === 1 ? '1 aceitou' : `${yes} aceitaram`);
-  if (maybe) parts.push(`${maybe} talvez`);
-  if (no) parts.push(no === 1 ? '1 recusou' : `${no} recusaram`);
-  if (none) parts.push(`${none} sem resposta`);
+  if (yes) parts.push(count(yes, '1 aceitou', '{n} aceitaram'));
+  if (maybe) parts.push(t('{n} talvez', { n: maybe }));
+  if (no) parts.push(count(no, '1 recusou', '{n} recusaram'));
+  if (none) parts.push(t('{n} sem resposta', { n: none }));
   return parts.join(', ');
 }
 

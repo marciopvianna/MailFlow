@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { count, locale, t } from '../lib/i18n.svelte';
   // Janela "Ver original" (Fase 3, ADR 0009): cabeçalhos pelo IPC e o corpo
   // só pelo visualizador isolado (mfview + iframe sandbox=""). Nada do HTML
   // da mensagem entra nesta página.
@@ -49,7 +50,7 @@
   const fmtAddr = (a: MailAddr) => (a.name ? `${a.name} <${a.email}>` : a.email);
   const fmtList = (l: MailAddr[]) => l.map(fmtAddr).join(', ');
   const fmtDate = (ts: number) =>
-    new Date(ts * 1000).toLocaleString('pt-BR', { dateStyle: 'full', timeStyle: 'short' });
+    new Date(ts * 1000).toLocaleString(locale(), { dateStyle: 'full', timeStyle: 'short' });
 
   onMount(async () => {
     settingsGet()
@@ -63,25 +64,25 @@
       await show(meta.images_trusted && meta.remote_blocked > 0);
       if (meta.subject) document.title = `${meta.subject} — MailFlow`;
     } catch {
-      error = 'Não foi possível ler esta mensagem do disco.';
+      error = t('Não foi possível ler esta mensagem do disco.');
     }
   });
 </script>
 
 <div class="orig" data-android={ANDROID ? '' : undefined}>
-  {#if ANDROID}<button class="ib mbk" aria-label="Voltar" onclick={() => history.back()}><Icon name="back" size={22} /></button>{:else}<WindowControls />{/if}
+  {#if ANDROID}<button class="ib mbk" aria-label={t('Voltar')} onclick={() => history.back()}><Icon name="back" size={22} /></button>{:else}<WindowControls />{/if}
   <header class="oh">
     {#if error}
       <p role="alert">{error}</p>
     {:else if meta}
-      <h1>{meta.subject || '(sem assunto)'}</h1>
+      <h1>{meta.subject || t('(sem assunto)')}</h1>
       <dl>
-        {#if meta.from}<dt>De</dt><dd>{fmtAddr(meta.from)}</dd>{/if}
-        {#if meta.to.length}<dt>Para</dt><dd>{fmtList(meta.to)}</dd>{/if}
-        {#if meta.cc.length}<dt>Cc</dt><dd>{fmtList(meta.cc)}</dd>{/if}
-        {#if meta.date}<dt>Data</dt><dd>{fmtDate(meta.date)}</dd>{/if}
+        {#if meta.from}<dt>{t('De')}</dt><dd>{fmtAddr(meta.from)}</dd>{/if}
+        {#if meta.to.length}<dt>{t('Para')}</dt><dd>{fmtList(meta.to)}</dd>{/if}
+        {#if meta.cc.length}<dt>{t('Cc')}</dt><dd>{fmtList(meta.cc)}</dd>{/if}
+        {#if meta.date}<dt>{t('Data')}</dt><dd>{fmtDate(meta.date)}</dd>{/if}
         {#if meta.attachments.length}
-          <dt>Anexos</dt>
+          <dt>{t('Anexos')}</dt>
           <dd class="atts">
             {#each meta.attachments as a, i (i)}<span>{a.name} <small>{fileSize(a.size)}</small></span>{/each}
           </dd>
@@ -89,31 +90,21 @@
       </dl>
       {#if meta.remote_blocked > 0}
         <p class="note">
-          {#if !images}
-            {meta.remote_blocked === 1
-              ? '1 imagem externa bloqueada'
-              : `${meta.remote_blocked} imagens externas bloqueadas`} para proteger sua privacidade (abrir avisa o remetente).
-            <button type="button" class="rb" onclick={loadImages}>Carregar imagens</button>
+          {#if !images} {count(meta.remote_blocked, '1 imagem externa bloqueada para proteger sua privacidade (abrir avisa o remetente).', '{n} imagens externas bloqueadas para proteger sua privacidade (abrir avisa o remetente).')} <button type="button" class="rb" onclick={loadImages}>{t('Carregar imagens')}</button>
             {#if meta.from}
-              <button type="button" class="rb" onclick={() => trustSender(true)}>Sempre carregar de {meta.from.email}</button>
+              <button type="button" class="rb" onclick={() => trustSender(true)}>{t('Sempre carregar de {email}', { email: meta.from.email })}</button>
             {/if}
-          {:else if loading}
-            Carregando imagens…
-          {:else}
-            Imagens externas carregadas{meta.images_trusted ? ' (sempre para este remetente)' : ''}.
-            {#if meta.images_trusted}
-              <button type="button" class="rb" onclick={() => trustSender(false)}>Não carregar mais automaticamente</button>
+          {:else if loading} {t('Carregando imagens…')} {:else} {meta.images_trusted ? t('Imagens externas carregadas (sempre para este remetente).') : t('Imagens externas carregadas.')} {#if meta.images_trusted}
+              <button type="button" class="rb" onclick={() => trustSender(false)}>{t('Não carregar mais automaticamente')}</button>
             {/if}
-          {/if}
-          Links não abrem nesta visualização.
-        </p>
+          {/if} {t('Links não abrem nesta visualização.')} </p>
       {/if}
       {#if note}<p class="note" role="alert">{note}</p>{/if}
     {:else}
-      <p>Carregando…</p>
+      <p>{t('Carregando…')}</p>
     {/if}
   </header>
   {#if src && !error}
-    <IsolatedView {src} title="Conteúdo original do e-mail" onload={() => (loading = false)} />
+    <IsolatedView {src} title={t('Conteúdo original do e-mail')} onload={() => (loading = false)} />
   {/if}
 </div>

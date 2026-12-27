@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, type Key } from '../lib/i18n.svelte';
   // Conectar uma conta: provedor, quem é você e a senha. Servidores só em "Outro".
   import Icon from '../lib/Icon.svelte';
   import { ANDROID } from '../lib/platform';
@@ -8,10 +9,10 @@
 
   let { onclose, onadded }: { onclose: () => void; onadded: () => void } = $props();
 
-  const PROVIDERS: [Provider, string, string][] = [
+  const PROVIDERS: [Provider, string, Key][] = [
     ['gmail', 'Gmail', 'Com senha de app'],
     ['gmx', 'GMX', 'Com a senha da conta'],
-    ['other', 'Outro', 'IMAP ou POP3'],
+    ['other', '', 'IMAP ou POP3'],
   ];
 
   let provider = $state<Provider>('gmail');
@@ -32,8 +33,8 @@
     try {
       const settings = withUsernames($state.snapshot(form));
       const c = await mailAccountCheck(settings, password);
-      if ('Err' in c.incoming) errors.push(`Recebimento: ${mailErrorText(c.incoming.Err)}`);
-      if ('Err' in c.smtp) errors.push(`Envio: ${mailErrorText(c.smtp.Err)}`);
+      if ('Err' in c.incoming) errors.push(`${t('Recebimento')}: ${mailErrorText(c.incoming.Err)}`);
+      if ('Err' in c.smtp) errors.push(`${t('Envio')}: ${mailErrorText(c.smtp.Err)}`);
       if (errors.length) return;
       await mailAccountAdd(settings, password);
       password = '';
@@ -46,41 +47,39 @@
   }
 </script>
 
-{#if !ANDROID}<button type="button" class="back" onclick={onclose}><Icon name="left" size={17} />Contas</button>{/if}
-<header class="sh"><div><h2>Adicionar conta</h2><p>Escolha o provedor e o resto vem preenchido.</p></div></header>
+{#if !ANDROID}<button type="button" class="back" onclick={onclose}><Icon name="left" size={17} />{t('Contas')}</button>{/if}
+<header class="sh"><div><h2>{t('Adicionar conta')}</h2><p>{t('Escolha o provedor e o resto vem preenchido.')}</p></div></header>
 
 <form onsubmit={(e) => { e.preventDefault(); void connect(); }}>
-  <div class="tiles" role="group" aria-label="Provedor">
+  <div class="tiles" role="group" aria-label={t('Provedor')}>
     {#each PROVIDERS as [v, name, hint] (v)}
-      <button type="button" class="tile txt" aria-pressed={provider === v} onclick={() => pick(v)}><b>{name}</b><small>{hint}</small></button>
+      <button type="button" class="tile txt" aria-pressed={provider === v} onclick={() => pick(v)}><b>{name || t('Outro')}</b><small>{t(hint)}</small></button>
     {/each}
   </div>
   <div class="pair">
-    <div class="fld"><label class="fl" for="na-name">Seu nome</label>
-      <input id="na-name" class="fi" bind:value={form.display_name} maxlength="80" autocomplete="off" placeholder="Como aparece para os outros" /></div>
-    <div class="fld"><label class="fl" for="na-mail">Endereço</label>
-      <input id="na-mail" class="fi" bind:value={form.email} required autocomplete="off" spellcheck="false" placeholder="voce@exemplo.com" /></div>
+    <div class="fld"><label class="fl" for="na-name">{t('Seu nome')}</label>
+      <input id="na-name" class="fi" bind:value={form.display_name} maxlength="80" autocomplete="off" placeholder={t('Como aparece para os outros')} /></div>
+    <div class="fld"><label class="fl" for="na-mail">{t('Endereço')}</label>
+      <input id="na-mail" class="fi" bind:value={form.email} required autocomplete="off" spellcheck="false" placeholder={t('voce@exemplo.com')} /></div>
   </div>
-  <div class="fld"><label class="fl" for="na-pass">{provider === 'gmail' ? 'Senha de app' : 'Senha'}</label>
+  <div class="fld"><label class="fl" for="na-pass">{provider === 'gmail' ? t('Senha de app') : t('Senha')}</label>
     <input id="na-pass" class="fi" type="password" bind:value={password} required autocomplete="new-password" aria-describedby="na-help" />
     <p class="help" id="na-help">
-      {#if provider === 'gmail'}O Gmail pede uma senha de app, criada na sua Conta Google com a verificação em duas etapas ativa.{/if}
-      A senha vai direto para o cofre do sistema.
-    </p></div>
+      {#if provider === 'gmail'}{t('O Gmail pede uma senha de app, criada na sua Conta Google com a verificação em duas etapas ativa.')}{/if} {t('A senha vai direto para o cofre do sistema.')} </p></div>
   {#if provider === 'other'}
     <ServerFields bind:form id="na" />
     {#if form.incoming_protocol === 'imap'}
-      <div class="fld"><label class="fl" for="na-copy">Cópia do que você envia</label>
+      <div class="fld"><label class="fl" for="na-copy">{t('Cópia do que você envia')}</label>
         <select id="na-copy" class="fi" bind:value={form.sent_copy}>
-          <option value="append">Guardar na pasta Enviados do servidor</option>
-          <option value="server_saves">O provedor guarda sozinho</option>
-          <option value="none">Só neste computador</option>
+          <option value="append">{t('Guardar na pasta Enviados do servidor')}</option>
+          <option value="server_saves">{t('O provedor guarda sozinho')}</option>
+          <option value="none">{t('Só neste computador')}</option>
         </select></div>
     {/if}
   {/if}
   {#each errors as e (e)}<p class="bad" role="alert">{e}</p>{/each}
   <div class="acts">
-    <button type="submit" class="rb pri" disabled={busy || !form.email.trim() || !password}>{busy ? 'Testando a conexão…' : 'Testar e conectar'}</button>
-    <button type="button" class="tb" onclick={onclose}>Cancelar</button>
+    <button type="submit" class="rb pri" disabled={busy || !form.email.trim() || !password}>{busy ? t('Testando a conexão…') : t('Testar e conectar')}</button>
+    <button type="button" class="tb" onclick={onclose}>{t('Cancelar')}</button>
   </div>
 </form>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { count, locale, number, t } from '../lib/i18n.svelte';
   import { MAX_DEPTH } from '../lib/folders';
   import Icon from '../lib/Icon.svelte';
   import Logo from '../lib/Logo.svelte';
@@ -52,27 +53,25 @@
 
   const syncText = $derived(
     mail.count === 0
-      ? 'Sem contas conectadas'
+      ? t('Sem contas conectadas')
       : mail.syncing
-        ? 'Sincronizando…'
+        ? t('Sincronizando…')
         : mail.index
-          ? 'Organizando conversas…'
+          ? t('Organizando conversas…')
         : mail.error
-          ? 'Conta precisa de atenção'
-          : mail.count === 1
-            ? '1 conta sincronizada'
-            : `${mail.count} contas sincronizadas`,
+          ? t('Conta precisa de atenção')
+          : count(mail.count, '1 conta sincronizada', '{n} contas sincronizadas'),
   );
   /** Detalhe da sincronização em andamento: pasta atual e o que falta baixar. */
   const syncDetail = $derived(
     mail.syncing && mail.progress
-      ? `Pasta ${mail.progress.mailbox_index + 1} de ${mail.progress.mailbox_count}: ${mail.progress.downloaded} baixada(s), ${mail.progress.pending} restante(s)`
+      ? t('Pasta {x} de {total}: {done} baixadas, {left} restantes', { x: mail.progress.mailbox_index + 1, total: mail.progress.mailbox_count, done: number(mail.progress.downloaded), left: number(mail.progress.pending) })
       : mail.index
         ? mail.index.stage === 'extract'
-          ? `Lendo mensagens: ${mail.index.done} de ${mail.index.total}`
+          ? t('Lendo mensagens: {done} de {total}', { done: number(mail.index.done), total: number(mail.index.total) })
           : mail.index.stage === 'group'
-            ? 'Agrupando conversas…'
-            : `Preparando a busca: ${mail.index.done} de ${mail.index.total}`
+            ? t('Agrupando conversas…')
+            : t('Preparando a busca: {done} de {total}', { done: number(mail.index.done), total: number(mail.index.total) })
         : null,
   );
   const syncPct = $derived(
@@ -89,8 +88,8 @@
   );
   const syncTitle = $derived(
     mail.lastSync
-      ? `Última sincronização: ${new Date(mail.lastSync * 1000).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`
-      : 'Nenhuma sincronização concluída',
+      ? t('Última sincronização: {x}', { x: new Date(mail.lastSync * 1000).toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' }) })
+      : t('Nenhuma sincronização concluída'),
   );
 
   /** Onde a pasta nova nasce: `null` na raiz, `undefined` quando não está criando. */
@@ -104,13 +103,13 @@
   const childrenOf = (id: number) => folders.filter((f) => f.parent_id === id);
 
   /** A mensagem do núcleo sem o prefixo técnico. */
-  const plain = (e: string) => e.replace(/^entrada inválida: /, '').replace(/^./, (c) => c.toUpperCase());
+  const plain = (e: string) => e.replace(/^entrada inválida: /, '').replace(t('Entrada inválida: {x}', { x: '' }), '').replace(/^./, (c) => c.toUpperCase());
 
   let rowMenu = $state.raw<{ f: Folder; depth: number; anchor: HTMLElement; at: { x: number; y: number } | null } | null>(null);
   const rowItems = (f: Folder, depth: number): MenuItem[] => [
-    { label: 'Renomear', hint: 'F2', run: () => startRename(f) },
-    ...(depth < MAX_DEPTH ? [{ label: 'Criar subpasta', run: () => startCreate(f.id) }] : []),
-    { group: '', label: 'Excluir pasta', title: 'As conversas continuam na lista', run: () => ondelete(f) },
+    { label: t('Renomear'), hint: 'F2', run: () => startRename(f) },
+    ...(depth < MAX_DEPTH ? [{ label: t('Criar subpasta'), run: () => startCreate(f.id) }] : []),
+    { group: '', label: t('Excluir pasta'), title: t('As conversas continuam na lista'), run: () => ondelete(f) },
   ];
 
   function focus(node: HTMLInputElement) {
@@ -164,8 +163,8 @@
 {#snippet createField()}
   <div class="field">
     <input
-      aria-label={creatingIn === null ? 'Nome da nova pasta' : 'Nome da nova subpasta'}
-      placeholder={creatingIn === null ? 'Nome da pasta' : 'Nome da subpasta'}
+      aria-label={creatingIn === null ? t('Nome da nova pasta') : t('Nome da nova subpasta')}
+      placeholder={creatingIn === null ? t('Nome da pasta') : t('Nome da subpasta')}
       bind:value={newName}
       maxlength="80"
       use:focus
@@ -184,7 +183,7 @@
   {#if renamingId === f.id}
     <div class="field">
       <input
-        aria-label="Novo nome da pasta"
+        aria-label={t('Novo nome da pasta')}
         bind:value={renameValue}
         maxlength="80"
         use:focus
@@ -203,7 +202,7 @@
       class:on={view === 'conv' && folderId === f.id}
       class:drop={drag.active && drag.over === f.id}
       data-folder={f.kind === 'local' ? f.id : undefined}
-      title={f.kind === 'imap' ? `${f.name} (pasta do servidor)` : `${f.name}. Botão direito: renomear, criar subpasta ou excluir`}
+      title={f.kind === 'imap' ? t('{name} (pasta do servidor)', { name: f.name }) : t('{name}. Botão direito: renomear, criar subpasta ou excluir', { name: f.name })}
       onclick={() => onnav('conv', f.id)}
       ondblclick={() => f.kind === 'local' && startRename(f)}
       onkeydown={(e) => {
@@ -218,10 +217,10 @@
       }}
     >
       <Icon name="fold" /><span class="lbl">{f.name}</span>
-      {#if f.kind === 'imap'}<small class="tag" title="Pasta que existe no servidor IMAP">IMAP</small>{/if}
+      {#if f.kind === 'imap'}<small class="tag" title={t('Pasta que existe no servidor IMAP')}>IMAP</small>{/if}
     </button>
     {#if f.kind === 'local'}
-      <button class="ib" title={`Opções da pasta ${f.name}`} aria-label={`Opções da pasta ${f.name}`} aria-haspopup="menu" onclick={(e) => (rowMenu = { f, depth, anchor: e.currentTarget, at: null })}><Icon name="more" size={16} /></button>
+      <button class="ib" title={t('Opções da pasta {name}', { name: f.name })} aria-label={t('Opções da pasta {name}', { name: f.name })} aria-haspopup="menu" onclick={(e) => (rowMenu = { f, depth, anchor: e.currentTarget, at: null })}><Icon name="more" size={16} /></button>
     {/if}
     </div>
   {/if}
@@ -231,42 +230,42 @@
   {#if creatingIn === f.id}<div class="sub">{@render createField()}</div>{/if}
 {/snippet}
 
-<nav class="slab" aria-label="Navegação principal">
+<nav class="slab" aria-label={t('Navegação principal')}>
   <div class="brand">
     <Logo size={30} />
     <span class="lbl">MailFlow</span>
-    <button class="ib" title={collapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'} onclick={ontoggle}>
+    <button class="ib" title={collapsed ? t('Expandir barra lateral') : t('Recolher barra lateral')} onclick={ontoggle}>
       <Icon name="side" />
     </button>
   </div>
 
-  <button class="new" title={mail.count ? 'Escrever uma mensagem nova' : 'Conecte uma conta para escrever'} disabled={!mail.count} onclick={onnew}>
-    <Icon name="plus" /><span class="lbl">Nova conversa</span>
+  <button class="new" title={mail.count ? t('Escrever uma mensagem nova') : t('Conecte uma conta para escrever')} disabled={!mail.count} onclick={onnew}>
+    <Icon name="plus" /><span class="lbl">{t('Nova conversa')}</span>
   </button>
 
-  <button class="nav" class:on={view === 'conv' && folderId === null} title="Conversas" onclick={() => onnav('conv', null)}>
-    <Icon name="chat" /><span class="lbl">Conversas</span>
+  <button class="nav" class:on={view === 'conv' && folderId === null} title={t('Conversas')} onclick={() => onnav('conv', null)}>
+    <Icon name="chat" /><span class="lbl">{t('Conversas')}</span>
     {#if unread > 0}
-      {@const label = unread === 1 ? '1 conversa não lida' : `${unread.toLocaleString('pt-BR')} conversas não lidas`}
+      {@const label = count(unread, '1 conversa não lida', '{n} conversas não lidas')}
       <small class="count" title={label} aria-label={label}>{unread > 999 ? '999+' : unread}</small>
     {/if}
   </button>
-  <button class="nav" class:on={view === 'contacts'} title="Contatos" onclick={() => onnav('contacts', null)}>
-    <Icon name="user" /><span class="lbl">Contatos</span>
+  <button class="nav" class:on={view === 'contacts'} title={t('Contatos')} onclick={() => onnav('contacts', null)}>
+    <Icon name="user" /><span class="lbl">{t('Contatos')}</span>
   </button>
-  <button class="nav" class:on={view === 'agenda'} title="Agenda" onclick={() => onnav('agenda', null)}>
-    <Icon name="cal" /><span class="lbl">Agenda</span>
+  <button class="nav" class:on={view === 'agenda'} title={t('Agenda')} onclick={() => onnav('agenda', null)}>
+    <Icon name="cal" /><span class="lbl">{t('Agenda')}</span>
     {#if pendingInvites > 0}
-      <small class="count" aria-label={`${pendingInvites} convites sem resposta`}>{pendingInvites}</small>
+      <small class="count" aria-label={t('{pendingInvites} convites sem resposta', { pendingInvites })}>{pendingInvites}</small>
     {/if}
   </button>
   {#if collapsed}
-    <button class="nav" class:on={view === 'conv' && folderId !== null} title="Pastas" onclick={ontoggle}><Icon name="fold" /></button>
+    <button class="nav" class:on={view === 'conv' && folderId !== null} title={t('Pastas')} onclick={ontoggle}><Icon name="fold" /></button>
   {/if}
 
   <div class="grp">
-    <span>Pastas</span>
-    <button class="ib" title="Criar pasta" onclick={() => startCreate(null)}><Icon name="plus" /></button>
+    <span>{t('Pastas')}</span>
+    <button class="ib" title={t('Criar pasta')} onclick={() => startCreate(null)}><Icon name="plus" /></button>
   </div>
   <div class="folders">
     {#each roots as f (f.id)}{@render folderRow(f, 1)}{/each}
@@ -275,8 +274,8 @@
   </div>
 
   <div class="spacer"></div>
-  <button class="nav" class:on={view === 'settings'} title="Configurações" onclick={() => onnav('settings', null)}>
-    <Icon name="gear" /><span class="lbl">Configurações</span>
+  <button class="nav" class:on={view === 'settings'} title={t('Configurações')} onclick={() => onnav('settings', null)}>
+    <Icon name="gear" /><span class="lbl">{t('Configurações')}</span>
   </button>
   <div
     class="sync"
@@ -288,8 +287,8 @@
     {#if mail.count > 0}
       <button
         class="ib refresh"
-        title={mail.syncing ? 'Sincronizando…' : `Verificar novos e-mails. ${syncTitle}`}
-        aria-label="Verificar novos e-mails"
+        title={mail.syncing ? t('Sincronizando…') : t('Verificar novos e-mails. {syncTitle}', { syncTitle })}
+        aria-label={t('Verificar novos e-mails')}
         disabled={mail.syncing}
         onclick={onsync}
       ><Icon name="sync" size={16} /></button>
@@ -301,7 +300,7 @@
   </div>
   {#if rowMenu}
     {#key rowMenu}
-      <MessageMenu anchor={rowMenu.anchor} at={rowMenu.at} items={rowItems(rowMenu.f, rowMenu.depth)} label="Opções da pasta" onclose={() => (rowMenu = null)} />
+      <MessageMenu anchor={rowMenu.anchor} at={rowMenu.at} items={rowItems(rowMenu.f, rowMenu.depth)} label={t('Opções da pasta')} onclose={() => (rowMenu = null)} />
     {/key}
   {/if}
 </nav>

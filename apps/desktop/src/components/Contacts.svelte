@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { count, known, t } from '../lib/i18n.svelte';
   // Contatos tirados das mensagens guardadas (ADR 0016). Nada é digitado
   // aqui nem enviado a lugar nenhum.
   import { untrack } from 'svelte';
@@ -25,7 +26,7 @@
   const PAGE = 100;
 
   let q = $state('');
-  let known = $state(true);
+  let talked = $state(true);
   let items = $state<Contact[]>([]);
   let cursor: string | null = null;
   let done = $state(false);
@@ -48,14 +49,13 @@
 
   const range = $derived(fixedRange(scrollTop, viewport, ROW, items.length));
   const label = (c: Contact) => c.name || c.address;
-  const times = (n: number) => (n === 1 ? '1 vez' : `${n.toLocaleString('pt-BR')} vezes`);
 
   async function loadMore() {
     if (loading || done) return;
     loading = true;
     const g = gen;
     try {
-      const p = await contactsList(q, known, cursor, PAGE);
+      const p = await contactsList(q, talked, cursor, PAGE);
       if (g !== gen) return;
       items = items.concat(p.items);
       cursor = p.next_cursor;
@@ -80,7 +80,7 @@
   }
 
   $effect(() => {
-    void known;
+    void talked;
     void refreshKey;
     untrack(() => {
       reload();
@@ -126,22 +126,22 @@
   }
 </script>
 
-<section class="list" aria-label="Contatos">
+<section class="list" aria-label={t('Contatos')}>
   <div class="lh">
-    <div class="lt"><h1>Contatos</h1></div>
+    <div class="lt"><h1>{t('Contatos')}</h1></div>
     <label class="search">
       <Icon name="search" size={17} />
-      <input placeholder="Buscar nome ou endereço" aria-label="Buscar contato" maxlength="200" bind:value={q} {oninput}
+      <input placeholder={t('Buscar nome ou endereço')} aria-label={t('Buscar contato')} maxlength="200" bind:value={q} {oninput}
         onkeydown={(e) => { if (e.key === 'Escape') { q = ''; reload(); } }} />
-      {#if q}<button class="ib" title="Limpar busca" onclick={() => { q = ''; reload(); }}><Icon name="x" size={15} /></button>{/if}
+      {#if q}<button class="ib" title={t('Limpar busca')} onclick={() => { q = ''; reload(); }}><Icon name="x" size={15} /></button>{/if}
     </label>
-    <div class="chips" role="group" aria-label="Quais contatos">
-      <button class="chip" class:on={known} aria-pressed={known} onclick={() => (known = true)}>Com quem falo</button>
-      <button class="chip" class:on={!known} aria-pressed={!known} onclick={() => (known = false)}>Todos</button>
+    <div class="chips" role="group" aria-label={t('Quais contatos')}>
+      <button class="chip" class:on={talked} aria-pressed={talked} onclick={() => (talked = true)}>{t('Com quem falo')}</button>
+      <button class="chip" class:on={!talked} aria-pressed={!talked} onclick={() => (talked = false)}>{t('Todos')}</button>
     </div>
   </div>
   {#if error}<div class="empty" role="alert">{error}</div>{/if}
-  <div class="scroller" bind:this={scroller} bind:clientHeight={viewport} {onscroll} {onkeydown} {...items.length ? { role: 'listbox', tabindex: 0 } : { role: 'group' }} aria-label="Contatos">
+  <div class="scroller" bind:this={scroller} bind:clientHeight={viewport} {onscroll} {onkeydown} {...items.length ? { role: 'listbox', tabindex: 0 } : { role: 'group' }} aria-label={t('Contatos')}>
     <div class="spacer-box" style:height="{items.length * ROW}px">
       {#each items.slice(range.start, range.end) as c, i (c.address)}
         {@const [bg, fg] = personTint(label(c))}
@@ -149,19 +149,19 @@
           style:height="{ROW}px" style:transform="translateY({(range.start + i) * ROW}px)" onclick={() => open(c)}>
           <span class="av" style:background={bg} style:color={fg}>{personInitials(label(c))}</span>
           <b>{label(c)}</b>
-          <span class="pv">{c.name ? c.address : 'Sem nome'}</span>
+          <span class="pv">{c.name ? c.address : t('Sem nome')}</span>
         </button>
       {/each}
     </div>
     {#if done && items.length === 0}
       <div class="empty">
-        {q.trim() ? 'Ninguém com esse nome ou endereço.' : known ? 'Quem receber um e-mail seu aparece aqui.' : 'Os contatos aparecem depois da primeira sincronização.'}
+        {q.trim() ? t('Ninguém com esse nome ou endereço.') : talked ? t('Quem receber um e-mail seu aparece aqui.') : t('Os contatos aparecem depois da primeira sincronização.')}
       </div>
     {/if}
   </div>
 </section>
 
-<section class="conv ctd" aria-label="Contato">
+<section class="conv ctd" aria-label={t('Contato')}>
   {#if selected}
     {@const c = selected}
     {@const [bg, fg] = personTint(label(c))}
@@ -171,19 +171,19 @@
     </header>
     <div class="ctb">
       <p>
-        {c.sent_to ? `Você escreveu ${times(c.sent_to)}` : 'Você nunca escreveu'}{c.received ? ` e recebeu ${times(c.received)}` : ''}.
+        {c.sent_to ? count(c.sent_to, 'Você escreveu 1 vez.', 'Você escreveu {n} vezes.') : t('Você nunca escreveu.')} {c.received ? count(c.received, 'Recebeu 1 mensagem.', 'Recebeu {n} mensagens.') : ''}
       </p>
-      <button class="rb pri" onclick={() => onwrite(c)}>Escrever para {c.name ? c.name.split(' ')[0] : 'este endereço'}</button>
-      <h3>Conversas</h3>
-      {#if convs === null}<p>Carregando…</p>{:else if !convs.length}<p>Nenhuma conversa visível.</p>{/if}
+      <button class="rb pri" onclick={() => onwrite(c)}>{c.name ? t('Escrever para {name}', { name: c.name.split(' ')[0] }) : t('Escrever para este endereço')}</button>
+      <h3>{t('Conversas')}</h3>
+      {#if convs === null}<p>{t('Carregando…')}</p>{:else if !convs.length}<p>{t('Nenhuma conversa visível.')}</p>{/if}
       {#each convs ?? [] as v (v.id)}
         <button class="ctv" onclick={() => onopen(v.id)}>
-          <b>{v.title}</b><time>{listTime(v.last_at)}</time><span>{v.last_preview}</span>
+          <b>{known(v.title)}</b><time>{listTime(v.last_at)}</time><span>{v.last_preview}</span>
         </button>
       {/each}
     </div>
   {:else}
     <div class="dragbar" data-drag></div>
-    <div class="tl-empty">Escolha um contato na lista.</div>
+    <div class="tl-empty">{t('Escolha um contato na lista.')}</div>
   {/if}
 </section>

@@ -1,4 +1,5 @@
 // Contratos IPC tipados. Espelham os DTOs de crates/mailflow-core.
+import { known, t, type Lang, type Language } from './i18n.svelte';
 import { invoke } from '@tauri-apps/api/core';
 
 export interface Page<T> {
@@ -121,6 +122,9 @@ export interface SearchPage extends Page<SearchHit> {
 export interface Settings {
   theme: Theme;
   palette: Palette;
+  language: Language;
+  /** Idioma em uso (o do sistema, em "Igual ao sistema"); o backend o usa no que nasce fora da janela. */
+  lang: Lang;
   density: Density;
   rail_collapsed: boolean;
   context_open: boolean;
@@ -156,8 +160,8 @@ export interface CmdError {
 }
 
 export function errorMessage(e: unknown): string {
-  if (e && typeof e === 'object' && 'message' in e) return String((e as CmdError).message);
-  return 'Algo deu errado. Tente de novo.';
+  if (e && typeof e === 'object' && 'message' in e) return known(String((e as CmdError).message));
+  return t('Algo deu errado. Tente de novo.');
 }
 
 export const datasetEnsure = (tzOffsetMin: number) => invoke<DatasetInfo>('dataset_ensure', { tzOffsetMin });
@@ -638,43 +642,43 @@ export function mailErrorText(code: string | null | undefined): string {
     case undefined:
       return '';
     case 'auth':
-      return 'Usuário ou senha recusados. No Gmail, use uma senha de app.';
+      return t('Usuário ou senha recusados. No Gmail, use uma senha de app.');
     case 'certificate':
-      return 'O certificado do servidor não é confiável.';
+      return t('O certificado do servidor não é confiável.');
     case 'tls':
-      return 'Falha na conexão segura (TLS).';
+      return t('Falha na conexão segura (TLS).');
     case 'starttls_unavailable':
-      return 'O servidor não oferece STARTTLS nesta porta; o MailFlow não conecta sem criptografia.';
+      return t('O servidor não oferece STARTTLS nesta porta; o MailFlow não conecta sem criptografia.');
     case 'connect':
-      return 'Não foi possível conectar ao servidor.';
+      return t('Não foi possível conectar ao servidor.');
     case 'timeout':
-      return 'O servidor demorou demais para responder.';
+      return t('O servidor demorou demais para responder.');
     case 'connection_lost':
-      return 'A conexão caiu.';
+      return t('A conexão caiu.');
     case 'missing_secret':
-      return 'A senha não está no cofre do sistema. Edite a conta e informe a senha.';
+      return t('A senha não está no cofre do sistema. Edite a conta e informe a senha.');
     case 'vault':
     case 'vault_unavailable':
     case 'vault_locked':
     case 'vault_failure':
-      return 'O cofre de credenciais do sistema não está disponível.';
+      return t('O cofre de credenciais do sistema não está disponível.');
     case 'mailbox_not_found':
-      return 'Pasta não encontrada no servidor.';
+      return t('Pasta não encontrada no servidor.');
     case 'move_unsupported':
-      return 'O servidor não permite mover mensagens com segurança.';
+      return t('O servidor não permite mover mensagens com segurança.');
     case 'disconnected':
-      return 'A conta foi desconectada antes do envio.';
+      return t('A conta foi desconectada antes do envio.');
     case 'stale_target':
-      return 'A pasta mudou no servidor. Sincronize e tente de novo.';
+      return t('A pasta mudou no servidor. Sincronize e tente de novo.');
     case 'interrupted':
-      return 'O MailFlow foi fechado durante o envio.';
+      return t('O MailFlow foi fechado durante o envio.');
     case 'invalid_config':
     case 'invalid_input':
-      return 'Configuração inválida.';
+      return t('Configuração inválida.');
     case 'busy':
-      return 'Já está sincronizando.';
+      return t('Já está sincronizando.');
     default:
-      return `Erro (${code}).`;
+      return t('Erro ({code}).', { code });
   }
 }
 

@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { t } from '../lib/i18n.svelte';
   /** Largura da lista encolhida (LIST_WIDTH_COMPACT no core). */
   export const LIST_COMPACT = 84;
 </script>
@@ -72,11 +73,11 @@
   class="lsz"
   role="separator"
   aria-orientation="vertical"
-  aria-label="Largura da lista de conversas"
+  aria-label={t('Largura da lista de conversas')}
   aria-valuemin={shrinkable ? LIST_COMPACT : MIN}
   aria-valuemax={MAX}
   aria-valuenow={width || DEFAULT}
-  title="Arraste para ajustar a largura. Duplo clique volta ao padrão."
+  title={t('Arraste para ajustar a largura. Duplo clique volta ao padrão.')}
   tabindex="0"
   bind:this={handle}
   onpointerdown={down}

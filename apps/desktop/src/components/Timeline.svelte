@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { count, known, t } from '../lib/i18n.svelte';
   import { tick, untrack } from 'svelte';
   import Icon from '../lib/Icon.svelte';
   import InviteCard from './InviteCard.svelte';
@@ -6,7 +7,7 @@
   import MessageMenu, { type MenuItem } from './MessageMenu.svelte';
   import { VarList } from '../lib/virtual';
   import { dayLabel, fileSize, sameDay, timeHM } from '../lib/format';
-  import { ANDROID, DEVICE } from '../lib/platform';
+  import { ANDROID, device } from '../lib/platform';
   import { attachmentSave, errorMessage, exportRun, messageFullText, messagesPage, openOriginalWindow, type ConversationSummary, type Invite, type MessageItem } from '../lib/api';
 
   let {
@@ -55,7 +56,7 @@
     try {
       await openOriginalWindow(id);
     } catch {
-      error = 'Não foi possível abrir o e-mail original.';
+      error = t('Não foi possível abrir o e-mail original.');
     }
   }
 
@@ -83,7 +84,7 @@
   async function saveAttachment(m: MessageItem, index: number | null) {
     try {
       const n = await attachmentSave(m.id, index);
-      if (n > 0) onnotice(n === 1 ? 'Anexo salvo.' : `${n} anexos salvos.`);
+      if (n > 0) onnotice(n === 1 ? t('Anexo salvo.') : t('{n} anexos salvos.', { n }));
     } catch (e) {
       onnotice(errorMessage(e));
     }
@@ -91,7 +92,7 @@
 
   async function saveEml(id: number) {
     try {
-      if (await exportRun({ kind: 'message', id })) onnotice('E-mail salvo.');
+      if (await exportRun({ kind: 'message', id })) onnotice(t('E-mail salvo.'));
     } catch (e) {
       onnotice(errorMessage(e));
     }
@@ -101,29 +102,29 @@
     const items: MenuItem[] = [];
     if (m.has_original) {
       items.push(
-        { label: 'Responder a todos', hint: 'padrão', run: () => composer?.start('reply_all', m.id) },
-        { label: 'Responder', hint: 'só o remetente', run: () => composer?.start('reply', m.id) },
-        { label: 'Encaminhar', run: () => composer?.start('forward', m.id) },
+        { label: t('Responder a todos'), hint: t('padrão'), run: () => composer?.start('reply_all', m.id) },
+        { label: t('Responder'), hint: t('só o remetente'), run: () => composer?.start('reply', m.id) },
+        { label: t('Encaminhar'), run: () => composer?.start('forward', m.id) },
       );
     }
     if (m.trimmed) {
       items.push({
-        label: full[m.id] !== undefined ? 'Mostrar só a mensagem' : 'Mostrar texto completo',
+        label: full[m.id] !== undefined ? t('Mostrar só a mensagem') : t('Mostrar texto completo'),
         run: () => toggleFull(m),
       });
     }
     if (m.has_original) {
       items.push({
-        label: 'Ver original',
-        title: 'Abrir o e-mail como foi enviado, em outra janela',
+        label: t('Ver original'),
+        title: t('Abrir o e-mail como foi enviado, em outra janela'),
         run: () => openOriginal(m.id),
       });
-      if (!ANDROID) items.push({ label: 'Salvar como .eml', title: 'O e-mail original, para abrir em outro programa', run: () => void saveEml(m.id) });
+      if (!ANDROID) items.push({ label: t('Salvar como .eml'), title: t('O e-mail original, para abrir em outro programa'), run: () => void saveEml(m.id) });
       if (ondelete) {
         items.push({
           group: '',
-          label: 'Excluir mensagem',
-          title: 'Vai para a Lixeira do servidor',
+          label: t('Excluir mensagem'),
+          title: t('Vai para a Lixeira do servidor'),
           run: () => ondelete(m.id),
         });
       }
@@ -131,14 +132,16 @@
     return items;
   }
 
-  const ANSWER = { accepted: 'aceitou o convite', tentative: 'respondeu talvez ao convite', declined: 'recusou o convite' } as const;
+  const ANSWER = { accepted: ['{name} aceitou o convite', 'Você aceitou o convite'], tentative: ['{name} respondeu talvez ao convite', 'Você respondeu talvez ao convite'], declined: ['{name} recusou o convite', 'Você recusou o convite'] } as const;
   function answerLine(m: MessageItem): string {
     const r = m.invite_reply!;
-    return `${m.is_sent ? 'Você' : r.name} ${r.response ? ANSWER[r.response] : 'respondeu ao convite'}`;
+    const [other, me] = r.response ? ANSWER[r.response] : (['{name} respondeu ao convite', 'Você respondeu ao convite'] as const);
+    return m.is_sent ? t(me) : t(other, { name: r.name });
   }
   function counterLine(m: MessageItem): string {
     const c = m.invite_counter!;
-    return `${m.is_sent ? 'Você' : c.name} propôs outro horário: ${dayLabel(c.starts_at)}${c.all_day ? ', dia inteiro' : `, ${timeHM(c.starts_at)}`}`;
+    const at = c.all_day ? t('{day}, dia inteiro', { day: dayLabel(c.starts_at) }) : `${dayLabel(c.starts_at)}, ${timeHM(c.starts_at)}`;
+    return m.is_sent ? t('Você propôs outro horário: {at}', { at }) : t('{name} propôs outro horário: {at}', { name: c.name, at });
   }
   /** Com convite no cartão, o próprio convite.ics não se repete como anexo. */
   const shownAttachments = (m: MessageItem) =>
@@ -324,8 +327,8 @@
   {#if m.trimmed || m.has_original}
     <button
       class="ib mopt"
-      title="Opções da mensagem"
-      aria-label="Opções da mensagem"
+      title={t('Opções da mensagem')}
+      aria-label={t('Opções da mensagem')}
       aria-haspopup="menu"
       aria-expanded={menu?.m.id === m.id}
       onclick={(e) => toggleMenu(m, e)}
@@ -335,24 +338,24 @@
   {/if}
 {/snippet}
 
-<section class="conv" aria-label="Conversa">
+<section class="conv" aria-label={t('Conversa')}>
   <header class="th">
     <div class="grow">
-      <h2>{conversation.title}</h2>
-      <p>{conversation.participants}, {conversation.msg_count} {conversation.msg_count === 1 ? 'mensagem' : 'mensagens'}</p>
+      <h2>{known(conversation.title)}</h2>
+      <p>{known(conversation.participants)}, {count(conversation.msg_count, '1 mensagem', '{n} mensagens')}</p>
     </div>
-    <button class="ib" title="Opções da conversa" aria-label="Opções da conversa" aria-haspopup="menu" aria-expanded={convMenu !== null}
+    <button class="ib" title={t('Opções da conversa')} aria-label={t('Opções da conversa')} aria-haspopup="menu" aria-expanded={convMenu !== null}
       onclick={(e) => (convMenu = convMenu ? null : e.currentTarget)}><Icon name="more" /></button>
     {#if !ANDROID}
-      <button class="ib" title={contextOpen ? 'Ocultar detalhes' : 'Mostrar detalhes'} aria-pressed={contextOpen} onclick={ontogglectx}>
+      <button class="ib" title={contextOpen ? t('Ocultar detalhes') : t('Mostrar detalhes')} aria-pressed={contextOpen} onclick={ontogglectx}>
         <Icon name="panel" />
       </button>
     {/if}
   </header>
 
-  <div class="tl" bind:this={el} bind:clientHeight={viewport} {onscroll} role="log" aria-label="Mensagens">
+  <div class="tl" bind:this={el} bind:clientHeight={viewport} {onscroll} role="log" aria-label={t('Mensagens')}>
     {#if error}<div class="tl-empty" role="alert">{error}</div>{/if}
-    {#if !done && msgs.length > 0}<div class="top-loader">Carregando mensagens anteriores…</div>{/if}
+    {#if !done && msgs.length > 0}<div class="top-loader">{t('Carregando mensagens anteriores…')}</div>{/if}
     <div class="spacer-box" style:height="{total}px">
       {#each msgs.slice(range.start, range.end) as m, k (m.id)}
         {@const i = range.start + k}
@@ -362,20 +365,20 @@
           <div class="m" class:me={m.is_sent}>
             {#if groupStart(i)}
               <div class="mh">
-                {#if !m.is_sent}<b>{m.sender}</b>{/if}<time>{timeHM(m.sent_at)}</time>
+                {#if !m.is_sent}<b>{known(m.sender)}</b>{/if}<time>{timeHM(m.sent_at)}</time>
               </div>
             {/if}
             {#if m.invite_counter}
-              <div class="bw"><div class="ev" title="Quem organiza a reunião decide; nada muda na Agenda"><Icon name="cal" size={14} />{counterLine(m)}</div></div>
+              <div class="bw"><div class="ev" title={t('Quem organiza a reunião decide; nada muda na Agenda')}><Icon name="cal" size={14} />{counterLine(m)}</div></div>
             {/if}
             {#if m.invite_reply}
               <div class="bw">
                 <div class="ev">
                   <Icon name={m.invite_reply.response === 'declined' ? 'x' : 'check'} size={14} />{answerLine(m)}
                   {#if full[m.id] !== undefined}
-                    <button class="lnk" onclick={() => toggleFull(m)}>Ocultar mensagem</button>
+                    <button class="lnk" onclick={() => toggleFull(m)}>{t('Ocultar mensagem')}</button>
                   {:else if m.body}
-                    <button class="lnk" onclick={() => toggleFull(m)}>Ver mensagem</button>
+                    <button class="lnk" onclick={() => toggleFull(m)}>{t('Ver mensagem')}</button>
                   {/if}
                 </div>{@render options(m)}
               </div>
@@ -391,12 +394,12 @@
                       <span class="doc"><Icon name="file" size={26} /></span>
                       <div><b title={a.name}>{a.name}</b><small>{fileSize(a.size)}</small></div>
                       {#if m.has_original}
-                        <button class="ib" title="Salvar no {DEVICE}" aria-label="Salvar {a.name}" onclick={() => saveAttachment(m, a.index)}><Icon name="save" /></button>
+                        <button class="ib" title={t('Salvar no {device}', { device: device() })} aria-label={t('Salvar {name}', { name: a.name })} onclick={() => saveAttachment(m, a.index)}><Icon name="save" /></button>
                       {/if}
                     </div>
                   {/each}
                   {#if atts.length > 1 && m.has_original && !ANDROID}
-                    <button class="lnk" onclick={() => saveAttachment(m, null)}>Salvar os {atts.length} anexos</button>
+                    <button class="lnk" onclick={() => saveAttachment(m, null)}>{t('Salvar os {n} anexos', { n: atts.length })}</button>
                   {/if}
                 </div>
                 {#if !m.body && !m.invite_reply}{@render options(m)}{/if}
@@ -409,7 +412,7 @@
         </div>
       {/each}
     </div>
-    {#if done && msgs.length === 0 && !loading && !error}<div class="tl-empty">Sem mensagens.</div>{/if}
+    {#if done && msgs.length === 0 && !loading && !error}<div class="tl-empty">{t('Sem mensagens.')}</div>{/if}
   </div>
 
   {#if menu}
@@ -419,7 +422,7 @@
   {/if}
 
   {#if convMenu}
-    <MessageMenu anchor={convMenu} items={menuFor(conversation)} label="Opções da conversa" onclose={() => (convMenu = null)} />
+    <MessageMenu anchor={convMenu} items={menuFor(conversation)} label={t('Opções da conversa')} onclose={() => (convMenu = null)} />
   {/if}
 
   <Composer bind:this={composer} conversationId={conversation.id} {lastMessageId} {onnotice} />
