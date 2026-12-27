@@ -2,6 +2,7 @@
 //! janela; o acesso ao banco é serializado pelo Mutex do estado.
 //! Entradas são validadas no core/storage; erros saem como `{code, message}`.
 
+#[cfg(desktop)]
 use mailflow_core::lang::tr;
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};

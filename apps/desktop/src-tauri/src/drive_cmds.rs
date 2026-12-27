@@ -4,6 +4,7 @@
 //! cofre do SO, sob o identificador do backup, e nunca atravessam o IPC.
 
 use mailflow_core::lang::tr;
+#[cfg(not(target_os = "android"))]
 use std::io::Read;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
