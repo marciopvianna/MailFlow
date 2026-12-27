@@ -68,7 +68,17 @@ Metas: até 100 MB sem contas e até 150 MB em uso normal, somando todos os proc
 - [Protocolos de e-mail](MAIL_PROTOCOLS.md), [Banco de dados](DATABASE.md), [Armazenamento](STORAGE.md), [Segurança](SECURITY.md), [Plano de testes](TEST_PLAN.md)
 - [Especificação mestre](MASTER_SPEC.md) e [decisões (ADRs)](adr/)
 
-Cada documento existe em inglês (o padrão) e em português, com o mesmo nome, em [docs/pt-BR](.). Uma mudança entra nos dois idiomas no mesmo commit; `node scripts/docs-idiomas.mjs` confere os pares e os links. A interface do app, os comentários do código e as mensagens de commit são em português.
+Cada documento existe em inglês (o padrão) e em português, com o mesmo nome, em [docs/pt-BR](.). Uma mudança entra nos dois idiomas no mesmo commit; `node scripts/docs-idiomas.mjs` confere os pares e os links. Os comentários do código e as mensagens de commit são em português.
+
+## Textos e idiomas
+
+O app fala português, inglês e espanhol ([ADR 0029](adr/0029-app-languages.md)). O texto em português é a chave:
+
+- **Numa tela:** escreva `t('Texto em português')` e acrescente a mesma chave em `en.ts` e `es.ts`, em [lib/i18n](../../apps/desktop/src/lib/i18n/). Para quantidades, use `count()`. O `pnpm check` falha enquanto faltar tradução.
+- **Mensagem de erro no Rust:** escreva em português e acrescente nos mesmos dois arquivos. O `pnpm test` falha se você esquecer.
+- **Texto que aparece fora da janela:** `mailflow_core::lang::tr(pt, en, es)`.
+
+Para percorrer as telas num idioma, use `node scripts/acessibilidade.mjs <executável> <axe.min.js> es`.
 
 ## Contribuir
 

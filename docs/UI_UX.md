@@ -4,7 +4,7 @@
 
 Tokens and components: [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). Approved layout: ADR 0002.
 
-The app is in Portuguese; labels are translated here.
+The app is available in Portuguese, English and Spanish (ADR 0029).
 
 ## Navigation
 - **Side strip:** brand, New conversation, Conversations, Contacts, Calendar (with a counter of unanswered invitations), Folders (hierarchy; "IMAP" badge for server folders), Settings, sync indicator.

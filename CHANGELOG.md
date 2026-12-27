@@ -6,6 +6,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 The notes for each version are in [docs/releases](docs/releases/).
 
+## 0.4.0 (2026-12-27)
+
+- The app now speaks Portuguese, English and Spanish. It follows the system, and you can choose in Settings, Appearance.
+- Windows installer in the three languages.
+- Quotes and signatures of emails in Spanish are recognized, and search accepts Spanish operators.
+- Fixed: the account selector could appear empty at the top of the list.
+- Documentation in English and Portuguese.
+
 ## 0.3.0 (2026-12-27)
 
 - Computer: the conversation details show each person's signature, with job title, company, phone, email and website, and a copy button. "View original" shows the signature as it was sent.

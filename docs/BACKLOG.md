@@ -128,3 +128,4 @@ Validation: with the user's real Gmail account (authorized by them on 2026-12-18
 | 7.6 | Final benchmarks on Windows | P0 | M | Done (PERFORMANCE.md); the 24 h run is missing |
 | 7.7 | Windows digital signature | P1 | S | **Blocked:** requires a paid certificate |
 | 7.8 | Tests with real accounts and devices (PENDING_TESTS.md) | P0 | M | **Pending on the user** |
+| 7.9 | App in Portuguese, English and Spanish, with the option in Settings (ADR 0029). User request on 2026-12-27 | P1 | L | Done; native review of the translations is missing |

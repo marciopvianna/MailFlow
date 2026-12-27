@@ -39,8 +39,8 @@
     "license": "GPL-3.0-only",
     "licenseFile": "../../../LICENSE",
     "homepage": "https://github.com/marciopvianna/MailFlow",
-    "shortDescription": "E-mail em forma de conversa",
-    "longDescription": "Cliente de e-mail leve, local e de código aberto, organizado por conversas.",
+    "shortDescription": "Email as conversations",
+    "longDescription": "Lightweight, local and open-source email client, organized by conversations.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -52,7 +52,9 @@
       "nsis": {
         "installMode": "currentUser",
         "languages": [
-          "PortugueseBR"
+          "English",
+          "PortugueseBR",
+          "Spanish"
         ]
       },
       "webviewInstallMode": {

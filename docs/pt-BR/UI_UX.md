@@ -4,6 +4,8 @@
 
 Tokens e componentes: [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). Layout aprovado: ADR 0002.
 
+O app existe em português, inglês e espanhol (ADR 0029).
+
 ## Navegação
 - **Faixa lateral:** marca, Nova conversa, Conversas, Contatos, Agenda (com contador de convites sem resposta), Pastas (hierarquia; selo "IMAP" para pastas do servidor), Configurações, indicador de sync.
 - **Proibido na faixa:** Caixa de entrada, Enviados, Arquivados, Spam, Lixeira, Rascunhos, Saída, Com estrela, Não lidos, Importantes.

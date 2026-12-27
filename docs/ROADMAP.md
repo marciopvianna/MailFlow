@@ -11,7 +11,7 @@
 | 4 — Protection | Local/Drive backup, encryption, restore, EML/MBOX/Thunderbird import, retention | Restore proven; conditional removal tested | **implemented; gate not approved.** Backup, restore, import, server actions, Drive, retention and export (ADRs 0017 to 0023). Tests with real accounts are missing |
 | 5 — Sync | Events, conflicts, snapshots, Drive sync, POP3 primary | Convergence between 2 desktops | **implemented; gate not approved** (ADR 0026). Convergence proven with simulated devices and two windows on the same computer; two computers and the real Drive are missing |
 | 6 — Android | Mobile build, its own UI, background, vault | Windows/Linux ↔ Android | **implemented; gate not approved** (ADRs 0024 and 0027). Tested only on the emulator; import and export don't exist on the phone |
-| 7 — Release | Signing, installers, portable, update, a11y, final benchmarks | Validated build + limitations | **implemented, except Windows signing; gate not approved** (ADR 0028). Signing depends on buying a certificate |
+| 7 — Release | Signing, installers, portable, update, a11y, languages, final benchmarks | Validated build + limitations | **implemented, except Windows signing; gate not approved** (ADRs 0028 and 0029). Signing depends on buying a certificate |
 
 **Authorization of 2026-12-26:** the user asked to finish the open phases and publish a version without waiting for the gates, with the tests recorded in [PENDING_TESTS.md](PENDING_TESTS.md). The gates of Phases 4 to 7 close when those tests are done and approved by the user.
 

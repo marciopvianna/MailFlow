@@ -12,7 +12,7 @@ Instead of scattering messages across Inbox, Sent and replies, MailFlow puts eac
 
 > **[Download MailFlow](https://github.com/marciopvianna/MailFlow/releases)** for Windows, Linux or Android (preview). This is a test version: read the release notes before installing, and don't make it your only way to reach your email.
 >
-> **The app itself is only available in Portuguese for now.**
+> The app speaks **English, Portuguese and Spanish**.
 
 ## What it does
 
@@ -37,7 +37,7 @@ Or see the whole month. Lime green marks what is still waiting for your answer.
 
 ## Settings
 
-Accounts, backup, privacy and appearance in one place. Choose light or dark, and one of three color schemes.
+Accounts, backup, privacy and appearance in one place. Choose the language, light or dark, and one of three color schemes.
 
 ![Settings screen: the Appearance section, with the theme and list spacing options](docs/images/configuracoes.png)
 

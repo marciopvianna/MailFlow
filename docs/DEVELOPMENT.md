@@ -68,7 +68,17 @@ Goals: up to 100 MB with no accounts and up to 150 MB in normal use, adding up e
 - [Email protocols](MAIL_PROTOCOLS.md), [Database](DATABASE.md), [Storage](STORAGE.md), [Security](SECURITY.md), [Test plan](TEST_PLAN.md)
 - [Master specification](MASTER_SPEC.md) and [decisions (ADRs)](adr/)
 
-Every document exists in English (the default) and in Portuguese, under the same name in [docs/pt-BR](pt-BR/). A change goes into both languages in the same commit; `node scripts/docs-idiomas.mjs` checks the pairs and the links. The app's interface, the code comments and the commit messages are in Portuguese.
+Every document exists in English (the default) and in Portuguese, under the same name in [docs/pt-BR](pt-BR/). A change goes into both languages in the same commit; `node scripts/docs-idiomas.mjs` checks the pairs and the links. The code comments and the commit messages are in Portuguese.
+
+## Texts and languages
+
+The app speaks Portuguese, English and Spanish ([ADR 0029](adr/0029-app-languages.md)). The Portuguese text is the key:
+
+- **On a screen:** write `t('Texto em português')` and add the same key to `en.ts` and `es.ts`, in [lib/i18n](../apps/desktop/src/lib/i18n/). For quantities, use `count()`. `pnpm check` fails while a translation is missing.
+- **Error message in Rust:** write it in Portuguese and add it to the same two files. `pnpm test` fails if you forget.
+- **Text that appears outside the window:** `mailflow_core::lang::tr(pt, en, es)`.
+
+To go through the screens in one language, use `node scripts/acessibilidade.mjs <executable> <axe.min.js> es`.
 
 ## Contributing
 

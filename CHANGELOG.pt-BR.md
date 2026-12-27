@@ -6,6 +6,14 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As notas de cada versão estão em [docs/releases](docs/pt-BR/releases/).
 
+## 0.4.0 (2026-12-27)
+
+- O app agora fala português, inglês e espanhol. Ele segue o sistema, e dá para escolher em Configurações, Aparência.
+- Instalador do Windows nos três idiomas.
+- Citações e assinaturas de e-mails em espanhol são reconhecidas, e a pesquisa aceita operadores em espanhol.
+- Corrigido: o seletor de contas podia aparecer vazio no topo da lista.
+- Documentação em inglês e português.
+
 ## 0.3.0 (2026-12-27)
 
 - Computador: os detalhes da conversa mostram a assinatura de cada pessoa, com cargo, empresa, telefone, e-mail e site, e botão de copiar. "Ver original" mostra a assinatura como foi enviada.

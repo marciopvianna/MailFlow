@@ -128,3 +128,4 @@ Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-1
 | 7.6 | Benchmarks finais no Windows | P0 | M | Feito (PERFORMANCE.md); falta a execução de 24 h |
 | 7.7 | Assinatura digital do Windows | P1 | P | **Bloqueado:** exige certificado pago |
 | 7.8 | Testes com contas e aparelhos reais (PENDING_TESTS.md) | P0 | M | **Pendente do usuário** |
+| 7.9 | App em português, inglês e espanhol, com a opção nas Configurações (ADR 0029). Pedido do usuário em 2026-12-27 | P1 | G | Feito; falta revisão das traduções por falantes nativos |

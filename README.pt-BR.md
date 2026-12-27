@@ -11,6 +11,8 @@
 Em vez de caixas de entrada, enviados e respostas espalhadas, o MailFlow junta cada troca de e-mails numa linha do tempo, como num app de mensagens. Você lê e responde no mesmo lugar, usando a conta de e-mail que já tem.
 
 > **[Baixar o MailFlow](https://github.com/marciopvianna/MailFlow/releases)** para Windows, Linux ou Android (prévia). É uma versão de teste: leia as notas antes de instalar e não a use como único acesso aos seus e-mails.
+>
+> O app fala **português, inglês e espanhol**.
 
 ## O que ele faz
 
@@ -35,7 +37,7 @@ Ou veja o mês inteiro. Em verde-limão, o que ainda espera sua resposta.
 
 ## Configurações
 
-Contas, backup, privacidade e aparência num só lugar. Escolha claro ou escuro, e uma de três combinações de cores.
+Contas, backup, privacidade e aparência num só lugar. Escolha o idioma, claro ou escuro, e uma de três combinações de cores.
 
 ![Tela Configurações: seção Aparência, com a escolha de tema e do espaço na lista](docs/images/configuracoes.png)
 
