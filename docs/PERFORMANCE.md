@@ -92,7 +92,7 @@ One-off measurement in the `small` scenario, after the scripted run, with the sa
 | + `--enable-low-end-device-mode` | 56 MB | 124 MB |
 | + `--js-flags=--optimize-for-size` (**adopted**) | 55 MB | 125 MB |
 | default + `--disable-gpu` | 90 MB | 139 MB |
-| `optimize-for-size` + `--disable-gpu` (**not adopted**, see risks) | 54 MB | 103 MB |
+| `optimize-for-size` + `--disable-gpu` (adopted on 2026-12-27, see item 4.9) | 54 MB | 103 MB |
 
 I adopted `optimize-for-size` because it only touches the JavaScript heap. `low-end-device-mode` gives the same gain, but also changes rasterization and caches.
 
@@ -221,7 +221,17 @@ The reduction still to be decided was `--disable-gpu`: the WebView stops using t
 
 CPU is the share of the 12 cores; with the 2-core limit, the maximum possible is 16.7%.
 
-Reading: in a common window the saving is about 19 MB idle and 22 MB at peak, with no visible loss. In a very large window on a weak computer, the saving drops to between 1 and 12 MB, the Calendar animation stutters and one of the peaks was higher. The low-memory mode does not help and is discarded. **User decision pending.**
+Reading: in a common window the saving is about 19 MB idle and 22 MB at peak, with no visible loss. In a very large window on a weak computer, the saving drops to between 1 and 12 MB, the Calendar animation stutters and one of the peaks was higher. The low-memory mode does not help and is discarded. **Adopted on 2026-12-27, by the user's decision.**
+
+Measurement of the executable with the option on, three runs per scenario ([raw file](../benchmarks/results/windows-20261227-143509-summary.csv)):
+
+| Scenario | Idle (median; range) | Peak (median; maximum) | Target | Status |
+|---|---|---|---|---|
+| `empty` | **64.6 MB**; 64.5–71.9 | 73.7 MB; 80.0 | ≤ 100 MB | met |
+| `small` | **103.4 MB**; 103.1–103.4 | 123.8 MB; 124.1 | ≤ 120 MB | met at rest |
+| `standard` (50,000) | **107.3 MB**; 100.0–112.7 | 125.9 MB; 128.2 | ≤ 150 MB | met |
+
+No slow frames while scrolling. The isolation self-test passed in the three modes with the option on. The `large` scenario was not measured.
 
 Limits: a single computer, with a dedicated graphics card; the core limit imitates a weak computer, not a slow one. Battery use, integrated graphics and emails with heavy HTML were not measured.
 

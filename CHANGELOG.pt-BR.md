@@ -6,6 +6,10 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As notas de cada versão estão em [docs/releases](docs/pt-BR/releases/).
 
+## Não lançado
+
+- Windows: o app usa cerca de 18 MB a menos de memória, desenhando sem a placa de vídeo.
+
 ## 0.4.1 (2026-12-27)
 
 - Segurança, só no Linux: atualizado o componente que conversa com o cofre de senhas do sistema (`zbus`, RUSTSEC-2026-0724). As senhas salvas continuam funcionando.

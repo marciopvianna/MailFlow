@@ -92,7 +92,7 @@ Medição pontual no cenário `small`, depois do roteiro, com o mesmo método po
 | + `--enable-low-end-device-mode` | 56 MB | 124 MB |
 | + `--js-flags=--optimize-for-size` (**adotado**) | 55 MB | 125 MB |
 | padrão + `--disable-gpu` | 90 MB | 139 MB |
-| `optimize-for-size` + `--disable-gpu` (**não adotado**, ver riscos) | 54 MB | 103 MB |
+| `optimize-for-size` + `--disable-gpu` (adotado em 2026-12-27, ver o item 4.9) | 54 MB | 103 MB |
 
 Adotei `optimize-for-size` porque mexe só no heap do JavaScript. `low-end-device-mode` dá o mesmo ganho, mas também altera rasterização e caches.
 
@@ -221,7 +221,17 @@ A redução que faltava decidir era `--disable-gpu`: o WebView deixa de usar a p
 
 A CPU é a parte dos 12 núcleos; com o limite de 2 núcleos, o máximo possível é 16,7 %.
 
-Leitura: numa janela comum a economia é de cerca de 19 MB em repouso e 22 MB no pico, sem perda visível. Numa janela muito grande em computador fraco, a economia cai para 1 a 12 MB, a animação da Agenda engasga e um dos picos foi maior. O modo de pouca memória não ajuda e fica descartado. **Decisão do usuário pendente.**
+Leitura: numa janela comum a economia é de cerca de 19 MB em repouso e 22 MB no pico, sem perda visível. Numa janela muito grande em computador fraco, a economia cai para 1 a 12 MB, a animação da Agenda engasga e um dos picos foi maior. O modo de pouca memória não ajuda e fica descartado. **Adotado em 2026-12-27, por decisão do usuário.**
+
+Medição do executável já com a opção, três execuções por cenário ([arquivo bruto](../../benchmarks/results/windows-20261227-143509-summary.csv)):
+
+| Cenário | Ocioso (mediana; faixa) | Pico (mediana; máximo) | Meta | Situação |
+|---|---|---|---|---|
+| `empty` | **64,6 MB**; 64,5–71,9 | 73,7 MB; 80,0 | ≤ 100 MB | atendida |
+| `small` | **103,4 MB**; 103,1–103,4 | 123,8 MB; 124,1 | ≤ 120 MB | atendida em repouso |
+| `standard` (50.000) | **107,3 MB**; 100,0–112,7 | 125,9 MB; 128,2 | ≤ 150 MB | atendida |
+
+Nenhum quadro lento na rolagem. O autoteste de isolamento passou nos três modos com a opção ligada. O cenário `large` não foi medido.
 
 Limites: um só computador, com placa de vídeo dedicada; o limite de núcleos imita um computador fraco, mas não um lento. Consumo de bateria, vídeo integrado e e-mails com HTML pesado não foram medidos.
 

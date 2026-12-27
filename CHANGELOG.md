@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 The notes for each version are in [docs/releases](docs/releases/).
 
+## Unreleased
+
+- Windows: the app uses about 18 MB less memory, by drawing without the graphics card.
+
 ## 0.4.1 (2026-12-27)
 
 - Security, Linux only: updated the component that talks to the system password vault (`zbus`, RUSTSEC-2026-0724). Saved passwords keep working.
