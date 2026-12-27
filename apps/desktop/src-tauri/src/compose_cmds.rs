@@ -7,6 +7,7 @@
 //! backend: a UI recebe um identificador, nome e tamanho (nunca o caminho)
 //! e não consegue pedir a leitura de um arquivo qualquer.
 
+use mailflow_core::lang::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -74,7 +75,7 @@ pub async fn attachments_pick(
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("Anexar arquivos")
+            .set_title(tr("Anexar arquivos", "Attach files", "Adjuntar archivos"))
             .blocking_pick_files()
     })
     .await
@@ -654,7 +655,7 @@ pub async fn attachment_save(
                 let target = app
                     .dialog()
                     .file()
-                    .set_title("Salvar anexo")
+                    .set_title(tr("Salvar anexo", "Save attachment", "Guardar adjunto"))
                     .set_file_name(safe_file_name(&a.name))
                     .blocking_save_file();
                 #[cfg(target_os = "android")]
@@ -676,7 +677,14 @@ pub async fn attachment_save(
                 "Este anexo não foi encontrado na mensagem.".into(),
             )),
             None => {
-                let dir = crate::pick_folder(&app, "Salvar todos os anexos nesta pasta");
+                let dir = crate::pick_folder(
+                    &app,
+                    tr(
+                        "Salvar todos os anexos nesta pasta",
+                        "Save all attachments in this folder",
+                        "Guardar todos los adjuntos en esta carpeta",
+                    ),
+                );
                 let Some(dir) = dir else {
                     return Ok(0);
                 };

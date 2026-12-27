@@ -2,6 +2,7 @@
 //! laço de fundo. A chave fica no cofre do SO e só atravessa o IPC quando o
 //! usuário pede para vê-la ou a digita. Eventos levam contagens e códigos.
 
+use mailflow_core::lang::tr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -238,7 +239,7 @@ pub async fn sync_create(app: AppHandle, place: Where, content: bool) -> Res<boo
         let key = BackupKey::generate();
         match place {
             Where::Folder => {
-                let Some(dir) = crate::pick_folder(&app, "Pasta que os dispositivos dividem")
+                let Some(dir) = crate::pick_folder(&app, tr("Pasta que os dispositivos dividem", "Folder the devices share", "Carpeta que comparten los dispositivos"))
                 else {
                     return Ok(false);
                 };
@@ -286,7 +287,14 @@ pub async fn sync_join(app: AppHandle, place: Where, key: String, content: bool)
         let mut refused = SyncError::Place(BackupError::NotFound);
         match place {
             Where::Folder => {
-                let Some(dir) = crate::pick_folder(&app, "Pasta da sincronização") else {
+                let Some(dir) = crate::pick_folder(
+                    &app,
+                    tr(
+                        "Pasta da sincronização",
+                        "Sync folder",
+                        "Carpeta de sincronización",
+                    ),
+                ) else {
                     return Ok(false);
                 };
                 for (path, m) in sy::find(&dir) {

@@ -76,6 +76,7 @@ mod phone {
 
     use jni::EnvUnowned;
     use jni::objects::{JClass, JObject, JString};
+    use mailflow_core::lang::tr;
     use mailflow_storage::Store;
     use tauri::Manager;
 
@@ -138,7 +139,16 @@ mod phone {
         else {
             return String::new();
         };
-        let mut out = new.count.to_string();
+        // Quantidade, título e nome do canal; depois, um remetente por linha.
+        let title = match new.count {
+            1 => tr("1 mensagem nova", "1 new message", "1 mensaje nuevo").to_string(),
+            n => format!(
+                "{n} {}",
+                tr("mensagens novas", "new messages", "mensajes nuevos")
+            ),
+        };
+        let channel = tr("Mensagens novas", "New messages", "Mensajes nuevos");
+        let mut out = format!("{}\n{title}\n{channel}", new.count);
         for name in new.senders {
             out.push('\n');
             out.extend(name.chars().filter(|c| !c.is_control()).take(60));

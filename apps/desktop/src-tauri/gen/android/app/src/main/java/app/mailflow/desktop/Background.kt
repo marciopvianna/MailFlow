@@ -114,15 +114,15 @@ object Notices {
   private const val JOB = 1
   private const val NOTICE = 1
 
-  /** `text`: a quantidade na primeira linha e um remetente em cada uma das outras. */
+  /** `text`: quantidade, título e nome do canal, já no idioma do app, e um remetente em cada linha seguinte. */
   fun show(context: Context, text: String) {
     val lines = text.split('\n').filter { it.isNotBlank() }
     val count = lines.firstOrNull()?.toIntOrNull() ?: return
-    if (count <= 0 || !allowed(context)) return
+    if (lines.size < 3 || count <= 0 || !allowed(context)) return
     val manager = NotificationManagerCompat.from(context)
     if (Build.VERSION.SDK_INT >= 26) {
       manager.createNotificationChannel(
-        NotificationChannel(CHANNEL, "Mensagens novas", NotificationManager.IMPORTANCE_DEFAULT),
+        NotificationChannel(CHANNEL, lines[2], NotificationManager.IMPORTANCE_DEFAULT),
       )
     }
     val open = PendingIntent.getActivity(
@@ -131,7 +131,7 @@ object Notices {
       Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
-    val title = if (count == 1) "1 mensagem nova" else "$count mensagens novas"
+    val title = lines[1]
     val base = {
       NotificationCompat.Builder(context, CHANNEL)
         .setSmallIcon(R.drawable.ic_notice)
@@ -143,7 +143,7 @@ object Notices {
     }
     // Na tela bloqueada, só a quantidade. O assunto nunca aparece.
     val notice = base()
-      .setContentText(lines.drop(1).joinToString(", "))
+      .setContentText(lines.drop(3).joinToString(", "))
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setPublicVersion(base().build())
       .build()

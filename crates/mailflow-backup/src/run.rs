@@ -28,7 +28,14 @@ const KEEP_RECENT: usize = 10;
 const KEEP_MONTHS: usize = 12;
 
 pub(crate) const MARKER: &str = "backup.json";
-const README: &str = include_str!("leia-me.txt");
+/// Nome e texto do leia-me, no idioma em uso ao criar o backup.
+fn readme() -> (&'static str, &'static str) {
+    mailflow_core::lang::tr(
+        ("LEIA-ME.txt", include_str!("leia-me.txt")),
+        ("README.txt", include_str!("readme-en.txt")),
+        ("LEEME.txt", include_str!("leeme.txt")),
+    )
+}
 
 pub struct Job<'a> {
     pub store: &'a Mutex<Store>,
@@ -94,7 +101,8 @@ pub fn create(dest: &dyn Destination, work: &Path, target_id: &str, now: i64) ->
         backup_id: target_id.to_string(),
         created_at: now,
     };
-    put_bytes(dest, work, "LEIA-ME.txt", README.as_bytes())?;
+    let (name, text) = readme();
+    put_bytes(dest, work, name, text.as_bytes())?;
     let json = serde_json::to_vec_pretty(&m).map_err(|_| BackupError::Local)?;
     put_bytes(dest, work, MARKER, &json)
 }

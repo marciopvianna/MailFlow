@@ -152,6 +152,10 @@ fn fatal(msg: &str) -> ! {
 
 /// Estado do app, igual com a janela aberta ou na sincronização em segundo plano.
 fn app_state(profile: Profile, store: Store, started: Instant) -> AppState {
+    // Também no serviço do Android, que abre o perfil sem a interface.
+    if let Ok(s) = store.settings_get() {
+        mailflow_core::lang::set_lang(s.lang);
+    }
     let root = profile.location.root.clone();
     let bench = if std::env::var_os("MAILFLOW_BENCH").is_some() {
         OpenOptions::new()

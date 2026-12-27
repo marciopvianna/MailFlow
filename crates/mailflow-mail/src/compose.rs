@@ -11,6 +11,8 @@ use std::collections::HashSet;
 use mail_parser::MessageParser;
 use serde::{Deserialize, Serialize};
 
+use mailflow_core::Lang;
+
 use crate::mime::Addr;
 
 /// Limites do que é citado (o original completo continua no `.eml`).
@@ -115,7 +117,7 @@ fn has_prefix(subject: &str, prefixes: &[&str]) -> bool {
 }
 
 /// Assunto da resposta ou do encaminhamento, sem empilhar prefixos.
-pub fn subject_for(mode: Mode, original: &str) -> String {
+fn subject_for(mode: Mode, original: &str, lang: Lang) -> String {
     let original = original.trim();
     match mode {
         Mode::Reply | Mode::ReplyAll => {
@@ -126,10 +128,10 @@ pub fn subject_for(mode: Mode, original: &str) -> String {
             }
         }
         Mode::Forward => {
-            if has_prefix(original, &["enc:", "fwd:", "fw:", "tr:"]) {
+            if has_prefix(original, &["enc:", "fwd:", "fw:", "tr:", "rv:", "reenv:"]) {
                 original.to_string()
             } else {
-                format!("Enc: {original}")
+                format!("{}: {original}", lang.pick("Enc", "Fwd", "RV"))
             }
         }
     }
@@ -146,8 +148,15 @@ fn fmt_list(l: &[Addr]) -> String {
     l.iter().map(fmt_addr).collect::<Vec<_>>().join(", ")
 }
 
-/// Data no fuso do próprio cabeçalho: "18/12/2026 14:03".
-fn fmt_date(d: &mail_parser::DateTime) -> String {
+/// Data no fuso do próprio cabeçalho: "18/12/2026 14:03". Em inglês, ano
+/// primeiro: dia e mês trocam de lugar entre os países.
+fn fmt_date(d: &mail_parser::DateTime, lang: Lang) -> String {
+    if lang == Lang::En {
+        return format!(
+            "{:04}-{:02}-{:02} {:02}:{:02}",
+            d.year, d.month, d.day, d.hour, d.minute
+        );
+    }
     format!(
         "{:02}/{:02}/{:04} {:02}:{:02}",
         d.day, d.month, d.year, d.hour, d.minute
@@ -157,6 +166,10 @@ fn fmt_date(d: &mail_parser::DateTime) -> String {
 /// Monta o rascunho inicial a partir do `.eml` original. `me` é o endereço
 /// da conta que vai responder (sai das listas de destinatários).
 pub fn prepare(raw: &[u8], mode: Mode, me: &str) -> Option<Prepared> {
+    prepare_in(raw, mode, me, mailflow_core::lang::lang())
+}
+
+fn prepare_in(raw: &[u8], mode: Mode, me: &str, lang: Lang) -> Option<Prepared> {
     let msg = MessageParser::default().parse(raw)?;
     let me = me.trim().to_lowercase();
     let from = addrs(msg.from());
@@ -250,17 +263,21 @@ pub fn prepare(raw: &[u8], mode: Mode, me: &str) -> Option<Prepared> {
     };
 
     let subject = msg.subject().unwrap_or("").trim().to_string();
-    let date = msg.date().map(|d| fmt_date(&d));
+    let date = msg.date().map(|d| fmt_date(&d, lang));
     let who = from
         .first()
         .map(fmt_addr)
-        .unwrap_or_else(|| "alguém".into());
+        .unwrap_or_else(|| lang.pick("alguém", "someone", "alguien").into());
 
     let (quote_text, quote_html) = match mode {
         Mode::Reply | Mode::ReplyAll => {
             let head = match &date {
-                Some(d) => format!("Em {d}, {who} escreveu:"),
-                None => format!("{who} escreveu:"),
+                Some(d) => match lang {
+                    Lang::Pt => format!("Em {d}, {who} escreveu:"),
+                    Lang::En => format!("On {d}, {who} wrote:"),
+                    Lang::Es => format!("El {d}, {who} escribió:"),
+                },
+                None => format!("{who} {}:", lang.pick("escreveu", "wrote", "escribió")),
             };
             let quoted: Vec<String> = text
                 .lines()
@@ -282,14 +299,28 @@ pub fn prepare(raw: &[u8], mode: Mode, me: &str) -> Option<Prepared> {
             )
         }
         Mode::Forward => {
-            let mut head = vec!["---------- Mensagem encaminhada ----------".to_string()];
-            head.push(format!("De: {who}"));
+            let mut head = vec![
+                lang.pick(
+                    "---------- Mensagem encaminhada ----------",
+                    "---------- Forwarded message ----------",
+                    "---------- Mensaje reenviado ----------",
+                )
+                .to_string(),
+            ];
+            head.push(format!("{}: {who}", lang.pick("De", "From", "De")));
             if let Some(d) = &date {
-                head.push(format!("Data: {d}"));
+                head.push(format!("{}: {d}", lang.pick("Data", "Date", "Fecha")));
             }
-            head.push(format!("Assunto: {subject}"));
+            head.push(format!(
+                "{}: {subject}",
+                lang.pick("Assunto", "Subject", "Asunto")
+            ));
             if !to.is_empty() {
-                head.push(format!("Para: {}", fmt_list(&to)));
+                head.push(format!(
+                    "{}: {}",
+                    lang.pick("Para", "To", "Para"),
+                    fmt_list(&to)
+                ));
             }
             if !cc.is_empty() {
                 head.push(format!("Cc: {}", fmt_list(&cc)));
@@ -320,7 +351,7 @@ pub fn prepare(raw: &[u8], mode: Mode, me: &str) -> Option<Prepared> {
     Some(Prepared {
         to: to_out,
         cc: cc_out,
-        subject: subject_for(mode, &subject),
+        subject: subject_for(mode, &subject, lang),
         in_reply_to,
         references,
         quote_text,
@@ -506,10 +537,10 @@ MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\
 
     #[test]
     fn subjects_do_not_stack_prefixes() {
-        assert_eq!(subject_for(Mode::Reply, "RES: x"), "RES: x");
-        assert_eq!(subject_for(Mode::Reply, "Re: x"), "Re: x");
-        assert_eq!(subject_for(Mode::Forward, "Fwd: x"), "Fwd: x");
-        assert_eq!(subject_for(Mode::Forward, "x"), "Enc: x");
+        assert_eq!(subject_for(Mode::Reply, "RES: x", Lang::Pt), "RES: x");
+        assert_eq!(subject_for(Mode::Reply, "Re: x", Lang::Pt), "Re: x");
+        assert_eq!(subject_for(Mode::Forward, "Fwd: x", Lang::Pt), "Fwd: x");
+        assert_eq!(subject_for(Mode::Forward, "x", Lang::Pt), "Enc: x");
     }
 
     #[test]
@@ -552,6 +583,32 @@ Content-Type: text/html\r\n\r\n<p onclick=\"x()\">Ol\xc3\xa1</p><script>alert(1)
                 (m.name.as_str(), m.size),
                 (o.name.as_str(), o.data.len() as u64)
             );
+        }
+    }
+
+    #[test]
+    fn quote_and_prefix_follow_the_language() {
+        let raw = mail("", "Hola\r\n");
+        let p = prepare_in(&raw, Mode::Reply, ME, Lang::En).unwrap();
+        assert!(
+            p.quote_text
+                .starts_with("On 2026-12-18 14:03, Ana <ana@example.test> wrote:\n> Hola"),
+            "{}",
+            p.quote_text
+        );
+        let p = prepare_in(&raw, Mode::Forward, ME, Lang::Es).unwrap();
+        assert_eq!(p.subject, "RV: Projeto");
+        assert!(
+            p.quote_text
+                .contains("Fecha: 18/12/2026 14:03\nAsunto: Projeto\nPara: ")
+        );
+        // O que o app escreve, o próprio app sabe esconder na conversa.
+        for lang in [Lang::Pt, Lang::En, Lang::Es] {
+            for mode in [Mode::Reply, Mode::Forward] {
+                let q = prepare_in(&raw, mode, ME, lang).unwrap().quote_text;
+                let c = crate::clean::conversational(&format!("Certo.\n\n{q}"));
+                assert_eq!(c.text, "Certo.", "{lang:?} {mode:?}");
+            }
         }
     }
 }

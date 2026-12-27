@@ -2,6 +2,7 @@
 //! janela; o acesso ao banco é serializado pelo Mutex do estado.
 //! Entradas são validadas no core/storage; erros saem como `{code, message}`.
 
+use mailflow_core::lang::tr;
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -410,7 +411,11 @@ pub async fn open_original_window(app: tauri::AppHandle, id: i64) -> Res<()> {
     let (dir, args) = crate::webview_env(&app);
     let url = tauri::WebviewUrl::App(format!("index.html?original={id}").into());
     tauri::WebviewWindowBuilder::new(&app, label, url)
-        .title("E-mail original — MailFlow")
+        .title(tr(
+            "E-mail original — MailFlow",
+            "Original email — MailFlow",
+            "Correo original — MailFlow",
+        ))
         .inner_size(900.0, 800.0)
         .min_inner_size(480.0, 360.0)
         .decorations(false)
@@ -717,7 +722,9 @@ pub async fn settings_get(state: State<'_, AppState>) -> Res<Settings> {
 
 #[tauri::command]
 pub async fn settings_update(state: State<'_, AppState>, settings: Settings) -> Res<Settings> {
-    with_store(&state, |s| s.settings_update(&settings))
+    let saved = with_store(&state, |s| s.settings_update(&settings))?;
+    mailflow_core::lang::set_lang(saved.lang);
+    Ok(saved)
 }
 
 #[derive(Debug, Serialize)]

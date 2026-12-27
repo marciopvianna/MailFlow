@@ -4,6 +4,7 @@
 //! cofre do SO, sob o identificador do backup, e nunca atravessam o IPC.
 
 #[cfg(not(target_os = "android"))]
+use mailflow_core::lang::tr;
 use std::io::Read;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -94,7 +95,11 @@ fn pick_client(app: &AppHandle) -> Res<Option<Client>> {
     let picked = app
         .dialog()
         .file()
-        .set_title("Arquivo da credencial do Google")
+        .set_title(tr(
+            "Arquivo da credencial do Google",
+            "Google credential file",
+            "Archivo de la credencial de Google",
+        ))
         // O Android filtra por tipo, e muitos provedores não conhecem o do JSON.
         .add_filter(
             "Credencial (JSON)",

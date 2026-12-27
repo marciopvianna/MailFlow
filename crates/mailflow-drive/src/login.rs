@@ -4,6 +4,7 @@
 //! escuta em 127.0.0.1, em porta sorteada, que atende só a volta do Google e
 //! fecha ao recebê-la, ao cancelar ou após cinco minutos.
 
+use mailflow_core::lang::tr;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -87,10 +88,20 @@ fn decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-const PAGE: &str = "<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\"><title>MailFlow</title><body style=\"font:18px system-ui;margin:15vh auto;max-width:26em;padding:0 1em\"><h1 style=\"font-size:24px\">@T@</h1><p>Você já pode fechar esta aba e voltar ao MailFlow.</p></body></html>";
+const PAGE: &str = "<!doctype html><html lang=\"@L@\"><meta charset=\"utf-8\"><title>MailFlow</title><body style=\"font:18px system-ui;margin:15vh auto;max-width:26em;padding:0 1em\"><h1 style=\"font-size:24px\">@T@</h1><p>@P@</p></body></html>";
 
 fn reply(s: &mut TcpStream, status: &str, title: &str) {
-    let body = PAGE.replace("@T@", title);
+    let body = PAGE
+        .replace("@L@", tr("pt-BR", "en", "es"))
+        .replace("@T@", title)
+        .replace(
+            "@P@",
+            tr(
+                "Você já pode fechar esta aba e voltar ao MailFlow.",
+                "You can close this tab and go back to MailFlow.",
+                "Ya puedes cerrar esta pestaña y volver a MailFlow.",
+            ),
+        );
     let _ = write!(
         s,
         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\
@@ -261,14 +272,34 @@ impl Login {
             };
             match read_back(&target, &self.state) {
                 Back::Code(c) => {
-                    reply(&mut s, "200 OK", "Login recebido");
+                    reply(
+                        &mut s,
+                        "200 OK",
+                        tr(
+                            "Login recebido",
+                            "Sign-in received",
+                            "Inicio de sesión recibido",
+                        ),
+                    );
                     return Ok(c);
                 }
                 Back::Denied => {
-                    reply(&mut s, "200 OK", "A permissão não foi dada");
+                    reply(
+                        &mut s,
+                        "200 OK",
+                        tr(
+                            "A permissão não foi dada",
+                            "Permission was not given",
+                            "No se dio el permiso",
+                        ),
+                    );
                     return Err(LoginError::Denied);
                 }
-                Back::NotOurs => reply(&mut s, "404 Not Found", "Nada aqui"),
+                Back::NotOurs => reply(
+                    &mut s,
+                    "404 Not Found",
+                    tr("Nada aqui", "Nothing here", "Nada aquí"),
+                ),
             }
         }
     }

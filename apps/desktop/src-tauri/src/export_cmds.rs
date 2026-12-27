@@ -1,6 +1,7 @@
 //! Exportar `.eml` e trazer de volta só uma conta ou conversa do backup
 //! (ADR 0023). Lugares são escolhidos só em diálogos abertos aqui.
 
+use mailflow_core::lang::tr;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -76,9 +77,12 @@ pub async fn export_run(app: AppHandle, scope: ExportScope) -> Res<Option<Export
             let picked = app
                 .dialog()
                 .file()
-                .set_title("Salvar e-mail")
+                .set_title(tr("Salvar e-mail", "Save email", "Guardar correo"))
                 .set_file_name(export_name(first))
-                .add_filter("E-mail (.eml)", &["eml"])
+                .add_filter(
+                    tr("E-mail (.eml)", "Email (.eml)", "Correo (.eml)"),
+                    &["eml"],
+                )
                 .blocking_save_file();
             let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
                 return Ok(None);
@@ -90,8 +94,14 @@ pub async fn export_run(app: AppHandle, scope: ExportScope) -> Res<Option<Export
                 ..ExportReport::default()
             }));
         }
-        let picked =
-            crate::pick_folder(&app, "Exportar os e-mails para uma pasta nova dentro desta");
+        let picked = crate::pick_folder(
+            &app,
+            tr(
+                "Exportar os e-mails para uma pasta nova dentro desta",
+                "Export the emails to a new folder inside this one",
+                "Exportar los correos a una carpeta nueva dentro de esta",
+            ),
+        );
         let Some(dir) = picked else {
             return Ok(None);
         };

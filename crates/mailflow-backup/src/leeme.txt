@@ -1,0 +1,15 @@
+COPIA DE SEGURIDAD DE MAILFLOW
+
+Estos archivos son la copia cifrada de tus correos. No cambies el nombre ni
+borres nada aquí: MailFlow se encarga de la carpeta.
+
+Para restaurar: abre MailFlow, ve a Configuración > Copia de seguridad y elige
+"Restaurar desde una copia". Vas a necesitar la clave de recuperación, que NO
+está en esta carpeta. Sin ella nadie puede abrir la copia, ni siquiera MailFlow.
+
+Sin MailFlow: los archivos usan los formatos abiertos age (age-encryption.org,
+versión 1.3 o más nueva) y zstd. Con la clave guardada en clave.txt:
+
+  age -d -i clave.txt packs/ARCHIVO.tar.zst.age | zstd -d | tar -x
+
+Cada .eml extraído se abre en cualquier programa de correo.

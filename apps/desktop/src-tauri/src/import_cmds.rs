@@ -4,6 +4,7 @@
 //! recebe nomes de pastas e contagens, nunca caminhos. Eventos
 //! (`import_progress`, `import_done`) levam só números e códigos.
 
+use mailflow_core::lang::tr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -137,15 +138,32 @@ pub async fn import_pick(app: AppHandle, origin: Origin) -> Res<bool> {
     let dialog_app = app.clone();
     let roots: Vec<PathBuf> = tauri::async_runtime::spawn_blocking(move || match origin {
         Origin::Thunderbird => import::thunderbird_roots(),
-        Origin::Folder => crate::pick_folder(&dialog_app, "Importar e-mails desta pasta")
-            .into_iter()
-            .collect(),
+        Origin::Folder => crate::pick_folder(
+            &dialog_app,
+            tr(
+                "Importar e-mails desta pasta",
+                "Import emails from this folder",
+                "Importar correos de esta carpeta",
+            ),
+        )
+        .into_iter()
+        .collect(),
         Origin::Files => dialog_app
             .dialog()
             .file()
-            .set_title("Importar e-mails")
-            .add_filter("E-mails (.eml, .mbox)", &["eml", "mbox", "mbx"])
-            .add_filter("Todos os arquivos", &["*"])
+            .set_title(tr("Importar e-mails", "Import emails", "Importar correos"))
+            .add_filter(
+                tr(
+                    "E-mails (.eml, .mbox)",
+                    "Emails (.eml, .mbox)",
+                    "Correos (.eml, .mbox)",
+                ),
+                &["eml", "mbox", "mbx"],
+            )
+            .add_filter(
+                tr("Todos os arquivos", "All files", "Todos los archivos"),
+                &["*"],
+            )
             .blocking_pick_files()
             .unwrap_or_default()
             .into_iter()

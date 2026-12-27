@@ -6,6 +6,7 @@
 //! pede para vê-la ou a informa. Eventos (`backup_progress`, `backup_done`)
 //! levam contagens e códigos.
 
+use mailflow_core::lang::tr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -340,7 +341,14 @@ pub async fn backup_setup(app: AppHandle) -> Res<bool> {
         if st.backup.running().is_some() {
             return Err(busy());
         }
-        let picked = crate::pick_folder(&app, "Guardar o backup nesta pasta");
+        let picked = crate::pick_folder(
+            &app,
+            tr(
+                "Guardar o backup nesta pasta",
+                "Keep the backup in this folder",
+                "Guardar la copia de seguridad en esta carpeta",
+            ),
+        );
         let Some(dir) = picked else {
             return Ok(false);
         };
@@ -607,13 +615,29 @@ pub async fn backup_key_save(app: AppHandle) -> Res<bool> {
         let picked = app
             .dialog()
             .file()
-            .set_title("Salvar a chave de recuperação")
-            .set_file_name("Chave do backup MailFlow.txt")
+            .set_title(tr(
+                "Salvar a chave de recuperação",
+                "Save the recovery key",
+                "Guardar la clave de recuperación",
+            ))
+            .set_file_name(tr(
+                "Chave do backup MailFlow.txt",
+                "MailFlow backup key.txt",
+                "Clave de la copia MailFlow.txt",
+            ))
             .blocking_save_file();
         let text = format!(
-            "# Chave de recuperação do backup do MailFlow\r\n\
-             # Sem ela o backup não abre. Com ela, qualquer pessoa abre.\r\n\
-             # Backup: {}\r\n{}\r\n",
+            "# {}\r\n# {}\r\n# Backup: {}\r\n{}\r\n",
+            tr(
+                "Chave de recuperação do backup do MailFlow",
+                "Recovery key for the MailFlow backup",
+                "Clave de recuperación de la copia de seguridad de MailFlow",
+            ),
+            tr(
+                "Sem ela o backup não abre. Com ela, qualquer pessoa abre.",
+                "Without it the backup does not open. With it, anyone can open it.",
+                "Sin ella la copia no se abre. Con ella, cualquiera puede abrirla.",
+            ),
             t.id,
             key.secret_text()
         );
@@ -697,7 +721,14 @@ fn look_for(app: &AppHandle, st: &AppState, from: Origin) -> Res<Option<Vec<(Pla
         ));
     }
     let folder = if from == Origin::Folder {
-        let picked = crate::pick_folder(app, "Pasta onde está o backup do MailFlow");
+        let picked = crate::pick_folder(
+            app,
+            tr(
+                "Pasta onde está o backup do MailFlow",
+                "Folder with the MailFlow backup",
+                "Carpeta con la copia de MailFlow",
+            ),
+        );
         match picked {
             Some(p) => p,
             None => return Ok(None),
