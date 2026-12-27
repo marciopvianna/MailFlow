@@ -133,6 +133,15 @@ fn split_refs(s: &str) -> Vec<String> {
     s.split_whitespace().map(str::to_string).collect()
 }
 
+/// Pessoa que escreveu numa conversa.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationSender {
+    pub name: String,
+    pub address: String,
+    /// (mensagem, data), da mais nova à mais antiga.
+    pub messages: Vec<(i64, i64)>,
+}
+
 impl Store {
     /// Conta da interface ligada à conta de e-mail (criada na primeira vez).
     pub fn ui_account_for_mail(
@@ -720,6 +729,54 @@ impl Store {
         Ok(out)
     }
 
+    /// Quem escreveu na conversa (menos o usuário), de quem falou por último
+    /// ao mais antigo, com as mensagens mais novas de cada pessoa (até `each`).
+    pub fn conversation_senders(
+        &self,
+        conversation_id: i64,
+        each: usize,
+    ) -> Result<Vec<ConversationSender>, CoreError> {
+        const MAX_PEOPLE: usize = 30;
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT m.id, m.sent_at, m.sender, mm.from_addr
+                   FROM messages m JOIN mail_messages mm ON mm.eml_id = m.eml_id
+                  WHERE m.conversation_id = ?1 AND m.is_sent = 0
+                  ORDER BY m.sent_at DESC, m.id DESC",
+            )
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([conversation_id], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                ))
+            })
+            .map_err(db_err)?;
+        let mut out: Vec<ConversationSender> = Vec::new();
+        for row in rows {
+            let (id, at, name, address) = row.map_err(db_err)?;
+            let address = address.unwrap_or_default().trim().to_lowercase();
+            let same = |p: &ConversationSender| {
+                p.address == address && (!address.is_empty() || p.name == name)
+            };
+            match out.iter().position(same) {
+                Some(i) if out[i].messages.len() < each => out[i].messages.push((id, at)),
+                Some(_) => {}
+                None if out.len() < MAX_PEOPLE => out.push(ConversationSender {
+                    name,
+                    address,
+                    messages: vec![(id, at)],
+                }),
+                None => {}
+            }
+        }
+        Ok(out)
+    }
+
     /// Quantas mensagens reais ainda faltam extrair e indexar (para o progresso).
     pub fn index_backlog(&self, account_id: &str) -> Result<(u32, u32), CoreError> {
         let extract: u32 = self
@@ -987,6 +1044,55 @@ mod tests {
         assert_eq!(count(&s), 0);
         apply(&mut s, &plans);
         assert_eq!(count(&s), 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn senders_are_grouped_by_address_newest_first() {
+        let (mut s, e, dir) = store_with_eml(5);
+        let ui = s.ui_account_for_mail(ACC, "Conta", "a@x.org").unwrap();
+        for (i, from) in [
+            "ana@x.org",
+            "Ana@x.org",
+            "bia@x.org",
+            "a@x.org",
+            "ana@x.org",
+        ]
+        .iter()
+        .enumerate()
+        {
+            s.conn
+                .execute(
+                    "INSERT INTO mail_messages(eml_id, account_id, from_addr, summarized_at) VALUES (?1, ?2, ?3, 0)",
+                    params![e[i], ACC, from],
+                )
+                .unwrap();
+        }
+        let mut bia = msg(&e[2], 4);
+        bia.sender = "Bia".into();
+        let mut sent = msg(&e[3], 5);
+        sent.is_sent = true;
+        let msgs = vec![msg(&e[0], 1), msg(&e[1], 2), msg(&e[4], 3), bia, sent];
+        s.threads_apply(ui, &[conv("k", msgs)]).unwrap();
+        let id = s
+            .conn
+            .query_row("SELECT id FROM conversations", [], |r| r.get(0))
+            .unwrap();
+        let v = s.conversation_senders(id, 2).unwrap();
+        let got: Vec<_> = v
+            .iter()
+            .map(|p| {
+                let at: Vec<i64> = p.messages.iter().map(|m| m.1).collect();
+                (p.name.as_str(), p.address.as_str(), at)
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Bia", "bia@x.org", vec![4]),
+                ("Ana", "ana@x.org", vec![3, 2])
+            ]
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -183,6 +183,27 @@ export interface ServerFolder {
 }
 export const serverFolders = () => invoke<ServerFolder[]>('server_folders');
 export const conversationFolders = (id: number) => invoke<ServerFolder[]>('conversation_folders', { id });
+/** Dados lidos da assinatura; `other` é o que não foi reconhecido. */
+export interface PersonSignature {
+  message_id: number;
+  sent_at: number;
+  role: string | null;
+  company: string | null;
+  phones: string[];
+  emails: string[];
+  sites: string[];
+  other: string[];
+}
+export interface Person {
+  name: string;
+  address: string;
+  signature: PersonSignature | null;
+}
+/** Quem escreveu na conversa, do mais recente ao mais antigo. */
+export const conversationPeople = (id: number) => invoke<Person[]>('conversation_people', { id });
+/** A assinatura como foi enviada, para o visualizador isolado. */
+export const senderSignatureView = (id: number, images: boolean) =>
+  invoke<{ src: string; remote_blocked: number }>('sender_signature_view', { id, images });
 export const conversationGet = (id: number) => invoke<ConversationSummary>('conversation_get', { id });
 export interface ConversationPatch {
   pinned?: boolean;

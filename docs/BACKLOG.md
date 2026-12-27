@@ -112,6 +112,7 @@ Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-1
 | 6.6 | Importar, exportar e backup em pasta pelo celular | P2 | M | Não feito: depende do seletor de pastas do Android |
 | 6.7 | Uso num celular de verdade, com a sincronização entre ele e o computador | P0 | P | **Pendente do usuário** |
 | 6.8 | Configurações em lista de grupos. Escolha do usuário entre três mockups, em 2026-12-26 | P1 | P | Feito; testado no app do Windows em tamanho de celular, falta no aparelho |
+| 6.9 | Assinatura das pessoas no painel de detalhes da conversa, no computador. Escolha do usuário entre três mockups, em 2026-12-27 | P1 | M | Feito; testado com mensagens fictícias, falta com e-mails reais |
 
 ## Fase 7 — Release (iniciada em 2026-12-26 por autorização do usuário, sem os gates)
 

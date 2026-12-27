@@ -203,6 +203,109 @@ pub async fn conversation_folders(state: State<'_, AppState>, id: i64) -> Res<Ve
     Ok(v)
 }
 
+/// Pessoa da conversa e a assinatura mais nova dela (painel de contexto).
+#[derive(Serialize)]
+pub struct Person {
+    name: String,
+    address: String,
+    signature: Option<PersonSignature>,
+}
+
+#[derive(Serialize)]
+pub struct PersonSignature {
+    message_id: i64,
+    sent_at: i64,
+    #[serde(flatten)]
+    fields: mailflow_mail::signature::Signature,
+}
+
+/// Quem escreveu na conversa, com os dados da assinatura. Só textos curtos;
+/// a assinatura como foi enviada vai pelo visualizador isolado.
+#[tauri::command]
+pub async fn conversation_people(state: State<'_, AppState>, id: i64) -> Res<Vec<Person>> {
+    /// Quantas mensagens de cada pessoa procurar, e quantas no total.
+    const EACH: usize = 5;
+    const TOTAL: usize = 40;
+    let people = with_store(&state, |s| {
+        let mut left = TOTAL;
+        s.conversation_senders(id, EACH)?
+            .into_iter()
+            .map(|p| {
+                let take = p.messages.len().min(left);
+                left -= take;
+                let ids: Vec<i64> = p.messages[..take].iter().map(|m| m.0).collect();
+                let mut emls = s.messages_eml(&ids)?;
+                let refs: Vec<(i64, i64, EmlRef)> = p.messages[..take]
+                    .iter()
+                    .filter_map(|&(m, at)| Some((m, at, s.eml_ref(&emls.remove(&m)?).ok()?)))
+                    .collect();
+                Ok((p.name, p.address, refs))
+            })
+            .collect::<Result<Vec<_>, CoreError>>()
+    })?;
+    let root = state.profile.location.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        people
+            .into_iter()
+            .map(|(name, address, refs)| {
+                let signature = refs.into_iter().find_map(|(message_id, sent_at, r)| {
+                    let raw = r.read(&root).ok()?;
+                    mailflow_mail::signature::of_message(&raw, &name, &address).map(|fields| {
+                        PersonSignature {
+                            message_id,
+                            sent_at,
+                            fields,
+                        }
+                    })
+                });
+                Person {
+                    name,
+                    address,
+                    signature,
+                }
+            })
+            .collect()
+    })
+    .await
+    .map_err(|_| CmdError::new("internal", "Leitura interrompida.".into()))
+}
+
+/// URL da assinatura como foi enviada, no visualizador isolado, e quantas
+/// imagens externas ficaram bloqueadas. Remetente confiável já vem com elas.
+#[tauri::command]
+pub async fn sender_signature_view(
+    state: State<'_, AppState>,
+    id: i64,
+    images: bool,
+) -> Res<SignaturePreview> {
+    let r = with_store(&state, |s| {
+        let eml = s
+            .messages_eml(&[id])?
+            .remove(&id)
+            .ok_or(CoreError::NotFound)?;
+        s.eml_ref(&eml)
+    })?;
+    let root = state.profile.location.root.clone();
+    let (from, remote) = tauri::async_runtime::spawn_blocking(move || {
+        let raw = r.read(&root).map_err(CmdError::from)?;
+        let from = mime::summarize(&raw).from;
+        let view = crate::viewer::sender_signature(&raw, false);
+        Ok::<_, CmdError>((from, view.map_or(0, |v| v.remote_blocked)))
+    })
+    .await
+    .map_err(|_| CmdError::new("internal", "Leitura interrompida.".into()))??;
+    let trusted = match &from {
+        Some(a) if remote > 0 => with_store(&state, |s| s.image_sender_trusted(&a.email))?,
+        _ => false,
+    };
+    let load = images || trusted;
+    let q = if load { "?images=1" } else { "" };
+    Ok(SignaturePreview {
+        src: viewer_url(&format!("/signature/{id}{q}")),
+        remote_blocked: if load { 0 } else { remote },
+    })
+}
+
 #[tauri::command]
 pub async fn conversation_get(state: State<'_, AppState>, id: i64) -> Res<ConversationSummary> {
     with_store(&state, |s| s.conversation_get(id))

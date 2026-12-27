@@ -4,6 +4,10 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As notas de cada versão estão em [docs/releases](docs/releases/).
 
+## 0.3.0 (2026-12-27)
+
+- Computador: os detalhes da conversa mostram a assinatura de cada pessoa, com cargo, empresa, telefone, e-mail e site, e botão de copiar. "Ver original" mostra a assinatura como foi enviada.
+
 ## 0.2.1 (2026-12-26)
 
 - Android: Configurações virou uma lista em grupos, com a situação de cada item. Cada um abre em tela própria, e o Voltar retorna à lista.

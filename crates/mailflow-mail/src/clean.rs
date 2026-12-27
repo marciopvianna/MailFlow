@@ -475,6 +475,43 @@ pub fn conversational(full: &str) -> Clean {
     }
 }
 
+/// Linhas escritas nesta mensagem (sem histórico nem citação) e onde começa o
+/// que [`conversational`] corta como assinatura (o total, se nada é cortado).
+pub(crate) fn signature_parts(full: &str) -> (Vec<String>, usize) {
+    let normalized = full.replace("\r\n", "\n");
+    let mut lines: Vec<String> = normalized
+        .lines()
+        .map(strip_link_notes)
+        .filter(|l| !only_bracket_tokens(l))
+        .collect();
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    if let Some((i, _)) = find_history(&refs) {
+        lines.truncate(i);
+    }
+    lines.retain(|l| !l.trim_start().starts_with('>'));
+    let mut body: Vec<&str> = lines.iter().map(String::as_str).collect();
+    cut_signature(&mut body);
+    let cut = body.len();
+    (lines, cut)
+}
+
+/// Linha que não faz parte dos dados da assinatura: despedida, rodapé do
+/// celular, separador, ícones e rótulos do gerador.
+pub(crate) fn is_signature_noise(line: &str) -> bool {
+    let b = bare(line);
+    b.chars().all(|c| !c.is_alphanumeric())
+        || is_closing(line)
+        || starts_any(&b, &MOBILE)
+        || is_social_line(line)
+        || only_bracket_tokens(line)
+        || TEMPLATE_FIELDS.contains(&line.trim())
+        || matches!(b.as_str(), "website" | "address")
+}
+
+pub(crate) fn is_disclaimer(line: &str) -> bool {
+    starts_any(&bare(line), &DISCLAIMERS)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

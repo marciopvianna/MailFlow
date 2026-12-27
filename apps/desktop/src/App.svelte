@@ -713,7 +713,7 @@
           }}
         />
         {#if !ANDROID && settings.context_open && view === 'conv'}
-          <ContextPanel {conversation} {account} {folder} />
+          <ContextPanel {conversation} {account} {folder} onnotice={notify} />
         {/if}
       {:else}
         <section class="conv" aria-label="Conversa">

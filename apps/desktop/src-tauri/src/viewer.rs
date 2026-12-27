@@ -7,7 +7,8 @@
 //!
 //! Serve as fixtures do autoteste (`/selftest/isolation`) e, na Fase 3, o
 //! original de cada mensagem (`/message/<id>`): o `.eml` é lido do disco,
-//! conferido pelo SHA-256 e o HTML sanitizado (`mailflow_mail::html`).
+//! conferido pelo SHA-256 e o HTML sanitizado (`mailflow_mail::html`). O
+//! recorte da assinatura (`/signature/<id>`) segue o mesmo caminho.
 
 use tauri::http::{Request, Response, StatusCode, header};
 
@@ -55,6 +56,13 @@ pub fn handle(st: &AppState, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
             .is_some_and(|q| q.split('&').any(|p| p == "images=1"));
         return message(st, id, load);
     }
+    if let Some(id) = path.strip_prefix("/signature/") {
+        let load = req
+            .uri()
+            .query()
+            .is_some_and(|q| q.split('&').any(|p| p == "images=1"));
+        return signature(st, id, load);
+    }
     if path.starts_with("/signature-preview/") {
         let doc = st
             .signature_preview
@@ -80,21 +88,42 @@ fn selftest(selftest: Option<&SelfTest>, path: &str) -> Response<Vec<u8>> {
     html_response(st.fixture().into_bytes(), st.mode.sandboxed())
 }
 
-fn message(st: &AppState, id: &str, load_remote: bool) -> Response<Vec<u8>> {
-    let Ok(id) = id.parse::<i64>() else {
-        return not_found();
-    };
-    // Só o caminho é buscado com a trava do banco; a leitura vem depois.
+/// O `.eml` da mensagem. Só o caminho é buscado com a trava do banco; a
+/// leitura vem depois. `None`: a mensagem não existe aqui.
+fn read_message(st: &AppState, id: &str) -> Option<Option<Vec<u8>>> {
+    let id = id.parse::<i64>().ok()?;
     let eml = st.store.lock().ok().and_then(|s| {
         let eml = s.messages_eml(&[id]).ok()?.remove(&id)?;
         s.eml_ref(&eml).ok()
-    });
-    let Some(eml) = eml else {
-        return not_found();
-    };
-    let doc = match eml.read(&st.profile.location.root) {
-        Ok(raw) => mailflow_mail::html::original_with(&raw, load_remote).document,
-        Err(_) => mailflow_mail::html::unreadable_document(),
+    })?;
+    Some(eml.read(&st.profile.location.root).ok())
+}
+
+/// A assinatura de quem enviou, como está no e-mail.
+pub fn sender_signature(
+    raw: &[u8],
+    load_remote: bool,
+) -> Option<mailflow_mail::signature::SignatureView> {
+    let from = mailflow_mail::mime::summarize(raw).from?;
+    let name = from.name.unwrap_or_else(|| from.email.clone());
+    mailflow_mail::signature::view(raw, &name, load_remote)
+}
+
+fn signature(st: &AppState, id: &str, load_remote: bool) -> Response<Vec<u8>> {
+    match read_message(st, id)
+        .flatten()
+        .and_then(|raw| sender_signature(&raw, load_remote))
+    {
+        Some(v) => html_response(v.document.into_bytes(), true),
+        None => not_found(),
+    }
+}
+
+fn message(st: &AppState, id: &str, load_remote: bool) -> Response<Vec<u8>> {
+    let doc = match read_message(st, id) {
+        None => return not_found(),
+        Some(Some(raw)) => mailflow_mail::html::original_with(&raw, load_remote).document,
+        Some(None) => mailflow_mail::html::unreadable_document(),
     };
     html_response(doc.into_bytes(), true)
 }

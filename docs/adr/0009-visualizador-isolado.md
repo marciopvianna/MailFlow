@@ -94,3 +94,22 @@ HTML de e-mail não é confiável: sem scripts, sem navegação, sem recursos re
 - Unitários: endereços locais e privados recusados, reconhecimento de bitmap pelos bytes, URL não http e `localhost` recusados, troca parcial (`sanitize_with`) e roundtrip de `image_senders`.
 - Teste de rede (`--ignored`): um PNG público vira `data:`; SVG e 127.0.0.1 não.
 - `scripts/selftest-isolation.ps1` repetido após a mudança.
+
+## Adendo 3 (2026-12-27): assinatura das pessoas no painel da conversa
+
+**Contexto.** O usuário quer ver, nos detalhes da conversa, a assinatura de cada pessoa, com os dados separados e a opção de ver como foi enviada.
+
+**Alternativas para a versão enviada.**
+1. Procurar as marcas de cada programa (`gmail_signature`, `Signature`): o Outlook de computador não põe nenhuma.
+2. Abrir o e-mail inteiro: já existe em "Ver original" da mensagem e não cabe no painel.
+3. **Recortar o HTML já sanitizado** entre a primeira e a última linha da assinatura encontrada no texto (escolhida). Vale para qualquer programa.
+
+**Decisão.**
+- `mailflow_mail::signature` lê o texto da mensagem mais nova de cada pessoa (até 5 por pessoa e 40 por conversa) quando o painel abre. Nada é gravado no banco.
+- Pelo IPC vão só textos curtos e limitados: cargo, empresa, telefones, e-mails, sites e as linhas não reconhecidas. Cargo e empresa só são separados com sinal claro (palavra de cargo; `Ltda`, `S.A.` ou o nome do domínio). Na dúvida, a linha aparece como texto.
+- O recorte passa pela mesma sanitização e é servido em `mfview` (`/signature/<id>`), com a mesma CSP e `sandbox=""`. Se o começo ou o fim não for achado com segurança, vai só o texto.
+- Imagens externas seguem o adendo 2, e só as do recorte são contadas e baixadas.
+
+**Consequências.** O reconhecimento é heurístico: assinatura sem nome, despedida ou contato pode não ser achada, e assinatura feita só de imagem não aparece.
+
+**Evidência.** Testes unitários do recorte (não leva o texto da mensagem nem o histórico, e as marcações ficam fechadas) e dos campos. Uso no app do Windows com mensagens fictícias e axe-core nos dois temas. `scripts/selftest-isolation.ps1` repetido. Não testado com e-mails reais.

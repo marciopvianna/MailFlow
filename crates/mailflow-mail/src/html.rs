@@ -391,6 +391,54 @@ pub fn unreadable_document() -> String {
     format!("{DOC_HEAD}<pre class=\"mf-text\">Não foi possível ler esta mensagem.</pre>{DOC_TAIL}")
 }
 
+/// HTML do corpo e as imagens embutidas (Content-ID → `data:`), com limites.
+pub(crate) fn html_and_images(msg: &mail_parser::Message<'_>) -> (String, HashMap<String, String>) {
+    let mut cid = HashMap::new();
+    let mut total = 0usize;
+    for part in msg.parts() {
+        let (Some(id), Some(ct)) = (part.content_id(), part.content_type()) else {
+            continue;
+        };
+        if !ct.ctype().eq_ignore_ascii_case("image") {
+            continue;
+        }
+        let sub = ct.subtype().unwrap_or("").to_ascii_lowercase();
+        // SVG pode carregar script: não entra como imagem embutida.
+        if !matches!(
+            sub.as_str(),
+            "png" | "jpeg" | "jpg" | "gif" | "webp" | "bmp"
+        ) {
+            continue;
+        }
+        let len = part.decoded_len();
+        if len > MAX_INLINE_IMAGE || total + len > MAX_INLINE_TOTAL {
+            continue;
+        }
+        total += len;
+        let data = B64.encode(part.decoded());
+        cid.insert(cid_key(id), format!("data:image/{sub};base64,{data}"));
+    }
+    let mut html = String::new();
+    for h in msg.html_bodies() {
+        html.push_str(&h);
+        if html.len() >= MAX_HTML {
+            break;
+        }
+    }
+    let end = clip(&html, MAX_HTML).len();
+    html.truncate(end);
+    (html, cid)
+}
+
+/// Documento do visualizador isolado em volta de um corpo já sanitizado.
+pub(crate) fn document(body: &str) -> String {
+    format!("{DOC_HEAD}{body}{DOC_TAIL}")
+}
+
+pub(crate) fn text_document(text: &str) -> String {
+    document(&format!("<pre class=\"mf-text\">{}</pre>", escape(text)))
+}
+
 /// Monta a visualização do original: HTML sanitizado (ou o texto escapado)
 /// e os cabeçalhos. Mensagem ilegível vira um documento com aviso.
 pub fn original(raw: &[u8]) -> Original {
@@ -423,39 +471,8 @@ pub fn original_with(raw: &[u8], load_remote: bool) -> Original {
     }
     let has_html = msg.html_body().any(|p| p.is_content_type("text", "html"));
     let (body, remote_blocked) = if has_html {
-        let mut cid = HashMap::new();
-        let mut total = 0usize;
-        for part in msg.parts() {
-            let (Some(id), Some(ct)) = (part.content_id(), part.content_type()) else {
-                continue;
-            };
-            if !ct.ctype().eq_ignore_ascii_case("image") {
-                continue;
-            }
-            let sub = ct.subtype().unwrap_or("").to_ascii_lowercase();
-            // SVG pode carregar script: não entra como imagem embutida.
-            if !matches!(
-                sub.as_str(),
-                "png" | "jpeg" | "jpg" | "gif" | "webp" | "bmp"
-            ) {
-                continue;
-            }
-            let len = part.decoded_len();
-            if len > MAX_INLINE_IMAGE || total + len > MAX_INLINE_TOTAL {
-                continue;
-            }
-            total += len;
-            let data = B64.encode(part.decoded());
-            cid.insert(cid_key(id), format!("data:image/{sub};base64,{data}"));
-        }
-        let mut html = String::new();
-        for h in msg.html_bodies() {
-            html.push_str(&h);
-            if html.len() >= MAX_HTML {
-                break;
-            }
-        }
-        let html = clip(&html, MAX_HTML);
+        let (html, cid) = html_and_images(&msg);
+        let html = html.as_str();
         let mut s = sanitize_with(html, cid.clone(), HashMap::new());
         if load_remote && !s.remote_urls.is_empty() {
             let loaded = crate::remote::fetch_images(&s.remote_urls);

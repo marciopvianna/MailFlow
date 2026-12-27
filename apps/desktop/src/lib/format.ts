@@ -58,6 +58,13 @@ export function agendaDay(d: Date, now: Date = new Date()): string {
   return name;
 }
 
+/** Data curta dentro de uma frase: "14 de dezembro" (com o ano, se for outro). */
+export function shortDate(ts: number, now: Date = new Date()): string {
+  const d = new Date(ts * 1000);
+  const base = `${d.getDate()} de ${MONTHS[d.getMonth()]}`;
+  return d.getFullYear() === now.getFullYear() ? base : `${base} de ${d.getFullYear()}`;
+}
+
 export function sameDay(a: number, b: number): boolean {
   return dayDiff(new Date(a * 1000), new Date(b * 1000)) === 0;
 }
