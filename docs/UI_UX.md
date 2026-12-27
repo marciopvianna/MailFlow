@@ -1,29 +1,33 @@
+<a href="UI_UX.md"><img src="images/flag-us.svg" width="24" height="16" alt=""> <b>English</b></a> &nbsp;·&nbsp; <a href="pt-BR/UI_UX.md"><img src="images/flag-br.svg" width="24" height="16" alt=""> Português</a>
+
 # UI/UX
 
-Tokens e componentes: [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). Layout aprovado: ADR 0002.
+Tokens and components: [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). Approved layout: ADR 0002.
 
-## Navegação
-- **Faixa lateral:** marca, Nova conversa, Conversas, Contatos, Agenda (com contador de convites sem resposta), Pastas (hierarquia; selo "IMAP" para pastas do servidor), Configurações, indicador de sync.
-- **Proibido na faixa:** Caixa de entrada, Enviados, Arquivados, Spam, Lixeira, Rascunhos, Saída, Com estrela, Não lidos, Importantes.
-- **Filtros rápidos na lista:** Todas, Não lidas, Fixadas, Acompanhar, Com anexo; menu **Mais** com Arquivadas, Rascunhos, Fila de saída, Enviadas por mim, Spam, Lixeira, Gerenciar pastas do servidor.
-- Seletor de conta no topo da lista (Todas as contas / uma conta).
+The app is in Portuguese; labels are translated here.
 
-## Fluxos principais
-1. **Ler conversa:** selecionar na lista → timeline carrega as 20 mais recentes; rolar para cima pagina por cursor mantendo a âncora.
-2. **Responder:** composer em linha; Enter quebra linha; Ctrl+Enter envia; estados Enviando → Entregue ao servidor de envio / Falhou / Incerto. Nunca "lido" ou "entregue ao destinatário".
-3. **Organizar:** arrastar conversa para pasta (com alternativa por menu/teclado e Desfazer); pastas locais vs IMAP claramente distintas.
-4. **Buscar:** Ctrl+K foca a busca; resultados paginados de pessoas, conversas e mensagens.
-5. **Agenda (ADR 0004):**
-   - Item Agenda → coluna da lista mostra **Lista** (próximas reuniões por dia, a partir de hoje) ou **Mês** (grade com pontos por reunião; ponto limão = sem resposta; clicar no dia lista as reuniões dele).
-   - **Ampliar calendário** (só no Mês): a conversa sai de cena e a grade ocupa a área, com as reuniões escritas dentro dos dias. Clicar numa reunião abre a conversa do convite e a grade volta ao tamanho normal. "Mostrar conversa" faz o mesmo sem abrir reunião. Sair da Agenda ou voltar à Lista desfaz a ampliação.
-   - Clicar numa reunião (lista ou grade) abre a conversa onde o convite chegou.
-6. **Responder convite:** cartão na timeline com Aceitar (primário, limão), Talvez, Recusar → vira "Você aceitou" + "Alterar resposta"; uma linha compacta registra a resposta na conversa ("Você aceitou o convite. A resposta foi enviada a Carlos Mota."). REPLY recebidos de outros aparecem como linhas compactas ("Ana Ribeiro aceitou o convite").
+## Navigation
+- **Side strip:** brand, New conversation, Conversations, Contacts, Calendar (with a counter of unanswered invitations), Folders (hierarchy; "IMAP" badge for server folders), Settings, sync indicator.
+- **Not allowed in the strip:** Inbox, Sent, Archived, Spam, Trash, Drafts, Outbox, Starred, Unread, Important.
+- **Quick filters in the list:** All, Unread, Pinned, Follow up, With attachment; a **More** menu with Archived, Drafts, Send queue, Sent by me, Spam, Trash, Manage server folders.
+- Account selector at the top of the list (All accounts / one account).
 
-## Estados
-Vazio (convite para agir, ex.: "Nenhuma conversa com esse filtro. Escolha Todas para ver tudo."), carregando (sem bloquear a UI), erro de conexão (o que houve + como resolver), offline, dados sintéticos (faixa de aviso fixa na Fase 0).
+## Main flows
+1. **Read a conversation:** select it in the list → the timeline loads the 20 newest messages; scrolling up pages by cursor while keeping the anchor.
+2. **Reply:** inline composer; Enter breaks the line; Ctrl+Enter sends; states Sending → Handed to the sending server / Failed / Uncertain. Never "read" or "delivered to the recipient".
+3. **Organize:** drag a conversation to a folder (with a menu/keyboard alternative and Undo); local and IMAP folders clearly distinct.
+4. **Search:** Ctrl+K focuses the search; paginated results for people, conversations and messages.
+5. **Calendar (ADR 0004):**
+   - Calendar item → the list column shows **List** (upcoming meetings by day, from today on) or **Month** (a grid with a dot per meeting; lime dot = unanswered; clicking a day lists its meetings).
+   - **Expand calendar** (Month only): the conversation leaves the scene and the grid fills the area, with the meetings written inside the days. Clicking a meeting opens the invitation's conversation and the grid returns to its normal size. "Show conversation" does the same without opening a meeting. Leaving the Calendar or going back to the List undoes the expansion.
+   - Clicking a meeting (list or grid) opens the conversation where the invitation arrived.
+6. **Answer an invitation:** a card in the timeline with Accept (primary, lime), Maybe, Decline → becomes "You accepted" + "Change answer"; a compact line records the answer in the conversation ("You accepted the invitation. The answer was sent to Carlos Mota."). REPLYs received from others appear as compact lines ("Ana Ribeiro accepted the invitation").
 
-## Acessibilidade
-Foco visível (anel limão escuro/claro), navegação por teclado em listas (setas, Enter, Home/End), alvos ≥ 36 px (44 px em toque), dias do calendário acionáveis por Enter/Espaço, rótulos ARIA em contadores ("2 não lidas"), contraste AA, zoom/DPI, `prefers-reduced-motion`.
+## States
+Empty (an invitation to act, e.g. "No conversations with this filter. Choose All to see everything."), loading (without blocking the UI), connection error (what happened + how to fix it), offline, synthetic data (fixed notice strip in Phase 0).
 
-## Android (fase 6)
-Tela única com navegação de volta; faixa vira menu retrátil; Agenda em lista por padrão. Não é a redução dos três painéis.
+## Accessibility
+Visible focus (dark/light lime ring), keyboard navigation in lists (arrows, Enter, Home/End), targets ≥ 36 px (44 px on touch), calendar days activated by Enter/Space, ARIA labels on counters ("2 unread"), AA contrast, zoom/DPI, `prefers-reduced-motion`.
+
+## Android (phase 6)
+A single screen with back navigation; the strip becomes a retractable menu; Calendar as a list by default. It is not the three panels shrunk.

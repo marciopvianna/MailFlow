@@ -1,116 +1,118 @@
+<a href="CHANGELOG.md"><img src="docs/images/flag-us.svg" width="24" height="16" alt=""> <b>English</b></a> &nbsp;·&nbsp; <a href="CHANGELOG.pt-BR.md"><img src="docs/images/flag-br.svg" width="24" height="16" alt=""> Português</a>
+
 # Changelog
 
-Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) a partir da primeira versão pública.
+Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [SemVer](https://semver.org/) from the first public version on.
 
-As notas de cada versão estão em [docs/releases](docs/releases/).
+The notes for each version are in [docs/releases](docs/releases/).
 
 ## 0.3.0 (2026-12-27)
 
-- Computador: os detalhes da conversa mostram a assinatura de cada pessoa, com cargo, empresa, telefone, e-mail e site, e botão de copiar. "Ver original" mostra a assinatura como foi enviada.
+- Computer: the conversation details show each person's signature, with job title, company, phone, email and website, and a copy button. "View original" shows the signature as it was sent.
 
 ## 0.2.1 (2026-12-26)
 
-- Android: Configurações virou uma lista em grupos, com a situação de cada item. Cada um abre em tela própria, e o Voltar retorna à lista.
+- Android: Settings became a grouped list, with the status of each item. Each one opens on its own screen, and Back returns to the list.
 
 ## 0.2.0 (2026-12-26)
 
-- Corrigido: mensagens de contas POP3 eram baixadas, mas não apareciam nas conversas.
-- Sincronização de pastas, marcas e rascunhos entre aparelhos, por pasta ou Google Drive.
-- Mensagem nova em segundos com o app aberto (IMAP IDLE).
-- Estrela e mover também no servidor; excluir pastas; propostas de outro horário nos convites.
-- Android: receber com o app fechado, avisos e backup no Google Drive.
-- Windows: versão portátil. Aviso de versão nova, desligado por padrão.
-- Correções de acessibilidade para teclado e leitores de tela.
+- Fixed: messages from POP3 accounts were downloaded but did not appear in the conversations.
+- Sync of folders, flags and drafts between devices, through a folder or Google Drive.
+- New messages within seconds while the app is open (IMAP IDLE).
+- Star and move on the server too; delete folders; proposals for another time in invites.
+- Android: receive with the app closed, notifications and backup to Google Drive.
+- Windows: portable version. New version notice, off by default.
+- Accessibility fixes for keyboard and screen readers.
 
 ## 0.1.2 (2026-12-26)
 
-- Android com assinatura definitiva: as próximas versões instalam por cima.
-- Reconectar uma conta não repete mais as conversas.
-- Escolha das pastas de Lixeira e Arquivo quando o servidor não informa.
-- Contas desconectadas e importados podem sair da lista sem apagar nada.
+- Android with a permanent signature: the next versions install over it.
+- Reconnecting an account no longer repeats the conversations.
+- Choice of the Trash and Archive folders when the server does not say.
+- Disconnected accounts and imported messages can leave the list without deleting anything.
 
 ## 0.1.1
 
-- Android: ícone do MailFlow no lugar do padrão.
+- Android: MailFlow icon instead of the default one.
 
 ## 0.1.0
 
-- Primeira versão para Windows, Linux e Android (prévia).
+- First version for Windows, Linux and Android (preview).
 
-## Antes da 0.1.0
+## Before 0.1.0
 
-### Fase 4: Proteção
+### Phase 4: Protection
 
-- Backup local em Configurações → Backup: cópia incremental, compactada e criptografada numa pasta à escolha, todo dia, toda semana ou manual, com cada lote lido de volta e conferido (migration 0011, ADR 0017).
-- Chave de recuperação guardada no cofre do sistema e com o usuário, com confirmação; "Conferir tudo" abre a cópia inteira.
-- Restauração para um dia anterior ou em outro computador, sempre numa pasta nova, com volta ao perfil anterior.
-- Contador de conversas não lidas na barra lateral.
-- Filtros da lista num botão dentro da busca, com contagens; pastas e subpastas no menu do título. A última escolha volta ao reabrir, e a busca respeita o filtro em uso.
-- Importação de EML, MBOX, Maildir e perfis do Thunderbird em Configurações → Importar, para uma conta ou um arquivo separado, sem repetir o que já existe (migration 0012, ADR 0018).
-- Subpastas: "+" em cada pasta, até cinco níveis; abrir uma pasta mostra também o que está nas de dentro.
+- Local backup in Settings → Backup: incremental, compressed and encrypted copy in a folder of your choice, every day, every week or manual, with each batch read back and checked (migration 0011, ADR 0017).
+- Recovery key stored in the system vault and with the user, with confirmation; "Check everything" opens the whole copy.
+- Restore to an earlier day or on another computer, always in a new folder, with a way back to the previous profile.
+- Unread conversation counter in the sidebar.
+- List filters in a button inside the search, with counts; folders and subfolders in the title menu. The last choice comes back when the app reopens, and search respects the filter in use.
+- Import from EML, MBOX, Maildir and Thunderbird profiles in Settings → Import, into an account or a separate archive, without repeating what already exists (migration 0012, ADR 0018).
+- Subfolders: "+" on each folder, up to five levels; opening a folder also shows what is in the ones inside it.
 
-### Fase 3: Conversas
+### Phase 3: Conversations
 
-- Motor de conversas sobre os `.eml` reais: extração, agrupamento por Message-ID/In-Reply-To/References e busca FTS, retomáveis (ADR 0011). Gmail "Todos os e-mails" sem baixar duas vezes (X-GM-MSGID, ADR 0010 adendo).
-- Linha do tempo só com o texto escrito em cada mensagem, sem histórico citado nem assinatura; "Mostrar texto completo" quando algo foi omitido.
-- "Ver original": abre o e-mail formal (HTML sanitizado com ammonia) numa janela própria, no visualizador isolado; imagens externas bloqueadas e contadas (ADR 0009 adendo).
-- Progresso da sincronização e da organização das conversas no indicador da barra lateral, com botão "Verificar novos e-mails".
-- Responder, responder a todos e encaminhar na conversa, com citação, encadeamento (In-Reply-To/References), Cc e anexos (ADR 0012).
-- "Carregar imagens" e "Sempre carregar deste remetente" no e-mail original e na pré-visualização da assinatura; as imagens são baixadas pelo app e embutidas, e a janela continua sem rede.
-- Assinatura por conta (Configurações → Contas), em texto simples ou HTML colado, com pré-visualização isolada; com HTML o envio vai em texto + HTML.
-- Pastas e marcadores do servidor como filtros no menu "Mais" da lista (Caixa de entrada, Com estrela, Enviados, Spam, Lixeira, marcadores), com contagem de conversas e não lidas; o painel de contexto mostra onde a conversa está no servidor. Conversas só de Spam/Lixeira ficam fora da lista padrão e da busca (migration 0007, ADR 0011 adendo 2).
-- Busca em assunto, remetente, destinatários, nomes de anexo e texto, com operadores (`de:`, `para:`, `assunto:`, `anexo:`, `tem:anexo`, `antes:`, `depois:`, `"frase exata"`), limitada à conta ou pasta escolhida e com o termo marcado no trecho (migration 0008, ADR 0013).
-- Corrigido: busca por texto com pontuação (endereço de e-mail, palavra com hífen) nunca encontrava nada.
-- Ações da mensagem (Responder, Encaminhar, Mostrar texto completo, Ver original) num botão "⋯" ao lado do balão, com transição curta e uso por teclado.
-- Sincronização IMAP abre só as pastas que mudaram: o estado de todas vem de um comando (LIST-STATUS) ou de um STATUS por pasta. Numa pasta alterada, só os UIDs novos são listados; a lista inteira só é comparada quando a contagem não fecha. Tempos por etapa em `logs/sync.log` (só números).
-- Compositor redesenhado: uma caixa com abas, destinatários, texto que cresce com o conteúdo, anexos e rodapé.
-- Largura da lista de conversas ajustável arrastando a divisória, pelas setas do teclado ou com duplo clique para o padrão.
-- A lista de conversas pode ser encolhida até um quadro só com iniciais, horário e não lidas; a lupa no topo expande de novo.
-- A resposta da conversa vai a todos por padrão. O botão "⋯" ao lado do anexo troca para Responder ou Encaminhar, e o rascunho guarda modo e destinatários ao trocar de conversa.
-- Sincronização sem novidades no Gmail usa 1 comando em vez de 4, e "Todos os e-mails" deixa de ser reaberta sempre (ADR 0010).
-- Convites `.ics` reais na conversa e na Agenda: versões novas, cancelamentos, dia inteiro, fuso e repetição. Aceitar, Talvez e Recusar enviam a resposta por e-mail ao organizador e mostram o resultado do envio (migration 0009, ADR 0014).
-- Configurações em seções (Contas, Aparência, Armazenamento, Privacidade, Sobre), com o estado de cada uma na lista e um editor por vez em cada conta. Trocar a senha testa a conexão antes.
-- Sem a barra do Windows: minimizar, maximizar e fechar ficam dentro da janela; os cabeçalhos arrastam a janela e o duplo clique maximiza.
-- Mensagem nova, Cco e rascunhos guardados sozinhos no computador, em Mais, Rascunhos (migration 0010, ADR 0015).
-- Contatos a partir das mensagens, com busca, conversas de cada pessoa e sugestões ao digitar destinatários (ADR 0016).
-- Fixar, acompanhar e mover conversas para pastas do app, por clique direito, pelo "⋯" da conversa ou arrastando até a pasta, com Desfazer. Só neste computador: nada muda no servidor.
-- Salvar um anexo ou todos, com nome de arquivo seguro e a marca de origem da internet do Windows. A conversa mostra todos os anexos da mensagem, não só o primeiro.
-- O quadro da lista mostra as iniciais da pessoa, não do assunto, e cada pessoa tem sempre a mesma cor.
-- Encaminhar deixa de descartar anexos marcados como "inline" que não são imagens (comum no Apple Mail).
-- Testes de integração do motor não colidem mais quando começam no mesmo instante (pasta temporária e usuário por UUID).
+- Conversation engine over the real `.eml` files: extraction, grouping by Message-ID/In-Reply-To/References and FTS search, resumable (ADR 0011). Gmail "All Mail" without downloading twice (X-GM-MSGID, ADR 0010 addendum).
+- Timeline with only the text written in each message, without quoted history or signature; "Show full text" when something was left out.
+- "View original": opens the formal email (HTML sanitized with ammonia) in its own window, in the isolated viewer; external images blocked and counted (ADR 0009 addendum).
+- Progress of the sync and of the organizing of conversations in the sidebar indicator, with a "Check for new emails" button.
+- Reply, reply to all and forward in the conversation, with quoting, threading (In-Reply-To/References), Cc and attachments (ADR 0012).
+- "Load images" and "Always load from this sender" in the original email and in the signature preview; the images are downloaded by the app and embedded, and the window still has no network.
+- Signature per account (Settings → Accounts), in plain text or pasted HTML, with an isolated preview; with HTML the message goes out as text + HTML.
+- Server folders and labels as filters in the list's "More" menu (Inbox, Starred, Sent, Spam, Trash, labels), with conversation and unread counts; the context panel shows where the conversation is on the server. Conversations only in Spam/Trash stay out of the default list and search (migration 0007, ADR 0011 addendum 2).
+- Search in subject, sender, recipients, attachment names and text, with operators (`de:`, `para:`, `assunto:`, `anexo:`, `tem:anexo`, `antes:`, `depois:`, `"exact phrase"`), limited to the chosen account or folder and with the term marked in the snippet (migration 0008, ADR 0013).
+- Fixed: searching for text with punctuation (email address, hyphenated word) never found anything.
+- Message actions (Reply, Forward, Show full text, View original) in a "⋯" button next to the bubble, with a short transition and keyboard use.
+- IMAP sync opens only the folders that changed: the state of all of them comes from one command (LIST-STATUS) or one STATUS per folder. In a changed folder, only the new UIDs are listed; the whole list is only compared when the count does not match. Times per step in `logs/sync.log` (numbers only).
+- Composer redesigned: one box with tabs, recipients, text that grows with the content, attachments and a footer.
+- Adjustable conversation list width by dragging the divider, with the arrow keys or with a double click for the default.
+- The conversation list can be shrunk to a tile with only initials, time and unread count; the magnifier at the top expands it again.
+- The conversation reply goes to everyone by default. The "⋯" button next to the attachment switches to Reply or Forward, and the draft keeps mode and recipients when switching conversations.
+- Sync with nothing new on Gmail uses 1 command instead of 4, and "All Mail" is no longer always reopened (ADR 0010).
+- Real `.ics` invites in the conversation and in the Calendar: new versions, cancellations, all day, time zone and recurrence. Accept, Maybe and Decline send the response by email to the organizer and show the result of the sending (migration 0009, ADR 0014).
+- Settings in sections (Accounts, Appearance, Storage, Privacy, About), with the state of each one in the list and one editor at a time in each account. Changing the password tests the connection first.
+- No Windows title bar: minimize, maximize and close are inside the window; the headers drag the window and a double click maximizes it.
+- New message, Bcc and drafts saved automatically on the computer, in More, Drafts (migration 0010, ADR 0015).
+- Contacts from messages, with search, conversations of each person and suggestions while typing recipients (ADR 0016).
+- Pin, follow up and move conversations to app folders, by right click, through the conversation's "⋯" or by dragging to the folder, with Undo. Only on this computer: nothing changes on the server.
+- Save one attachment or all of them, with a safe file name and the Windows internet origin mark. The conversation shows all the attachments of the message, not just the first.
+- The list tile shows the initials of the person, not of the subject, and each person always has the same color.
+- Forwarding no longer drops attachments marked as "inline" that are not images (common in Apple Mail).
+- The engine's integration tests no longer collide when they start at the same instant (temporary folder and user by UUID).
 
-### Fase 2: Mail Core (gate aprovado em 2026-12-18)
+### Phase 2: Mail Core (gate approved on 2026-12-18)
 
-- Contas reais IMAP ou POP3 + SMTP com senha ou senha de app, em Configurações → Contas, com predefinições Gmail e GMX, teste de conexão e fixação de certificado (ADR 0010).
-- Crates `mailflow-mail` (TLS, IMAP, POP3 próprio, SMTP, MIME) e `mailflow-engine` (sincronização incremental e fila de envio).
-- Nada é apagado no servidor; mensagens que somem ficam marcadas, nunca removidas localmente.
-- Envio com estados aceito, falhou e incerto; incerto nunca é reenviado sem decisão do usuário.
-- Migration 0003 (schema v3). Deduplicação de `.eml` só contra um gêmeo íntegro no disco (corrige perda possível com gêmeo corrompido).
-- Dados do WebView2 dentro do perfil (`cache/webview`).
-- Testes de integração contra GreenMail em Docker, também no CI Linux.
-- Validado em conta Gmail real: 14.559 mensagens sem duplicar, segunda sincronização sem novas, envio aceito.
-- Corrigido: botão preso em "Sincronizando…" depois da sincronização automática.
+- Real IMAP or POP3 + SMTP accounts with a password or app password, in Settings → Accounts, with Gmail and GMX presets, connection test and certificate pinning (ADR 0010).
+- Crates `mailflow-mail` (TLS, IMAP, own POP3, SMTP, MIME) and `mailflow-engine` (incremental sync and send queue).
+- Nothing is deleted on the server; messages that disappear are marked, never removed locally.
+- Sending with accepted, failed and uncertain states; uncertain is never resent without a user decision.
+- Migration 0003 (schema v3). `.eml` deduplication only against an intact twin on disk (fixes a possible loss with a corrupted twin).
+- WebView2 data inside the profile (`cache/webview`).
+- Integration tests against GreenMail in Docker, also in the Linux CI.
+- Validated on a real Gmail account: 14,559 messages without duplicates, second sync with nothing new, message accepted.
+- Fixed: button stuck on "Syncing…" after the automatic sync.
 
-### Fase 1: fundação (gate aprovado em 2026-12-18)
+### Phase 1: foundation (gate approved on 2026-12-18)
 
-- Perfil de dados: pasta padrão, modo portátil (arquivo `portable`), pasta escolhida em Configurações (nova ou vazia, vale no próximo início) e `MAILFLOW_DATA_DIR`; recusa de unidade de rede, mídia removível e pastas sincronizadas; bloqueio de instância (ADR 0006).
-- Armazenamento `.eml` durável com journal, publicação sem sobrescrever, deduplicação e recuperação rápida/completa; migration 0002 (ADR 0007).
-- Cofre do SO no crate `mailflow-vault` (ADR 0008).
-- Visualizador isolado (`mfview`, iframe sandbox, CSP de resposta) e WebView sem rede no release; autoteste no WebView2 real (ADR 0009).
-- Tela Configurações (Aparência, Contas, Armazenamento, Segurança, Sobre); eventos `storage_recovered` e `storage_warning`.
-- Teste automatizado de contraste dos tokens; foco na faixa cobalto passa a usar o limão; novo token `--mf-control-line`.
-- CI no GitHub Actions (Windows e Linux) com auditoria de dependências.
+- Data profile: default folder, portable mode (`portable` file), folder chosen in Settings (new or empty, applies at the next start) and `MAILFLOW_DATA_DIR`; refusal of network drives, removable media and synced folders; instance lock (ADR 0006).
+- Durable `.eml` storage with a journal, publishing without overwriting, deduplication and fast/full recovery; migration 0002 (ADR 0007).
+- OS vault in the `mailflow-vault` crate (ADR 0008).
+- Isolated viewer (`mfview`, sandboxed iframe, response CSP) and WebView without network in the release; self-test in the real WebView2 (ADR 0009).
+- Settings screen (Appearance, Accounts, Storage, Security, About); events `storage_recovered` and `storage_warning`.
+- Automated contrast test of the tokens; focus on the cobalt rail now uses lime; new token `--mf-control-line`.
+- CI on GitHub Actions (Windows and Linux) with a dependency audit.
 
-### Licença
+### License
 
-- Projeto licenciado sob GPL-3.0-only (`LICENSE`, ADR 0005). Gate da Fase 0 aprovado em 2026-12-18.
+- Project licensed under GPL-3.0-only (`LICENSE`, ADR 0005). Phase 0 gate approved on 2026-12-18.
 
-### Fase 0: viabilidade
+### Phase 0: feasibility
 
-- Regras permanentes do projeto (`CLAUDE.md`) e documentação técnica inicial em `docs/`, com ADRs 0001 a 0004.
-- Workspace Rust: `mailflow-core` (contratos e validação) e `mailflow-storage` (SQLite com WAL, FTS5, migrations versionadas e gerador sintético determinístico).
-- App desktop Tauri 2 + Svelte 5: lista e linha do tempo virtualizadas, pastas personalizadas, filtros, busca, Agenda de convites `.ics` (lista, mês e modo ampliado), cartão de convite, tema e densidade.
-- Identidade visual "Cobalto e limão" e logotipo avião de papel (`packages/design-system`).
-- Segurança: CSP restritiva, capability mínima (`core:default`), erros de armazenamento não expostos à interface.
-- Benchmarks: `mailflow-sqlbench` (consultas), `scripts/bench-windows.ps1` (memória da árvore de processos, início, CPU), `scripts/bench-linux.sh` (escrito, não executado) e referência do Thunderbird sem contas.
-- WebView2 iniciado com `--js-flags=--optimize-for-size`, que reduziu a memória ociosa medida em cerca de 35 MB.
+- Permanent project rules (`CLAUDE.md`) and initial technical documentation in `docs/`, with ADRs 0001 to 0004.
+- Rust workspace: `mailflow-core` (contracts and validation) and `mailflow-storage` (SQLite with WAL, FTS5, versioned migrations and a deterministic synthetic generator).
+- Tauri 2 + Svelte 5 desktop app: virtualized list and timeline, custom folders, filters, search, Calendar of `.ics` invites (list, month and expanded mode), invite card, theme and density.
+- "Cobalt and lime" visual identity and paper plane logo (`packages/design-system`).
+- Security: restrictive CSP, minimal capability (`core:default`), storage errors not exposed to the interface.
+- Benchmarks: `mailflow-sqlbench` (queries), `scripts/bench-windows.ps1` (process tree memory, start, CPU), `scripts/bench-linux.sh` (written, not run) and a Thunderbird reference without accounts.
+- WebView2 started with `--js-flags=--optimize-for-size`, which reduced the measured idle memory by about 35 MB.

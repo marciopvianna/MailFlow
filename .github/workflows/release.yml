@@ -98,7 +98,7 @@ jobs:
           CERTIFICADO: ffeb276f9654807d4e592ac96ce1b28bf40ab9bafa6b5e55697075f53dc222ab
         run: |
           if [ -z "$CHAVE" ] || [ -z "$SENHA" ]; then
-            echo "::error::Faltam os segredos ANDROID_KEYSTORE_BASE64 e ANDROID_KEYSTORE_PASSWORD (docs/DESENVOLVIMENTO.md)."
+            echo "::error::Faltam os segredos ANDROID_KEYSTORE_BASE64 e ANDROID_KEYSTORE_PASSWORD (docs/DEVELOPMENT.md)."
             exit 1
           fi
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0" > /dev/null

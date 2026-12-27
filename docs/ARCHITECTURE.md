@@ -1,75 +1,77 @@
-# Arquitetura
+<a href="ARCHITECTURE.md"><img src="images/flag-us.svg" width="24" height="16" alt=""> <b>English</b></a> &nbsp;·&nbsp; <a href="pt-BR/ARCHITECTURE.md"><img src="images/flag-br.svg" width="24" height="16" alt=""> Português</a>
 
-Monólito modular, local-first, offline-first, orientado a eventos. Sem servidor próprio. Status: confirmada no gate da Fase 0 (ADR 0001); Fase 1 implementada.
+# Architecture
 
-## Camadas
+Modular monolith, local-first, offline-first, event-driven. No server of its own. Status: confirmed at the Phase 0 gate (ADR 0001); Phase 1 implemented.
+
+## Layers
 ```mermaid
 flowchart TD
-    UI["Svelte 5 (apps/desktop/src)"] --> IPC["Tauri IPC: commands tipados + eventos compactos"]
+    UI["Svelte 5 (apps/desktop/src)"] --> IPC["Tauri IPC: typed commands + compact events"]
     IPC --> APP["Application services (src-tauri)"]
-    APP --> CORE["mailflow-core: entidades, DTOs, contratos, erros"]
-    APP --> STOR["mailflow-storage: SQLite+FTS5, migrations, perfil, EML durável"]
-    APP --> VAULT["mailflow-vault: cofre do SO"]
-    APP --> ENG["mailflow-engine: sincronização e fila de envio"]
+    APP --> CORE["mailflow-core: entities, DTOs, contracts, errors"]
+    APP --> STOR["mailflow-storage: SQLite+FTS5, migrations, profile, durable EML"]
+    APP --> VAULT["mailflow-vault: OS vault"]
+    APP --> ENG["mailflow-engine: synchronization and send queue"]
     ENG --> MAIL["mailflow-mail: TLS/IMAP/POP3/SMTP/MIME"]
     ENG --> STOR
-    APP -.Fase 3.-> THREAD["mailflow-threading"]
+    APP -.Phase 3.-> THREAD["mailflow-threading"]
     APP --> BACK["mailflow-backup"]
-    APP -.Fase 5.-> SYNC["mailflow-sync"]
+    APP -.Phase 5.-> SYNC["mailflow-sync"]
 ```
-Linhas tracejadas: crates ainda não criados (criados apenas na fase em que ganham responsabilidade real).
+Dashed lines: crates not created yet (created only in the phase where they gain a real responsibility).
 
-## Fronteiras
-- **UI** nunca acessa banco, filesystem de dados, credenciais ou rede de e-mail. Recebe DTOs mínimos e paginados.
-- **Commands** validam entrada (limites de tamanho, cursores opacos) e retornam erros estáveis `{code, message, action}` sem conteúdo sensível.
-- **Core** não depende de Tauri: é testável com `cargo test` puro e reutilizável no Android.
-- **Storage** é o único que abre o SQLite (single writer + leitores; WAL em disco local).
+## Boundaries
+- **UI** never accesses the database, the data filesystem, credentials or the mail network. It receives minimal, paginated DTOs.
+- **Commands** validate input (size limits, opaque cursors) and return stable errors `{code, message, action}` without sensitive content.
+- **Core** doesn't depend on Tauri: it can be tested with plain `cargo test` and reused on Android.
+- **Storage** is the only one that opens SQLite (single writer + readers; WAL on a local disk).
 
-## Fase 0 — o que existe
-| Peça | Onde | Papel |
+## Phase 0 — what exists
+| Piece | Where | Role |
 |---|---|---|
-| `mailflow-core` | crates/mailflow-core | DTOs (`ConversationSummary`, `MessageItem`, `Folder`, `Invite`, `Page<T>`, `Settings`), cursor opaco |
-| `mailflow-storage` | crates/mailflow-storage | schema + migrations, gerador sintético determinístico, consultas paginadas, FTS5 |
-| App Tauri | apps/desktop/src-tauri | commands, estado (pool de conexão), diagnóstico de memória |
-| UI | apps/desktop/src | layout aprovado, listas virtualizadas, Agenda, tema |
+| `mailflow-core` | crates/mailflow-core | DTOs (`ConversationSummary`, `MessageItem`, `Folder`, `Invite`, `Page<T>`, `Settings`), opaque cursor |
+| `mailflow-storage` | crates/mailflow-storage | schema + migrations, deterministic synthetic generator, paginated queries, FTS5 |
+| Tauri app | apps/desktop/src-tauri | commands, state (connection pool), memory diagnostics |
+| UI | apps/desktop/src | approved layout, virtualized lists, Calendar, theme |
 
-## Fase 1 — o que entrou
-| Peça | Onde | Papel |
+## Phase 1 — what was added
+| Piece | Where | Role |
 |---|---|---|
-| perfil | `mailflow-storage/src/profile.rs` | pasta de dados, recusa de local inseguro, bloqueio de instância (ADR 0006) |
-| EML durável | `mailflow-storage/src/eml.rs` | journal, publicação sem sobrescrever, recuperação (ADR 0007) |
-| `mailflow-vault` | crates/mailflow-vault | cofre do SO via keyring-core (ADR 0008) |
-| visualizador | `src-tauri/src/viewer.rs` | protocolo `mfview`, CSP de resposta (ADR 0009) |
-| autoteste | `src-tauri/src/selftest.rs` | espião TCP + canário de IPC (só com `MAILFLOW_SELFTEST`) |
+| profile | `mailflow-storage/src/profile.rs` | data folder, refusal of unsafe locations, instance lock (ADR 0006) |
+| durable EML | `mailflow-storage/src/eml.rs` | journal, publishing without overwriting, recovery (ADR 0007) |
+| `mailflow-vault` | crates/mailflow-vault | OS vault through keyring-core (ADR 0008) |
+| viewer | `src-tauri/src/viewer.rs` | `mfview` protocol, response CSP (ADR 0009) |
+| self-test | `src-tauri/src/selftest.rs` | TCP spy + IPC canary (only with `MAILFLOW_SELFTEST`) |
 
-## Fase 2 — o que entrou (ADR 0010)
-| Peça | Onde | Papel |
+## Phase 2 — what was added (ADR 0010)
+| Piece | Where | Role |
 |---|---|---|
-| modelo de conta | `mailflow-core/src/account.rs` | configuração validada e normalizada |
-| `mailflow-mail` | crates/mailflow-mail | adaptadores de protocolo, sem banco |
-| `mailflow-engine` | crates/mailflow-engine | sincronização idempotente, fila de envio, trait `Secrets` |
-| repositório | `mailflow-storage/src/mail.rs` | contas, pastas, localizações, fila (schema v3) |
-| commands | `src-tauri/src/mail_cmds.rs` | ponte UI ↔ engine ↔ cofre; laço de fundo a cada 60 s |
+| account model | `mailflow-core/src/account.rs` | validated, normalized configuration |
+| `mailflow-mail` | crates/mailflow-mail | protocol adapters, no database |
+| `mailflow-engine` | crates/mailflow-engine | idempotent synchronization, send queue, `Secrets` trait |
+| repository | `mailflow-storage/src/mail.rs` | accounts, mailboxes, locations, queue (schema v3) |
+| commands | `src-tauri/src/mail_cmds.rs` | bridge UI ↔ engine ↔ vault; background loop every 60 s |
 
-Commands: `mail_accounts`, `mail_certificate_probe`, `mail_account_check`, `mail_account_add`, `mail_account_update`, `mail_account_remove`, `mail_mailboxes`, `mail_sync`, `mail_send`, `mail_outgoing`, `mail_outgoing_decide`. Eventos (só contagens e códigos): `mail_sync_progress`, `mail_sync_done`, `mail_queue_done`, `mail_outgoing_recovered`, `mail_accounts_changed`. A senha só atravessa o IPC no cadastro e na troca, em direção ao cofre.
+Commands: `mail_accounts`, `mail_certificate_probe`, `mail_account_check`, `mail_account_add`, `mail_account_update`, `mail_account_remove`, `mail_mailboxes`, `mail_sync`, `mail_send`, `mail_outgoing`, `mail_outgoing_decide`. Events (counts and codes only): `mail_sync_progress`, `mail_sync_done`, `mail_queue_done`, `mail_outgoing_recovered`, `mail_accounts_changed`. The password crosses the IPC only when an account is added or the password is changed, on its way to the vault.
 
-Commands novos da Fase 1: `app_info`, `storage_status`, `storage_set_location {path}`, `storage_reset_location`, `vault_status`, e os do autoteste (`selftest_info`, `selftest_canary`, `selftest_finish`; inertes sem `MAILFLOW_SELFTEST`).
+New commands in Phase 1: `app_info`, `storage_status`, `storage_set_location {path}`, `storage_reset_location`, `vault_status`, and the self-test ones (`selftest_info`, `selftest_canary`, `selftest_finish`; inert without `MAILFLOW_SELFTEST`).
 
-Eventos: `storage_recovered` (contagens da recuperação, sem nomes de arquivo) e `storage_warning` (`recovery_failed`). A recuperação roda numa thread própria, fora da thread da janela.
+Events: `storage_recovered` (recovery counts, no file names) and `storage_warning` (`recovery_failed`). Recovery runs on a thread of its own, off the window thread.
 
-## Contratos IPC (Fase 0)
-| Command | Entrada | Saída |
+## IPC contracts (Phase 0)
+| Command | Input | Output |
 |---|---|---|
 | `conversations_list` | `{cursor?, filter, folder_id?, limit≤100}` | `Page<ConversationSummary>` |
-| `messages_page` | `{conversation_id, before?, limit≤100}` | `Page<MessageItem>` (mais recentes primeiro) |
+| `messages_page` | `{conversation_id, before?, limit≤100}` | `Page<MessageItem>` (newest first) |
 | `folders_list` / `folder_create` / `folder_rename` | — / `{name, parent_id?}` / `{id, name}` | `Folder[]` / `Folder` |
 | `search` | `{query, cursor?, limit≤50}` | `Page<SearchHit>` |
 | `invites_list` | `{month}` | `Invite[]` |
-| `invite_respond` | `{invite_id, response}` | `Invite` (Fase 0: só altera o estado sintético; sem envio) |
+| `invite_respond` | `{invite_id, response}` | `Invite` (Phase 0: only changes the synthetic state; nothing is sent) |
 | `settings_get` / `settings_update` | — / `Settings` | `Settings` |
-| `dataset_info` | — | contagens e aviso "sintético" |
+| `dataset_info` | — | counts and the "synthetic" notice |
 
-Eventos (Fase 0): nenhum além do ciclo de vida do Tauri. A partir da Fase 1: `conversation_updated`, `sync_status`, etc. (spec §14).
+Events (Phase 0): none besides the Tauri lifecycle. From Phase 1 on: `conversation_updated`, `sync_status`, etc. (spec §14).
 
-## Dados de execução
-Ver docs/STORAGE.md (ordem de resolução da pasta, modo portátil, arquivos de controle).
+## Runtime data
+See docs/STORAGE.md (folder resolution order, portable mode, control files).

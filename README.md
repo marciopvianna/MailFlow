@@ -1,65 +1,70 @@
-<p align="center"><img src="packages/design-system/brand/app-icon.svg" width="96" alt="Ícone do MailFlow: avião de papel com rastro"></p>
+<p align="center"><img src="packages/design-system/brand/app-icon.svg" width="96" alt="MailFlow icon: a paper plane with a trail"></p>
 
 <h1 align="center">MailFlow</h1>
 
-<p align="center"><b>Seus e-mails, com cara de conversa.</b><br>Um app de e-mail para computador, leve e de código aberto.</p>
+<p align="center"><b>Your email, as conversations.</b><br>A lightweight, open source email app for your computer.</p>
 
-![Tela Conversas: lista de conversas à esquerda e uma troca de e-mails em balões à direita](docs/images/conversas.png)
+<p align="center"><a href="README.md"><img src="docs/images/flag-us.svg" width="24" height="16" alt=""> <b>English</b></a> &nbsp;·&nbsp; <a href="README.pt-BR.md"><img src="docs/images/flag-br.svg" width="24" height="16" alt=""> Português</a></p>
 
-Em vez de caixas de entrada, enviados e respostas espalhadas, o MailFlow junta cada troca de e-mails numa linha do tempo, como num app de mensagens. Você lê e responde no mesmo lugar, usando a conta de e-mail que já tem.
+![Conversations screen: the list on the left and an email exchange shown as bubbles on the right](docs/images/conversas.png)
 
-> **[Baixar o MailFlow](https://github.com/marciopvianna/MailFlow/releases)** para Windows, Linux ou Android (prévia). É uma versão de teste: leia as notas antes de instalar e não a use como único acesso aos seus e-mails.
+Instead of scattering messages across Inbox, Sent and replies, MailFlow puts each email exchange on a single timeline, like a messaging app. You read and reply in the same place, using the email account you already have.
 
-## O que ele faz
+> **[Download MailFlow](https://github.com/marciopvianna/MailFlow/releases)** for Windows, Linux or Android (preview). This is a test version: read the release notes before installing, and don't make it your only way to reach your email.
+>
+> **The app itself is only available in Portuguese for now.**
 
-- **Conversas:** mensagens em balões, sem cabeçalhos e citações repetidas. O e-mail original continua a um clique.
-- **Busca e filtros:** procure em todas as mensagens ou veja só as não lidas, fixadas, com anexos ou para acompanhar.
-- **Pastas do seu jeito:** crie pastas e subpastas e arraste as conversas para elas.
-- **Agenda:** os convites de reunião que chegam por e-mail aparecem num calendário, e você responde ali mesmo.
-- **Backup criptografado:** uma cópia de tudo numa pasta que você escolhe, com restauração.
-- **Vários aparelhos:** as mesmas pastas, marcas e rascunhos em todos, por uma pasta em comum ou pelo seu Google Drive, com tudo criptografado.
-- **Importação e exportação:** traga mensagens antigas de arquivos EML e MBOX ou do Thunderbird, e leve as suas em `.eml` quando quiser.
+## What it does
 
-## Agenda
+- **Conversations:** messages shown as bubbles, without repeated headers and quotes. The original email is one click away.
+- **Who you're talking to:** job title, company, phone and website, taken from each person's signature and ready to copy.
+- **Search and filters:** search every message, or see only what is unread, pinned, has attachments or needs a follow-up.
+- **Folders your way:** create folders and subfolders, and drag conversations into them.
+- **Calendar:** meeting invitations that arrive by email show up on a calendar, and you answer them right there.
+- **Encrypted backup:** a copy of everything in a folder you choose, ready to restore.
+- **Several devices:** the same folders, marks and drafts on all of them, through a shared folder or your own Google Drive, always encrypted.
+- **Import and export:** bring old messages from EML and MBOX files or from Thunderbird, and take yours out as `.eml` whenever you like.
 
-Aceite, recuse ou responda "talvez" sem sair da conversa.
+## Calendar
 
-![Tela Agenda: lista de reuniões por dia e um convite com os botões Aceitar, Talvez e Recusar](docs/images/agenda.png)
+Accept, decline or answer "maybe" without leaving the conversation.
 
-Ou veja o mês inteiro. Em verde-limão, o que ainda espera sua resposta.
+![Calendar screen: meetings listed by day and an invitation with Accept, Maybe and Decline buttons](docs/images/agenda.png)
 
-![Agenda em calendário mensal, com as reuniões em cada dia e duas destacadas em verde-limão](docs/images/agenda-mes.png)
+Or see the whole month. Lime green marks what is still waiting for your answer.
 
-## Configurações
+![Monthly calendar with the meetings on each day and two of them highlighted in lime green](docs/images/agenda-mes.png)
 
-Tema claro, escuro ou igual ao do sistema, contas, backup e privacidade num só lugar.
+## Settings
 
-![Tela Configurações: seção Aparência, com a escolha de tema e do espaço na lista](docs/images/configuracoes.png)
+Accounts, backup, privacy and appearance in one place. Choose light or dark, and one of three color schemes.
 
-<sub>As telas mostram o app real com pessoas e mensagens fictícias.</sub>
+![Settings screen: the Appearance section, with the theme and list spacing options](docs/images/configuracoes.png)
 
-## Privacidade
+<sub>These screens show the real app with fictional people and messages.</sub>
 
-- Seus e-mails ficam **no seu computador**. O MailFlow não tem servidor próprio: ele conversa direto com o seu provedor.
-- As senhas ficam no cofre do sistema operacional, nunca em arquivos do app.
-- As imagens externas dos e-mails só carregam se você permitir.
-- Nada é apagado no servidor sem você mandar. A remoção automática vem desligada e só leva o que tem cópia conferida no backup.
+## Privacy
 
-## Em que pé está
+- Your email stays **on your device**. MailFlow has no server of its own: it talks directly to your provider.
+- Passwords are kept in the operating system's credential vault, never in the app's files.
+- External images in emails load only if you allow it.
+- Nothing is deleted from the server unless you say so. Automatic removal is off by default and only takes messages with a verified copy in the backup.
+
+## Where it stands
 
 | | |
 |---|---|
-| ✅ Pronto | Contas IMAP e POP3, conversas, envio, busca, pastas, agenda, backup local, importação e exportação |
-| 🔨 Em teste | Backup no Google Drive, ações no servidor, remoção automática do servidor, sincronização entre aparelhos e Android |
+| ✅ Ready | IMAP and POP3 accounts, conversations, sending, search, folders, calendar, local backup, import and export |
+| 🔨 In testing | Signature details, Google Drive backup, server actions, automatic removal from the server, sync between devices, and Android |
 
-O desenvolvimento e os testes são feitos no Windows. O Linux foi testado só em ambiente virtual. O Android foi testado só no emulador. No Gmail, a conexão usa uma senha de app. Veja o [roteiro](docs/ROADMAP.md), [o que mudou](CHANGELOG.md) e os [testes pendentes](docs/TESTES_PENDENTES.md).
+MailFlow is developed and tested on Windows. Linux has only been tested in a virtual environment, and Android only on an emulator. Gmail accounts connect with an app password. See the [roadmap](docs/ROADMAP.md), the [changelog](CHANGELOG.md) and the [pending tests](docs/PENDING_TESTS.md).
 
-## Participe
+## Take part
 
-Ideias e problemas são bem-vindos nas [issues](https://github.com/marciopvianna/MailFlow/issues). Nunca inclua e-mails reais ou senhas.
+Ideas and bug reports are welcome in the [issues](https://github.com/marciopvianna/MailFlow/issues), in English or Portuguese. Never include real emails or passwords.
 
-Para compilar, entender a arquitetura ou contribuir com código, veja o [guia técnico](docs/DESENVOLVIMENTO.md).
+To build the app, understand its architecture or contribute code, see the [technical guide](docs/DEVELOPMENT.md).
 
-## Licença
+## License
 
-Software livre sob a [GPL-3.0](LICENSE) (`GPL-3.0-only`).
+Free software under the [GPL-3.0](LICENSE) (`GPL-3.0-only`).

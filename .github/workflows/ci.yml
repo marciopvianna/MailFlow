@@ -54,6 +54,9 @@ jobs:
           pnpm test
           pnpm --filter mailflow-desktop build
 
+      - name: Documentação nos dois idiomas
+        run: node scripts/docs-idiomas.mjs
+
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked

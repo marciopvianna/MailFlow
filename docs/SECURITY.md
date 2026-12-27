@@ -1,58 +1,60 @@
-# Segurança e privacidade
+<a href="SECURITY.md"><img src="images/flag-us.svg" width="24" height="16" alt=""> <b>English</b></a> &nbsp;·&nbsp; <a href="pt-BR/SECURITY.md"><img src="images/flag-br.svg" width="24" height="16" alt=""> Português</a>
 
-## Threat model inicial (STRIDE resumido)
-| Fronteira | Ameaça | Controle |
+# Security and privacy
+
+## Initial threat model (condensed STRIDE)
+| Boundary | Threat | Control |
 |---|---|---|
-| HTML de e-mail → UI | XSS, exfiltração por CSS, rastreamento, navegação | Sanitização (ammonia) + visualização isolada sem IPC, CSP sem scripts, bloqueio de recursos remotos por padrão |
-| Anexos | Execução, path traversal, bombas de descompressão | Nomes sanitizados, staging, sem execução automática, limites de tamanho/expansão |
-| Convites .ics | Texto malicioso, URLs, arquivos gigantes | Texto tratado como não confiável, limite de tamanho, URLs nunca abertas sem ação explícita |
-| IPC | Comando privilegiado chamado por conteúdo | Capabilities mínimas; conteúdo isolado não tem acesso ao IPC; validação de DTO no backend |
-| Banco/arquivos locais | Leitura por outro usuário | Diretório por usuário com permissões restritas; EML em claro documentado como trade-off |
-| Credenciais | Vazamento em logs/backup/QR | Cofre do SO; redaction de logs; nunca em backup ou QR |
-| OAuth/Drive | Escopo excessivo, token roubado, resposta forjada | Escopo único `drive.file`; navegador externo; PKCE S256 e `state`; escuta em 127.0.0.1 só durante o login (máx. 5 min); credencial e token só no cofre do SO; nada disso passa pelo IPC ([ADR 0021](adr/0021-backup-no-google-drive.md)) |
-| Restauração | Backup adulterado | Manifesto com hashes e HMAC, cifra `age`, caminhos restritos, expansão limitada, perfil novo à parte (ADR 0017) |
-| Pasta do backup | Leitura por terceiros | Cifra no cliente; chave só no cofre do SO e com o usuário; nada do conteúdo nem das contas em claro |
-| Atualizações | Binário adulterado | Builds assinados, verificação de origem (Fase 7) |
+| Email HTML → UI | XSS, exfiltration through CSS, tracking, navigation | Sanitization (ammonia) + isolated viewer without IPC, CSP without scripts, remote resources blocked by default |
+| Attachments | Execution, path traversal, decompression bombs | Sanitized names, staging, no automatic execution, size/expansion limits |
+| .ics invites | Malicious text, URLs, huge files | Text treated as untrusted, size limit, URLs never opened without an explicit action |
+| IPC | Privileged command called by content | Minimal capabilities; isolated content has no access to the IPC; DTO validation in the backend |
+| Local database/files | Reading by another user | Per-user directory with restricted permissions; plaintext EML documented as a trade-off |
+| Credentials | Leak through logs/backup/QR | OS vault; log redaction; never in a backup or QR code |
+| OAuth/Drive | Excessive scope, stolen token, forged response | Single scope `drive.file`; external browser; PKCE S256 and `state`; listening on 127.0.0.1 only during sign-in (max. 5 min); credential and token only in the OS vault; none of it goes through the IPC ([ADR 0021](adr/0021-google-drive-backup.md)) |
+| Restore | Tampered backup | Manifest with hashes and HMAC, `age` encryption, restricted paths, limited expansion, separate new profile (ADR 0017) |
+| Backup folder | Reading by third parties | Client-side encryption; key only in the OS vault and with the user; no content or account data in plaintext |
+| Updates | Tampered binary | Signed builds, origin verification (Phase 7) |
 
-## Fase 0 — controles aplicados
-- CSP restritiva em `tauri.conf.json` (`default-src 'self'`; sem `unsafe-eval`; `img-src 'self' data:`; sem conexões externas).
-- Capabilities: só `core:default` para a janela principal; nenhum plugin de shell/fs/http.
-- Commands validam limites (`limit ≤ 100`, tamanho da busca ≤ 200 caracteres, nome de pasta ≤ 80).
-- Devtools desligadas no build release (padrão do Tauri 2 sem feature `devtools`).
-- Dados 100% sintéticos; nenhum segredo no repositório.
+## Phase 0: controls applied
+- Restrictive CSP in `tauri.conf.json` (`default-src 'self'`; no `unsafe-eval`; `img-src 'self' data:`; no external connections).
+- Capabilities: only `core:default` for the main window; no shell/fs/http plugin.
+- Commands validate limits (`limit ≤ 100`, search length ≤ 200 characters, folder name ≤ 80).
+- Devtools off in the release build (Tauri 2 default without the `devtools` feature).
+- 100% synthetic data; no secrets in the repository.
 
-## Fase 1 — controles aplicados e testados
-- **Visualizador isolado** (ADR 0009): conteúdo de e-mail fora do IPC, via protocolo `mfview`, em iframe `sandbox=""` com CSP de resposta `default-src 'none' … sandbox`. Testado no WebView2 real com fixture hostil: 0 requisições, 0 pré-conexões, 0 chamadas IPC. Controle positivo confirma que o detector funciona (sem sandbox, 17 vazamentos e o IPC do Tauri executa um command a partir do iframe).
-- **WebView sem rede no release**: proxy inexistente sem exceção para loopback. Elimina a pré-conexão TCP que um `<iframe>` aninhado provoca mesmo com CSP.
-- **Cofre do SO** (ADR 0008): testado no Gerenciador de Credenciais real; nenhuma credencial real existe ainda. Linux (Secret Service): ida e volta testada em contêiner. Android (Keystore): testado no emulador.
-- **Perfil**: recusa pasta de rede, removível ou sincronizada; bloqueio de instância; permissões 0700 no Unix (Windows herda a ACL de `LOCALAPPDATA`).
-- **Arquivos `.eml`**: nome sempre UUID; nunca sobrescritos; nada vindo do conteúdo entra em caminho.
-- `cargo audit` e `pnpm audit` (2026-12-18): nenhuma vulnerabilidade; 3 avisos "sem manutenção" na pilha zbus (só Linux), registrados no ADR 0008.
+## Phase 1: controls applied and tested
+- **Isolated viewer** (ADR 0009): email content kept out of the IPC, through the `mfview` protocol, in an iframe with `sandbox=""` and a response CSP of `default-src 'none' … sandbox`. Tested in the real WebView2 with a hostile fixture: 0 requests, 0 preconnections, 0 IPC calls. A positive control confirms that the detector works (without the sandbox, 17 leaks, and Tauri's IPC runs a command from the iframe).
+- **WebView without network in the release**: nonexistent proxy with no exception for loopback. Eliminates the TCP preconnection that a nested `<iframe>` causes even with CSP.
+- **OS vault** (ADR 0008): tested in the real Windows Credential Manager; no real credentials exist yet. Linux (Secret Service): round trip tested in a container. Android (Keystore): tested in the emulator.
+- **Profile**: refuses network, removable or synced folders; instance lock; 0700 permissions on Unix (Windows inherits the ACL of `LOCALAPPDATA`).
+- **`.eml` files**: the name is always a UUID; never overwritten; nothing from the content goes into a path.
+- `cargo audit` and `pnpm audit` (2026-12-18): no vulnerabilities; 3 "unmaintained" warnings in the zbus stack (Linux only), recorded in ADR 0008.
 
-## Fase 2 — controles aplicados e testados (ADR 0010)
-- **Apagar no servidor** só acontece pela política de retenção, desligada por padrão, com o backup lido de volta na mesma rodada e o alvo exato conferido ([ADR 0022](adr/0022-politica-de-retencao.md)). O código não tem `EXPUNGE` comum nem `DELETE` de pasta. Leitura com `EXAMINE` e `BODY.PEEK[]`. Só por ação do usuário há `UID STORE` de `\Seen`, `UID MOVE` e, no Gmail, `UID COPY`, em UIDs exatos ([ADR 0019](adr/0019-acoes-no-servidor.md)). Atenção: o servidor pode esvaziar a Lixeira sozinho; por isso mover para lá exige a cópia local íntegra.
-- **TLS obrigatório**: confiança do sistema ou certificado fixado por SHA-256 com confirmação do usuário; sem modo "aceitar inválido"; STARTTLS ausente é erro, nunca texto puro. Testado (pin errado e certificado autoassinado recusados).
-- **Credenciais**: senha só no cofre, chave sem endereço de e-mail; removida ao desconectar (verificado no Gerenciador de Credenciais). Erros guardados e enviados à UI são códigos estáveis, nunca texto do servidor.
-- **SMTP ambíguo nunca é reenviado sozinho** (testado com servidor que cai depois do DATA).
-- **EHLO** sem o nome da máquina.
-- Dados do WebView2 dentro do perfil (`cache/webview`); autoteste de isolamento repetido depois da mudança: 0 requisições, 0 pré-conexões, 0 IPC.
+## Phase 2: controls applied and tested (ADR 0010)
+- **Deleting on the server** only happens through the retention policy, off by default, with the backup read back in the same round and the exact target checked ([ADR 0022](adr/0022-retention-policy.md)). The code has no plain `EXPUNGE` and no folder `DELETE`. Reading uses `EXAMINE` and `BODY.PEEK[]`. Only a user action causes `UID STORE` of `\Seen`, `UID MOVE` and, on Gmail, `UID COPY`, on exact UIDs ([ADR 0019](adr/0019-server-actions.md)). Note: the server may empty the Trash by itself; that is why moving there requires an intact local copy.
+- **Mandatory TLS**: system trust, or a certificate pinned by SHA-256 with user confirmation; no "accept invalid" mode; missing STARTTLS is an error, never plaintext. Tested (wrong pin and self-signed certificate refused).
+- **Credentials**: password only in the vault, under a key without the email address; removed on disconnect (verified in the Credential Manager). Errors stored and sent to the UI are stable codes, never server text.
+- **Ambiguous SMTP is never resent by itself** (tested with a server that drops after DATA).
+- **EHLO** without the machine name.
+- WebView2 data inside the profile (`cache/webview`); isolation self-test repeated after the change: 0 requests, 0 preconnections, 0 IPC.
 
-Riscos conhecidos da Fase 2: provedor `ring` do rustls obsoleto (sem pós-quântico); sem OAuth; senha em memória sem zeroização.
+Known risks of Phase 2: rustls's `ring` provider is obsolete (no post-quantum); no OAuth; password in memory without zeroization.
 
-Fase 3 ("Ver original", ADR 0009 adendo):
-- HTML sanitizado com ammonia antes do `mfview`: sem scripts, handlers, frames, objetos, formulários, SVG nem links navegáveis; imagens só `cid:` (convertidas em `data:`, PNG/JPEG/GIF/WebP/BMP, até 2 MiB cada e 12 MiB no total) ou `data:image/`; imagens e `url()` remotos retirados e contados.
-- Janela própria (`original-<id>`) com as mesmas camadas da principal (mesma pasta e mesmos argumentos do WebView, portanto sem rede no release); só os cabeçalhos passam pelo IPC.
-- Diagnóstico sobre 14.580 mensagens reais: 0 pânicos; 0 `<script`, handler `on*`, frame/objeto, formulário ou SVG no documento final.
+Phase 3 ("View original", ADR 0009 addendum):
+- HTML sanitized with ammonia before `mfview`: no scripts, handlers, frames, objects, forms, SVG or navigable links; images only `cid:` (converted to `data:`, PNG/JPEG/GIF/WebP/BMP, up to 2 MiB each and 12 MiB in total) or `data:image/`; remote images and `url()` removed and counted.
+- Its own window (`original-<id>`) with the same layers as the main one (same folder and same WebView arguments, therefore no network in the release); only the headers go through the IPC.
+- Diagnostics over 14,580 real messages: 0 panics; 0 `<script`, `on*` handlers, frames/objects, forms or SVG in the final document.
 
-Fase 3 (responder/encaminhar, ADR 0012): cabeçalhos, citação e anexos do original são derivados do `.eml` no backend. Anexos novos vêm de um diálogo aberto pelo backend (`tauri-plugin-dialog` em Rust): a UI recebe só identificador, nome e tamanho, e a capability não concede comandos do plugin. O HTML citado passa pela limpeza de envio.
+Phase 3 (reply/forward, ADR 0012): headers, quote and attachments of the original are derived from the `.eml` in the backend. New attachments come from a dialog opened by the backend (`tauri-plugin-dialog` in Rust): the UI receives only an identifier, name and size, and the capability grants no plugin commands. Quoted HTML goes through the outgoing cleanup.
 
-Imagens externas (ADR 0009 adendo 2): só depois de confirmação ou para remetente marcado como confiável. O backend baixa as imagens (sem rede local, só bitmaps verificados pelos bytes, com limites de tamanho e tempo) e as embute como `data:`; o WebView continua sem rede.
+External images (ADR 0009 addendum 2): only after confirmation, or for a sender marked as trusted. The backend downloads the images (no local network, only bitmaps verified by their bytes, with size and time limits) and embeds them as `data:`; the WebView still has no network.
 
-Riscos conhecidos: WebKitGTK sem teste de isolamento; segredos sem zeroização em memória; links de e-mail não abrem no visualizador; imagens externas ainda sem opção de carregar.
+Known risks: WebKitGTK without an isolation test; secrets without zeroization in memory; email links do not open in the viewer; external images still without a load option.
 
-## Checklist permanente
-- [ ] Nenhum segredo/body/assunto/destinatário em logs ou eventos.
-- [ ] Toda string de e-mail renderizada como texto, nunca `{@html}` sem sanitização.
-- [ ] Consultas SQL parametrizadas.
-- [ ] `cargo audit` / `pnpm audit` antes de cada release; SBOM e licenças antes de distribuir.
-- [ ] Telemetria desligada (não existe).
+## Permanent checklist
+- [ ] No secret/body/subject/recipient in logs or events.
+- [ ] Every email string rendered as text, never `{@html}` without sanitization.
+- [ ] Parameterized SQL queries.
+- [ ] `cargo audit` / `pnpm audit` before each release; SBOM and licenses before distributing.
+- [ ] Telemetry off (it does not exist).

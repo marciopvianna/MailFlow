@@ -1,61 +1,63 @@
-# Backup e restauração
+<a href="BACKUP_RESTORE.md"><img src="images/flag-us.svg" width="24" height="16" alt=""> <b>English</b></a> &nbsp;·&nbsp; <a href="pt-BR/BACKUP_RESTORE.md"><img src="images/flag-br.svg" width="24" height="16" alt=""> Português</a>
 
-Status: **destino local implementado** (Fase 4, ADR 0017). **Google Drive implementado e testado só contra um servidor simulado** ([ADR 0021](adr/0021-backup-no-google-drive.md)); falta uma conta real. Regras normativas: spec §10. Backup ≠ sincronização (ver SYNC_PROTOCOL.md): apagar uma mensagem no app ou no servidor não mexe nas cópias.
+# Backup and restore
 
-## Formato 1
+Status: **local destination implemented** (Phase 4, ADR 0017). **Google Drive implemented and tested only against a simulated server** ([ADR 0021](adr/0021-google-drive-backup.md)); a real account is still missing. Normative rules: spec §10. Backup ≠ sync (see SYNC_PROTOCOL.md): deleting a message in the app or on the server does not touch the copies.
+
+## Format 1
 ```text
-<pasta escolhida>/MailFlow-backup/<backup-id>/
-  LEIA-ME.txt                       como restaurar, com e sem o MailFlow
-  backup.json                       marcador em claro: formato, id, data
-  packs/<sha256>.tar.zst.age        mensagens; imutáveis; nome = SHA-256 do arquivo
-  snapshots/<data>-<id>.sqlite3.zst.age   banco, sem o índice de busca
-  snapshots/<data>-<id>.mac               HMAC-SHA256 do manifesto
-  snapshots/<data>-<id>.json.zst.age      manifesto, publicado por último
+<chosen folder>/MailFlow-backup/<backup-id>/
+  LEIA-ME.txt                       how to restore, with and without MailFlow
+  backup.json                       plaintext marker: format, id, date
+  packs/<sha256>.tar.zst.age        messages; immutable; name = SHA-256 of the file
+  snapshots/<date>-<id>.sqlite3.zst.age   database, without the search index
+  snapshots/<date>-<id>.mac               HMAC-SHA256 of the manifest
+  snapshots/<date>-<id>.json.zst.age      manifest, published last
 ```
-- Cifra: [age v1](https://age-encryption.org/v1), destinatário pós-quântico (ML-KEM-768 + X25519). Compactação: zstd nível 3.
-- Pacote: `age(zstd(tar))`, até 32 MiB de mensagens (uma maior vai sozinha). Entradas `<sha256 do .eml>.eml`, uma por conteúdo.
-- Manifesto (JSON): formato, id, data, versão do app e do esquema, banco (nome, tamanho, SHA-256), pacotes (nome, tamanho, tamanho do tar), mensagens (caminho, SHA-256, tamanho, pacote) e quantas ficaram sem cópia.
-- HMAC: chave = HKDF-SHA256 da chave de recuperação, info `mailflow-backup/v1 manifest`; entrada = tamanho do nome (u64 LE) + nome do ponto + bytes cifrados.
+- Encryption: [age v1](https://age-encryption.org/v1), post-quantum recipient (ML-KEM-768 + X25519). Compression: zstd level 3.
+- Pack: `age(zstd(tar))`, up to 32 MiB of messages (a larger one goes alone). Entries `<sha256 of the .eml>.eml`, one per content.
+- Manifest (JSON): format, id, date, app and schema version, database (name, size, SHA-256), packs (name, size, tar size), messages (path, SHA-256, size, pack) and how many were left without a copy.
+- HMAC: key = HKDF-SHA256 of the recovery key, info `mailflow-backup/v1 manifest`; input = name length (u64 LE) + restore point name + encrypted bytes.
 
-## Chave de recuperação
-É a identidade `age` (`AGE-SECRET-KEY-PQ-1…`). Fica no cofre do SO e com o usuário; nunca na pasta do backup. O app pede que ela seja salva em arquivo e confirmada: a confirmação abre o último ponto de restauração com a chave informada. **Sem a chave, a cópia não abre.** Não há troca de chave num backup existente: para trocar, começa-se um novo.
+## Recovery key
+It is the `age` identity (`AGE-SECRET-KEY-PQ-1…`). It lives in the OS vault and with the user; never in the backup folder. The app asks for it to be saved to a file and confirmed: confirmation opens the latest restore point with the given key. **Without the key, the copy does not open.** The key of an existing backup cannot be changed: to change it, start a new one.
 
-## Execução
-1. Confere o marcador: sem ele (disco desligado, pasta movida), para com erro e não recomeça em outro lugar.
-2. Compara os pacotes do destino com os conhecidos; os que sumiram são refeitos.
-3. Copia o banco (SQLite Backup API, conexão própria) e tira dele a lista de mensagens.
-4. Envia só o conteúdo que falta. Cada `.eml` é conferido com o hash de quando chegou; arquivo ausente ou alterado é contado, nunca copiado.
-5. Cada pacote é lido de volta do destino, aberto com a chave e conferido mensagem a mensagem. Só então conta. No Google Drive, o SHA-256 calculado pelo Google substitui a leitura de volta; o conteúdo é aberto e conferido na cópia local que foi enviada.
-6. Publica banco, HMAC e manifesto, nesta ordem, e relê.
-7. Mantém os 10 pontos mais novos e um por mês (12 meses). Pacotes de mensagens nunca são apagados.
+## Run
+1. Checks the marker: without it (disk unplugged, folder moved), stops with an error and does not start over somewhere else.
+2. Compares the packs at the destination with the known ones; missing ones are rebuilt.
+3. Copies the database (SQLite Backup API, own connection) and takes the message list from it.
+4. Sends only the missing content. Each `.eml` is checked against the hash from when it arrived; a missing or changed file is counted, never copied.
+5. Each pack is read back from the destination, opened with the key and checked message by message. Only then does it count. On Google Drive, the SHA-256 computed by Google replaces the read-back; the content is opened and checked in the local copy that was sent.
+6. Publishes database, HMAC and manifest, in that order, and reads them back.
+7. Keeps the 10 newest points and one per month (12 months). Message packs are never deleted.
 
-Automático: todo dia (padrão), toda semana ou só manual, com o app aberto. Falha espera uma hora para repetir.
+Automatic: every day (default), every week or manual only, while the app is open. A failure waits one hour before retrying.
 
 ## Google Drive
-Formato igual ao local, na pasta `MailFlow-backup-<início do id>` do Drive do usuário.
+Same format as local, in the folder `MailFlow-backup-<start of the id>` of the user's Drive.
 
-Para começar:
-1. Em <https://console.cloud.google.com/auth/overview/personal>, com a conta que vai guardar o backup, escolher "Desktop app" e baixar o JSON. O modo pessoal dispensa verificação e não vence em 7 dias.
-2. No mesmo projeto, ativar a [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com).
-3. No MailFlow: Configurações > Backup > Usar o Google Drive, escolher o JSON e concluir o login no navegador.
+To get started:
+1. At <https://console.cloud.google.com/auth/overview/personal>, with the account that will hold the backup, choose "Desktop app" and download the JSON. Personal mode needs no verification and does not expire in 7 days.
+2. In the same project, enable the [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com).
+3. In MailFlow: Settings > Backup > Use Google Drive, choose the JSON and finish signing in in the browser.
 
-- **Guardar o JSON com a chave de recuperação.** O Google não deixa baixá-lo de novo, e outro computador precisa dele para achar o backup. Sem ele: baixar a pasta pelo site do Drive e usar "Restaurar de uma pasta".
-- Num projeto do tipo Externo em teste, o acesso vence a cada 7 dias; é preciso publicar o app.
-- "Conferir tudo" baixa a cópia inteira.
-- Nível padrão da API: sem cobrança, segundo a documentação do Google consultada em 2026-12-24.
+- **Keep the JSON together with the recovery key.** Google does not let you download it again, and another computer needs it to find the backup. Without it: download the folder from the Drive website and use "Restore from a folder".
+- In an External project in testing, access expires every 7 days; the app has to be published.
+- "Check everything" downloads the whole copy.
+- Default API tier: no charge, according to the Google documentation consulted on 2026-12-24.
 
-## Restauração
-Monta um perfil novo em `MailFlow-restaurado-<data>`, ao lado do atual, a partir de uma pasta temporária; só um perfil completo recebe o nome final. O app passa a usá-lo na próxima abertura, se o usuário confirmar; o anterior fica intacto e dá para voltar.
-- Caminhos aceitos: só `accounts/<uuid>/messages/AAAA/MM/<uuid>.eml`. Nomes dentro do tar nunca viram caminho. Expansão limitada pelos tamanhos do manifesto autenticado.
-- Pacote danificado: as outras mensagens voltam e as perdidas são contadas. Banco ou manifesto danificado: nada é entregue.
-- Envios que estavam na fila voltam como "incertos", para não sair duas vezes.
-- O índice de busca é refeito na primeira abertura. Em outro computador, as senhas das contas são pedidas de novo.
+## Restore
+Builds a new profile in `MailFlow-restaurado-<date>`, next to the current one, from a temporary folder; only a complete profile gets the final name. The app starts using it the next time it opens, if the user confirms; the previous one stays intact and can be brought back.
+- Accepted paths: only `accounts/<uuid>/messages/YYYY/MM/<uuid>.eml`. Names inside the tar never become a path. Expansion limited by the sizes in the authenticated manifest.
+- Damaged pack: the other messages come back and the lost ones are counted. Damaged database or manifest: nothing is delivered.
+- Messages that were in the send queue come back as "uncertain", so they are not sent twice.
+- The search index is rebuilt the first time it opens. On another computer, account passwords are asked for again.
 
-## Sem o MailFlow
-Com `age` 1.3 ou mais novo e `zstd`: `age -d -i chave.txt packs/X.tar.zst.age | zstd -d | tar -x`. O formato é o mesmo, mas este comando ainda não foi testado com a ferramenta externa.
+## Without MailFlow
+With `age` 1.3 or newer and `zstd`: `age -d -i chave.txt packs/X.tar.zst.age | zstd -d | tar -x`. The format is the same, but this command has not been tested with the external tool yet.
 
-## Limites
-- Sem exportação em `.eml` aberto, sem restaurar só uma conta ou conversa.
-- Quem pode gravar na pasta pode apagar as cópias ou os pontos mais novos; o app mostra as datas, mas não impede.
-- A remoção no servidor exige que cada mensagem seja lida de volta do backup na mesma rodada, com a chave confirmada ([ADR 0022](adr/0022-politica-de-retencao.md)). Um perfil restaurado volta com ela desligada.
-- Dá para trazer de volta só uma conta ou conversa, sem trocar de perfil ([ADR 0023](adr/0023-exportar-e-restaurar-em-parte.md)).
+## Limits
+- No export to open `.eml`, no restoring just one account or conversation.
+- Whoever can write to the folder can delete the copies or the newest points; the app shows the dates but does not prevent it.
+- Server removal requires each message to be read back from the backup in the same round, with the key confirmed ([ADR 0022](adr/0022-retention-policy.md)). A restored profile comes back with it turned off.
+- You can bring back just one account or conversation, without switching profiles ([ADR 0023](adr/0023-export-and-partial-restore.md)).
