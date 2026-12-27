@@ -47,7 +47,8 @@
   let progress = $state<Record<string, SyncProgress>>({});
   let messages = $state<Record<string, { ok: boolean; text: string }>>({});
   let outgoing = $state<Record<string, OutgoingRow[]>>({});
-  let adding = $state(false);
+  /** A tela de conta nova está aberta. Fica em Configurações para o Voltar do Android fechar só ela. */
+  let { adding = $bindable(false) }: { adding?: boolean } = $props();
   let retention = $state<Record<string, RetentionView>>({});
   let folders = $state<Record<string, AccountFolders>>({});
   let folder = $state('');

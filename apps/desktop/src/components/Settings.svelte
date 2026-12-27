@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
   import {
     MAIL_CHANGE_EVENTS,
@@ -43,6 +43,7 @@
     recovery,
     accounts,
     attention,
+    open = $bindable(false),
   }: {
     settings: Settings;
     onsettings: (patch: Partial<Settings>) => void;
@@ -51,6 +52,8 @@
     /** Contas conectadas e se alguma precisa do usuário. */
     accounts: number;
     attention: boolean;
+    /** Só no Android: uma seção está aberta por cima da lista. */
+    open?: boolean;
   } = $props();
 
   const THEMES: [Theme, string][] = [
@@ -146,7 +149,8 @@
   let changing = $state(false);
 
   const used = $derived(storage ? storage.eml.bytes + storage.database_bytes : 0);
-  const menu = $derived((<[Section, IconName, string, string][]>[
+  type MenuEntry = [Section, IconName, string, string];
+  const menu = $derived((<MenuEntry[]>[
     ['accounts', 'mail', 'Contas', accounts === 0 ? 'Nenhuma conta conectada' : attention ? 'Uma conta precisa de você' : accounts === 1 ? '1 conta, tudo em dia' : `${accounts} contas, tudo em dia`],
     ['notices', 'bell', 'Avisos', background?.enabled ? 'A cada 15 minutos, mais ou menos' : 'Desligados'],
     ['look', 'theme', 'Aparência', `${PALETTES.find(([v]) => v === settings.palette)![1]}, ${THEMES.find(([v]) => v === settings.theme)![1].toLowerCase()}`],
@@ -161,8 +165,33 @@
 
   function go(s: Section) {
     section = s;
+    adding = false;
     if (body) body.scrollTop = 0;
+    if (ANDROID) {
+      open = true;
+      void tick().then(() => title?.focus());
+    }
   }
+
+  // No Android, a lista e a seção são duas telas: o foco segue a que aparece.
+  let title = $state<HTMLHeadingElement>();
+  let list = $state<HTMLElement>();
+  let adding = $state(false);
+  export function close() {
+    if (section === 'accounts' && adding) {
+      adding = false;
+      return;
+    }
+    open = false;
+    void tick().then(() => list?.querySelector<HTMLElement>(`[data-section="${section}"]`)?.focus());
+  }
+  const GROUPS: [string, Section[]][] = [
+    ['E-mail', ['accounts', 'notices']],
+    ['Suas mensagens', ['backup', 'devices', 'storage']],
+    ['Aplicativo', ['look', 'privacy', 'about']],
+  ];
+  const needsYou = (s: Section) =>
+    (s === 'accounts' && (attention || (ANDROID && accounts === 0))) || (s === 'backup' && backupAttention) || (s === 'devices' && !!sync?.state?.last_error);
 
   /** Partes da barra, em % do que está em uso mais o livre. */
   const share = (n: number) => `${storage ? (n / Math.max(1, used + (storage.free_bytes ?? 0))) * 100 : 0}%`;
@@ -297,21 +326,34 @@
   </svg>
 {/snippet}
 
+{#snippet entry([v, icon, name, state]: MenuEntry)}
+  <button data-section={v} aria-current={!ANDROID && section === v ? 'true' : undefined} onclick={() => go(v)}>
+    <Icon name={icon} size={ANDROID ? 24 : 20} /><span><b>{name}</b><small>{state}</small></span>
+    {#if needsYou(v)}<i class="dot" role="img" aria-label="Precisa de atenção"></i>{/if}
+    {#if ANDROID}<Icon name="right" size={20} />{/if}
+  </button>
+{/snippet}
+
 <section class="settings" aria-label="Configurações">
-  <nav class="sm" aria-label="Seções das configurações">
+  <nav class="sm" aria-label="Seções das configurações" bind:this={list}>
     <h1>Configurações</h1>
-    {#each menu as [v, icon, name, state] (v)}
-      <button aria-current={section === v ? 'true' : undefined} onclick={() => go(v)}>
-        <Icon name={icon} size={20} /><span><b>{name}</b><small>{state}</small></span>
-        {#if (v === 'accounts' && attention) || (v === 'backup' && backupAttention) || (v === 'devices' && sync?.state?.last_error)}<i class="dot" role="img" aria-label="Precisa de atenção"></i>{/if}
-      </button>
-    {/each}
+    {#if ANDROID}
+      {#each GROUPS as [group, items] (group)}
+        <h2>{group}</h2>
+        <div class="smg">
+          {#each items.map((s) => menu.find(([v]) => v === s)!) as item (item[0])}{@render entry(item)}{/each}
+        </div>
+      {/each}
+    {:else}
+      {#each menu as item (item[0])}{@render entry(item)}{/each}
+    {/if}
   </nav>
 
   <div class="sr"><div class="dragbar" data-drag></div>
+  {#if ANDROID}<header class="sbar"><h1 bind:this={title} tabindex="-1">{section === 'accounts' && adding ? 'Adicionar conta' : menu.find(([v]) => v === section)?.[2]}</h1></header>{/if}
   <div class="sb" bind:this={body}><div class="sc">
     {#if section === 'accounts'}
-      <Accounts />
+      <Accounts bind:adding />
     {:else if section === 'notices'}
       <header class="sh"><div><h2>Avisos</h2><p>Receba mensagens também com o MailFlow fechado.</p></div>
         {#if background}<button class="rb" class:pri={!background.enabled} onclick={() => void setBackground(!background?.enabled)}>{background.enabled ? 'Desligar' : 'Ligar avisos'}</button>{/if}</header>

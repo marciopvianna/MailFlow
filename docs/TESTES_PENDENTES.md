@@ -43,6 +43,7 @@ Em Configurações, Dispositivos.
 | Feito | Teste | O que deve acontecer |
 |---|---|---|
 | [ ] | Instalar a 0.2.0 por cima da 0.1.2 | Os dados continuam lá. Vindo da 0.1.0 ou 0.1.1, é preciso desinstalar antes |
+| [ ] | Abrir cada item das Configurações e voltar pelo gesto ou botão do Android (depois da 0.2.0) | Volta para a lista de grupos, sem fechar o app |
 | [ ] | Conectar uma conta, ler, responder com anexo | Funciona como no computador |
 | [ ] | Ligar os Avisos, fechar o app e esperar uma mensagem | O aviso chega. O Android pode demorar mais de 15 minutos |
 | [ ] | Deixar um dia inteiro com os Avisos ligados | O gasto de bateria não chama atenção |

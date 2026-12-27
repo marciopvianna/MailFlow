@@ -420,8 +420,10 @@
   let drawer = $state(false);
   let contactOpen = $state(false);
   let contactsRef = $state<{ close: () => void }>();
+  let settingsOpen = $state(false);
+  let settingsRef = $state<{ close: () => void }>();
   const detail = $derived(
-    (view === 'conv' && (!!writing || !!conversation)) || (view === 'agenda' && !!conversation) || (view === 'contacts' && contactOpen),
+    (view === 'conv' && (!!writing || !!conversation)) || (view === 'agenda' && !!conversation) || (view === 'contacts' && contactOpen) || (view === 'settings' && settingsOpen),
   );
   const layer = $derived(ANDROID && (drawer || detail));
   let pushed = false;
@@ -442,6 +444,7 @@
     else {
       await flushDrafts().catch(() => {});
       if (view === 'contacts') contactsRef?.close();
+      else if (view === 'settings') settingsRef?.close();
       else if (writing) writing = null;
       else conversation = null;
     }
@@ -451,6 +454,7 @@
 
   function nav(v: View, f: number | null) {
     drawer = false;
+    settingsOpen = false;
     // Voltar de outra tela mantém o que a lista mostrava. Dentro de Conversas,
     // o botão volta a todas as pastas; o filtro continua.
     if (v === 'conv' && (f !== null || view === 'conv')) {
@@ -660,7 +664,7 @@
           onwrite={(c) => write(`${formatAddress(c.name, c.address)}, `)}
         />
       {:else if view === 'settings'}
-        <Settings {settings} onsettings={patchSettings} {recovery} accounts={mail.count} attention={mail.error} />
+        <Settings bind:this={settingsRef} bind:open={settingsOpen} {settings} onsettings={patchSettings} {recovery} accounts={mail.count} attention={mail.error} />
       {:else}
         <Agenda
           bind:mode={agendaMode}

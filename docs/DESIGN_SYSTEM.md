@@ -71,7 +71,7 @@ Temas: `light`, `dark`, `system` via `color-scheme` + `light-dark()` no elemento
 ```
 - Faixa recolhível para trilho de ícones (64 px); recolhida ou não, as pastas também ficam no menu do título da lista. O filtro é um botão dentro da busca, que mostra o nome e um X quando está em uso.
 - Sem a barra do sistema: minimizar, maximizar e fechar (46×34 px) no canto superior direito. Os cabeçalhos arrastam a janela.
-- Configurações: lista de seções de 290 px com o estado de cada uma; conteúdo de até 680 px em linhas (nome, valor, ação sublinhada) com um editor por vez.
+- Configurações: lista de seções de 290 px com o estado de cada uma; conteúdo de até 680 px em linhas (nome, valor, ação sublinhada) com um editor por vez. No Android, lista em três grupos (E-mail, Suas mensagens, Aplicativo) de linhas de 64 px, e cada seção abre em tela própria com o nome na barra.
 - Densidade: compacta (6 px), normal (10 px), confortável (15 px) de respiro vertical.
 
 ## Componentes

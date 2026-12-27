@@ -4,6 +4,10 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As notas de cada versão estão em [docs/releases](docs/releases/).
 
+## Ainda não publicado
+
+- Android: Configurações virou uma lista em grupos, com a situação de cada item. Cada um abre em tela própria, e o Voltar retorna à lista.
+
 ## 0.2.0 (2026-12-26)
 
 - Corrigido: mensagens de contas POP3 eram baixadas, mas não apareciam nas conversas.

@@ -622,11 +622,22 @@ textarea.fi { resize: none; }
 .app[data-android] .frow .ib { opacity: 1; }
 .app[data-android] .m { max-width: 88%; }
 .app[data-android] .toast { left: 14px; right: 14px; max-width: none; }
-.app[data-android] .settings { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
-.app[data-android] .sm { border-right: 0; border-bottom: 1px solid var(--mf-line); display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px; }
-.app[data-android] .sm h1 { flex-basis: 100%; padding-top: 14px; padding-bottom: 6px; }
-.app[data-android] .sm button { width: auto; min-height: 40px; padding: 4px 12px; gap: 8px; border: 1px solid var(--mf-line); border-radius: 8px; }
-.app[data-android] .sm small { display: none; }
+.app[data-android] .settings { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.app[data-android][data-pane="detail"] .sm, .app[data-android][data-pane="list"] .sr { display: none; }
+.app[data-android] .sm { border-right: 0; padding: 0 12px 24px; background: light-dark(var(--mf-desk), var(--mf-paper)); }
+.app[data-android] .sm h1 { padding: 14px 0 6px 42px; }
+.app[data-android] .sm h2 { margin: 16px 0 6px; padding: 0 14px; font-size: 14px; font-weight: 700; color: var(--mf-ink-2); }
+.app[data-android] .smg { display: grid; gap: 2px; border-radius: 14px; overflow: hidden; }
+.app[data-android] .sm button { gap: 14px; padding: 8px 14px; border-radius: 4px; background: var(--mf-received); }
+.app[data-android] .sm button:active { background: var(--mf-selected); }
+.app[data-android] .sm button:focus-visible { outline-offset: -2px; }
+.app[data-android] .sm button > svg { flex: none; }
+.app[data-android] .sm button > svg:last-child { color: var(--mf-ink-2); }
+.app[data-android] .sbar { flex: none; padding: 0 16px 0 54px; border-bottom: 1px solid var(--mf-line); }
+.app[data-android] .sbar h1 { margin: 0; line-height: 61px; font-size: 22px; font-weight: 800; letter-spacing: -.015em; outline: 0; }
+.app[data-android] .sh { flex-direction: column; }
+.app[data-android] .sh h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* o nome já está na barra */
+.app[data-android] .sh p { margin: 0; }
 .app[data-android] .sb { padding: 18px 16px 40px; }
 .app[data-android] .rw { grid-template-columns: minmax(0, 1fr) auto; }
 .app[data-android] .rl { grid-column: 1 / -1; }

@@ -111,6 +111,7 @@ Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-1
 | 6.5 | Apagar cópias de anexos que nenhum rascunho usa | P2 | P | Feito |
 | 6.6 | Importar, exportar e backup em pasta pelo celular | P2 | M | Não feito: depende do seletor de pastas do Android |
 | 6.7 | Uso num celular de verdade, com a sincronização entre ele e o computador | P0 | P | **Pendente do usuário** |
+| 6.8 | Configurações em lista de grupos. Escolha do usuário entre três mockups, em 2026-12-26 | P1 | P | Feito; testado no app do Windows em tamanho de celular, falta no aparelho |
 
 ## Fase 7 — Release (iniciada em 2026-12-26 por autorização do usuário, sem os gates)
 

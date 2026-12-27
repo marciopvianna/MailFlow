@@ -1,6 +1,7 @@
 <script lang="ts">
   // Conectar uma conta: provedor, quem é você e a senha. Servidores só em "Outro".
   import Icon from '../lib/Icon.svelte';
+  import { ANDROID } from '../lib/platform';
   import ServerFields from './ServerFields.svelte';
   import { errorMessage, mailAccountAdd, mailAccountCheck, mailErrorText, type AccountSettings } from '../lib/api';
   import { applyProvider, blankAccount, withUsernames, type Provider } from '../lib/providers';
@@ -45,7 +46,7 @@
   }
 </script>
 
-<button type="button" class="back" onclick={onclose}><Icon name="left" size={17} />Contas</button>
+{#if !ANDROID}<button type="button" class="back" onclick={onclose}><Icon name="left" size={17} />Contas</button>{/if}
 <header class="sh"><div><h2>Adicionar conta</h2><p>Escolha o provedor e o resto vem preenchido.</p></div></header>
 
 <form onsubmit={(e) => { e.preventDefault(); void connect(); }}>
