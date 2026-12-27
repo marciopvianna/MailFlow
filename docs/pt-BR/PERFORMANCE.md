@@ -195,6 +195,36 @@ Executável release da 0.4.0, mesmo método, computador e dados sintéticos, tr�
 
 O inglês usou de 1,5 a 2,1 MB a mais que o português, que não precisa de dicionário. A diferença é menor que a variação entre execuções. O instalador do Windows foi de 6,27 para 6,33 MB. O cenário `large` e o espanhol não foram medidos nesta versão.
 
+## Processo gráfico do WebView (item 4.9, 2026-12-27)
+
+A redução que faltava decidir era `--disable-gpu`: o WebView deixa de usar a placa de vídeo e desenha pela CPU. O roteiro ganhou uma etapa de fluidez, depois do repouso: 5 s de rolagem contínua da lista e 5 s abrindo e fechando a Agenda ampliada, a cada 60 quadros. "Lento" é um intervalo acima de 25 ms entre quadros. Arquivos brutos: [140009](../../benchmarks/results/windows-20261227-140009-summary.csv), [140350](../../benchmarks/results/windows-20261227-140350-summary.csv), [140731](../../benchmarks/results/windows-20261227-140731-summary.csv), [141151](../../benchmarks/results/windows-20261227-141151-summary.csv), [141442](../../benchmarks/results/windows-20261227-141442-summary.csv).
+
+**Uso comum:** cenário `small`, janela de 1280×800, 12 núcleos lógicos, três execuções de cada. Mediana (faixa).
+
+| Medida | Atual | `--disable-gpu` | `--enable-low-end-device-mode` |
+|---|---|---|---|
+| Ocioso | 121,2 MB (119,9–121,4) | **102,1 MB** (100,5–103,7) | 121,4 MB (119,8–122,2) |
+| Pico | 143,1 MB (141,7–144,6) | **121,0 MB** (121,0–123,1) | 144,9 MB (144,4–146,5) |
+| CPU na rolagem | 2,8 % | 5,3 % | 5,6 % |
+| CPU na Agenda | 3,3 % | 6,8 % | 4,0 % |
+| Quadros lentos | 0 | 0 | 0 |
+
+**Caso difícil:** cenário `standard`, janela maximizada em 3440×1440, app limitado a 2 núcleos lógicos, duas execuções de cada (os dois valores).
+
+| Medida | Atual | `--disable-gpu` |
+|---|---|---|
+| Ocioso | 133,0 e 134,4 MB | 122,6 e 131,7 MB |
+| Pico | 163,5 e 170,5 MB | 158,8 e **202,9 MB** |
+| CPU na rolagem | 7,1 e 7,2 % | 9,4 e 10,2 % |
+| Quadros lentos na rolagem | 0 e 0 | 0 e 0 |
+| Quadros lentos na Agenda | 0 de 640 e 0 de 641 | **50 de 432 e 48 de 437** |
+
+A CPU é a parte dos 12 núcleos; com o limite de 2 núcleos, o máximo possível é 16,7 %.
+
+Leitura: numa janela comum a economia é de cerca de 19 MB em repouso e 22 MB no pico, sem perda visível. Numa janela muito grande em computador fraco, a economia cai para 1 a 12 MB, a animação da Agenda engasga e um dos picos foi maior. O modo de pouca memória não ajuda e fica descartado. **Decisão do usuário pendente.**
+
+Limites: um só computador, com placa de vídeo dedicada; o limite de núcleos imita um computador fraco, mas não um lento. Consumo de bateria, vídeo integrado e e-mails com HTML pesado não foram medidos.
+
 ## Consultas SQLite
 
 [`mailflow-sqlbench`](../../crates/mailflow-storage/src/bin/mailflow-sqlbench.rs), em release, 50 execuções por consulta depois de um aquecimento. Saídas completas: [50k](../../benchmarks/results/sqlbench-50k-20261218.txt) e [100k](../../benchmarks/results/sqlbench-100k-20261218.txt).
@@ -238,7 +268,6 @@ Medição avulsa de 2026-12-24, em contêiner Ubuntu 24.04 com tela virtual e de
 - Início a frio.
 - Execução de 24 h.
 - I/O e disco durante a rolagem.
-- Fluidez (tempo de quadro) e CPU durante a rolagem.
 - Bandeja do sistema.
 - Instalador.
 - Renderização de HTML de e-mail.

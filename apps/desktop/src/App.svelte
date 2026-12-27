@@ -551,6 +551,8 @@
         void runBench({
           hasData: (dataset?.conversations ?? 0) > 0,
           scrollList: async (rows) => listRef?.scrollThrough(rows),
+          scrollStep: (px) => listRef?.scrollStep(px),
+          setAgendaWide: (w) => (wide = w),
           // Conversa 1 é sempre a "Projeto Aurora" do gerador (a maior, 500 mensagens).
           openBigConversation: async () => {
             await openConversation(1);

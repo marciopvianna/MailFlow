@@ -30,7 +30,12 @@ param(
   [int]$Runs = 3,
   [int]$SampleMs = 500,
   [int]$TimeoutSec = 180,
-  [string]$OutDir = ''
+  [string]$OutDir = '',
+  # Argumentos extras do WebView2, só para comparar opções (ex.: --disable-gpu).
+  [string]$BrowserArgs = '',
+  # Limita o app a N núcleos lógicos, para simular um computador fraco (0 = todos).
+  [int]$LimitCores = 0,
+  [switch]$Maximize
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,6 +50,7 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $samplesCsv = Join-Path $OutDir "windows-$stamp-samples.csv"
 $summaryCsv = Join-Path $OutDir "windows-$stamp-summary.csv"
 $cores = [Environment]::ProcessorCount
+if ($Maximize) { Add-Type -Namespace Bench -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int n);' }
 
 $config = @{
   empty    = @{ NoSeed = $true;  Accounts = 3; Messages = 0 }
@@ -53,8 +59,10 @@ $config = @{
   large    = @{ NoSeed = $false; Accounts = 3; Messages = 100000 }
 }
 
+# Tipo de cada processo do WebView2 (renderer, gpu-process, utility...).
+$procType = @{}
 function Get-Tree([int]$rootId) {
-  $all = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name
+  $all = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine
   $ids = [System.Collections.Generic.HashSet[int]]::new()
   [void]$ids.Add($rootId)
   $grew = $true
@@ -66,20 +74,31 @@ function Get-Tree([int]$rootId) {
       }
     }
   }
+  foreach ($p in $all) {
+    if (-not $ids.Contains([int]$p.ProcessId)) { continue }
+    $t = 'navegador'
+    if ($p.Name -like 'mailflow*') { $t = 'mailflow' }
+    elseif ($p.CommandLine -match '--type=([a-z-]+)') { $t = $Matches[1] }
+    $script:procType[[int]$p.ProcessId] = $t
+    if ($BrowserArgs -and $t -eq 'navegador' -and $p.CommandLine -notlike "*$BrowserArgs*") { throw 'O WebView2 não recebeu os argumentos extras.' }
+  }
   return , @($ids)
 }
 
 function Get-Sample([int[]]$ids) {
   $filter = ($ids | ForEach-Object { "IDProcess=$_" }) -join ' OR '
   $perf = Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter $filter -Property IDProcess, WorkingSetPrivate, PrivateBytes
-  $ws = 0L; $priv = 0L
-  foreach ($p in $perf) { $ws += [int64]$p.WorkingSetPrivate; $priv += [int64]$p.PrivateBytes }
+  $ws = 0L; $priv = 0L; $by = @{}
+  foreach ($p in $perf) {
+    $ws += [int64]$p.WorkingSetPrivate; $priv += [int64]$p.PrivateBytes
+    $by[[string]$procType[[int]$p.IDProcess]] += [int64]$p.WorkingSetPrivate
+  }
   $cpu = 0.0
   foreach ($id in $ids) {
     $gp = Get-Process -Id $id -ErrorAction SilentlyContinue
     if ($gp) { $cpu += $gp.TotalProcessorTime.TotalMilliseconds }
   }
-  [pscustomobject]@{ Ws = $ws; Priv = $priv; Cpu = $cpu; Count = @($perf).Count }
+  [pscustomobject]@{ Ws = $ws; Priv = $priv; Cpu = $cpu; Count = @($perf).Count; By = $by }
 }
 
 function Read-Marks([string]$file) {
@@ -108,8 +127,13 @@ function Invoke-Run([string]$name, [hashtable]$cfg, [string]$dataDir, [int]$run,
   $env:MAILFLOW_SEED_MESSAGES = "$($cfg.Messages)"
   if ($cfg.NoSeed) { $env:MAILFLOW_NO_SEED = '1' } else { Remove-Item Env:MAILFLOW_NO_SEED -ErrorAction SilentlyContinue }
 
+  if ($BrowserArgs) { $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $BrowserArgs }
+
   $launchUnix = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   $proc = Start-Process -FilePath $Exe -PassThru
+  # Os processos do WebView2 nascem depois e herdam o limite.
+  if ($LimitCores -gt 0) { $proc.ProcessorAffinity = [IntPtr][int64]([math]::Pow(2, $LimitCores) - 1) }
+  $maximized = -not $Maximize
   $samples = New-Object System.Collections.Generic.List[object]
   $tree = @($proc.Id); $lastTree = [DateTime]::MinValue
   $deadline = (Get-Date).AddSeconds($TimeoutSec)
@@ -119,8 +143,11 @@ function Invoke-Run([string]$name, [hashtable]$cfg, [string]$dataDir, [int]$run,
       if (((Get-Date) - $lastTree).TotalSeconds -ge 2) { $tree = Get-Tree $proc.Id; $lastTree = Get-Date }
       $s = Get-Sample $tree
       $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-      $samples.Add([pscustomobject]@{ Unix = $now; Ws = $s.Ws; Priv = $s.Priv; Cpu = $s.Cpu; Count = $s.Count })
+      $samples.Add([pscustomobject]@{ Unix = $now; Ws = $s.Ws; Priv = $s.Priv; Cpu = $s.Cpu; Count = $s.Count; By = $s.By })
       $marks = Read-Marks $marksFile
+      if (-not $maximized -and $marks.ContainsKey('ui_ready')) {
+        $proc.Refresh(); [void][Bench.Win]::ShowWindow($proc.MainWindowHandle, 3); $maximized = $true
+      }
       if ($marks.ContainsKey('done')) { break }
       Start-Sleep -Milliseconds $SampleMs
     }
@@ -132,9 +159,9 @@ function Invoke-Run([string]$name, [hashtable]$cfg, [string]$dataDir, [int]$run,
   if (-not $measure) { return $null }
 
   # Fase de cada amostra = última marca anterior a ela.
-  $order = 'ui_ready', 'list_scrolled', 'conv_opened', 'conv_fully_loaded', 'search_done', 'agenda_wide', 'idle_start', 'done'
+  $order = 'ui_ready', 'list_scrolled', 'conv_opened', 'conv_fully_loaded', 'search_done', 'agenda_wide', 'idle_start', 'idle_end', 'done'
   # Cada trecho leva o nome da marca que o abriu; o app segura 1,5 s após cada marca.
-  $phaseName = @{ ui_ready = 'navegação'; list_scrolled = 'lista rolada'; conv_opened = 'conversa aberta'; conv_fully_loaded = 'conversa inteira'; search_done = 'busca'; agenda_wide = 'agenda'; idle_start = 'ocioso'; done = 'fim' }
+  $phaseName = @{ ui_ready = 'navegação'; list_scrolled = 'lista rolada'; conv_opened = 'conversa aberta'; conv_fully_loaded = 'conversa inteira'; search_done = 'busca'; agenda_wide = 'agenda'; idle_start = 'ocioso'; idle_end = 'fluidez'; done = 'fim' }
   foreach ($s in $samples) {
     $ph = 'início'
     foreach ($k in $order) { if ($marks.ContainsKey($k) -and $s.Unix -ge $marks[$k].Unix) { $ph = $phaseName[$k] } }
@@ -144,7 +171,18 @@ function Invoke-Run([string]$name, [hashtable]$cfg, [string]$dataDir, [int]$run,
   }
 
   $idleFrom = $marks['idle_start'].Unix + 10000
-  $idle = @($samples | Where-Object { $_.Unix -ge $idleFrom -and $_.Unix -le $marks['done'].Unix })
+  $idle = @($samples | Where-Object { $_.Unix -ge $idleFrom -and $_.Unix -le $marks['idle_end'].Unix })
+  $idleBy = { param($t) [math]::Round((Get-Median ([double[]]($idle | ForEach-Object { [double]$_.By[$t] }))) / 1MB, 1) }
+  # Fluidez: quadros, mediana, p95 (ms) e quadros acima de 25 ms; CPU de todos os processos no trecho.
+  $fluid = @{}
+  foreach ($k in 'fluid_list', 'fluid_agenda') {
+    $f = $marks.Keys | Where-Object { $_ -match "^${k}_f_(\d+)_(\d+)_(\d+)_(\d+)$" } | Select-Object -First 1
+    if (-not $f) { $fluid[$k] = ''; $fluid["${k}_cpu"] = ''; continue }
+    $v = ($f -replace "^${k}_f_", '') -split '_'
+    $fluid[$k] = '{0} quadros; {1}; {2}; {3} lentos' -f $v[0], ($v[1] / 10), ($v[2] / 10), $v[3]
+    $x = @($samples | Where-Object { $_.Unix -ge $marks["${k}_start"].Unix -and $_.Unix -le $marks["${k}_end"].Unix })
+    $fluid["${k}_cpu"] = if ($x.Count -ge 2) { [math]::Round(100.0 * ($x[-1].Cpu - $x[0].Cpu) / (($x[-1].Unix - $x[0].Unix) * $cores), 1) } else { '' }
+  }
   $idleCpu = [double]::NaN
   if ($idle.Count -ge 2) {
     $dt = $idle[-1].Unix - $idle[0].Unix
@@ -156,7 +194,7 @@ function Invoke-Run([string]$name, [hashtable]$cfg, [string]$dataDir, [int]$run,
     run               = $run
     startup_ms        = [math]::Round($marks['ui_ready'].Ms)
     launch_to_ui_ms   = $marks['ui_ready'].Unix - $launchUnix
-    peak_mb           = [math]::Round(($samples | Measure-Object Ws -Maximum).Maximum / 1MB, 1)
+    peak_mb           = [math]::Round(($samples | Where-Object { $_.Phase -ne 'fluidez' } | Measure-Object Ws -Maximum).Maximum / 1MB, 1)
     idle_median_mb    = [math]::Round((Get-Median ([double[]]($idle | ForEach-Object { $_.Ws }))) / 1MB, 1)
     idle_cpu_pct      = [math]::Round($idleCpu, 2)
     peak_startup_mb   = [math]::Round((& $peakBy 'início'), 1)
@@ -165,6 +203,16 @@ function Invoke-Run([string]$name, [hashtable]$cfg, [string]$dataDir, [int]$run,
     peak_search_mb    = [math]::Round((& $peakBy 'busca'), 1)
     peak_agenda_mb    = [math]::Round((& $peakBy 'agenda'), 1)
     max_private_mb    = [math]::Round(($samples | Measure-Object Priv -Maximum).Maximum / 1MB, 1)
+    idle_renderer_mb  = & $idleBy 'renderer'
+    idle_gpu_mb       = & $idleBy 'gpu-process'
+    idle_browser_mb   = & $idleBy 'navegador'
+    idle_app_mb       = & $idleBy 'mailflow'
+    peak_fluid_mb     = [math]::Round((& $peakBy 'fluidez'), 1)
+    fluid_list        = $fluid['fluid_list']
+    fluid_list_cpu    = $fluid['fluid_list_cpu']
+    fluid_agenda      = $fluid['fluid_agenda']
+    fluid_agenda_cpu  = $fluid['fluid_agenda_cpu']
+    browser_args      = $BrowserArgs
     processes         = ($samples | Measure-Object Count -Maximum).Maximum
     list_scroll_ms    = if ($marks.ContainsKey('list_scrolled')) { [math]::Round($marks['list_scrolled'].Ms - $marks['ui_ready'].Ms - 3000) } else { '' }
     conv_load_all_ms  = if ($marks.ContainsKey('conv_fully_loaded')) { [math]::Round($marks['conv_fully_loaded'].Ms - $marks['conv_opened'].Ms - 1500) } else { '' }

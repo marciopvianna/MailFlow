@@ -195,6 +195,36 @@ Release executable of 0.4.0, same method, computer and synthetic data, three run
 
 English used 1.5 to 2.1 MB more than Portuguese, which needs no dictionary. The difference is smaller than the variation between runs. The Windows installer went from 6.27 to 6.33 MB. The `large` scenario and Spanish were not measured in this version.
 
+## WebView graphics process (item 4.9, 2026-12-27)
+
+The reduction still to be decided was `--disable-gpu`: the WebView stops using the graphics card and draws on the CPU. The script gained a smoothness step, after the idle period: 5 s of continuous list scrolling and 5 s opening and closing the enlarged Calendar, every 60 frames. "Slow" is a gap above 25 ms between frames. Raw files: [140009](../benchmarks/results/windows-20261227-140009-summary.csv), [140350](../benchmarks/results/windows-20261227-140350-summary.csv), [140731](../benchmarks/results/windows-20261227-140731-summary.csv), [141151](../benchmarks/results/windows-20261227-141151-summary.csv), [141442](../benchmarks/results/windows-20261227-141442-summary.csv).
+
+**Common use:** `small` scenario, 1280×800 window, 12 logical cores, three runs of each. Median (range).
+
+| Measurement | Current | `--disable-gpu` | `--enable-low-end-device-mode` |
+|---|---|---|---|
+| Idle | 121.2 MB (119.9–121.4) | **102.1 MB** (100.5–103.7) | 121.4 MB (119.8–122.2) |
+| Peak | 143.1 MB (141.7–144.6) | **121.0 MB** (121.0–123.1) | 144.9 MB (144.4–146.5) |
+| CPU while scrolling | 2.8% | 5.3% | 5.6% |
+| CPU in the Calendar | 3.3% | 6.8% | 4.0% |
+| Slow frames | 0 | 0 | 0 |
+
+**Hard case:** `standard` scenario, window maximized at 3440×1440, app limited to 2 logical cores, two runs of each (both values).
+
+| Measurement | Current | `--disable-gpu` |
+|---|---|---|
+| Idle | 133.0 and 134.4 MB | 122.6 and 131.7 MB |
+| Peak | 163.5 and 170.5 MB | 158.8 and **202.9 MB** |
+| CPU while scrolling | 7.1 and 7.2% | 9.4 and 10.2% |
+| Slow frames while scrolling | 0 and 0 | 0 and 0 |
+| Slow frames in the Calendar | 0 of 640 and 0 of 641 | **50 of 432 and 48 of 437** |
+
+CPU is the share of the 12 cores; with the 2-core limit, the maximum possible is 16.7%.
+
+Reading: in a common window the saving is about 19 MB idle and 22 MB at peak, with no visible loss. In a very large window on a weak computer, the saving drops to between 1 and 12 MB, the Calendar animation stutters and one of the peaks was higher. The low-memory mode does not help and is discarded. **User decision pending.**
+
+Limits: a single computer, with a dedicated graphics card; the core limit imitates a weak computer, not a slow one. Battery use, integrated graphics and emails with heavy HTML were not measured.
+
 ## SQLite queries
 
 [`mailflow-sqlbench`](../crates/mailflow-storage/src/bin/mailflow-sqlbench.rs), in release, 50 runs per query after a warm-up. Full outputs: [50k](../benchmarks/results/sqlbench-50k-20261218.txt) and [100k](../benchmarks/results/sqlbench-100k-20261218.txt).
@@ -238,7 +268,6 @@ Single measurement on 2026-12-24, in an Ubuntu 24.04 container with a virtual di
 - Cold start.
 - 24 h run.
 - I/O and disk during scrolling.
-- Smoothness (frame time) and CPU during scrolling.
 - System tray.
 - Installer.
 - Email HTML rendering.

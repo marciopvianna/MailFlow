@@ -1,0 +1,271 @@
+﻿scenario,run,t_ms,phase,ws_private_mb,private_bytes_mb,processes
+small,1,96,início,3.2,4.3,1
+small,1,667,navegação,4.5,5.9,1
+small,1,1222,navegação,4.5,5.9,1
+small,1,1788,navegação,4.5,5.9,1
+small,1,2414,navegação,81.5,200.3,7
+small,1,2998,navegação,81.5,200.1,7
+small,1,3594,lista rolada,93.8,227.4,7
+small,1,4187,lista rolada,93.8,227.4,7
+small,1,4804,lista rolada,93.7,227.2,7
+small,1,5392,conversa aberta,96.4,229.8,7
+small,1,5974,conversa aberta,96.4,229.8,7
+small,1,6562,conversa aberta,94.8,226.8,7
+small,1,7183,conversa inteira,115.3,248.1,7
+small,1,7765,conversa inteira,115.1,247.9,7
+small,1,8347,busca,115.5,248.2,7
+small,1,8942,busca,119.4,251.7,7
+small,1,9556,busca,118.9,251.2,7
+small,1,10161,busca,141.8,364.2,7
+small,1,10751,agenda,144.6,367.7,7
+small,1,11338,agenda,144.0,367.1,7
+small,1,11952,agenda,142.1,363.8,7
+small,1,12536,ocioso,126.7,368.9,7
+small,1,13117,ocioso,127.1,369.2,7
+small,1,13697,ocioso,126.7,368.3,7
+small,1,14330,ocioso,125.2,365.9,7
+small,1,14915,ocioso,125.2,365.6,7
+small,1,15496,ocioso,125.0,351.7,7
+small,1,16077,ocioso,125.0,351.7,7
+small,1,16714,ocioso,125.0,351.6,7
+small,1,17301,ocioso,124.9,351.6,7
+small,1,17883,ocioso,124.9,351.5,7
+small,1,18472,ocioso,124.5,347.7,7
+small,1,19087,ocioso,124.3,347.5,7
+small,1,19679,ocioso,124.3,347.5,7
+small,1,20265,ocioso,124.2,347.4,7
+small,1,20850,ocioso,124.2,347.4,7
+small,1,21481,ocioso,124.2,347.4,7
+small,1,22076,ocioso,124.2,347.4,7
+small,1,22669,ocioso,124.2,347.4,7
+small,1,23261,ocioso,124.2,347.4,7
+small,1,23879,ocioso,124.2,347.4,7
+small,1,24467,ocioso,124.2,347.4,7
+small,1,25052,ocioso,124.2,347.4,7
+small,1,25649,ocioso,124.2,347.4,7
+small,1,26279,ocioso,124.2,347.4,7
+small,1,26864,ocioso,124.2,347.4,7
+small,1,27455,ocioso,124.2,347.4,7
+small,1,28037,ocioso,124.2,347.4,7
+small,1,28664,ocioso,124.2,347.4,7
+small,1,29259,ocioso,124.2,347.4,7
+small,1,29853,ocioso,124.2,347.4,7
+small,1,30448,ocioso,121.4,343.8,7
+small,1,31077,ocioso,121.5,343.8,7
+small,1,31669,ocioso,121.5,343.8,7
+small,1,32264,ocioso,121.5,343.8,7
+small,1,32845,ocioso,121.4,343.6,7
+small,1,33465,ocioso,121.4,343.6,7
+small,1,34053,ocioso,121.4,343.6,7
+small,1,34639,ocioso,121.4,343.6,7
+small,1,35218,ocioso,121.4,343.6,7
+small,1,35847,ocioso,121.4,343.6,7
+small,1,36429,ocioso,121.4,343.6,7
+small,1,37010,ocioso,121.4,343.6,7
+small,1,37593,ocioso,121.4,343.6,7
+small,1,38209,ocioso,121.4,343.6,7
+small,1,38800,ocioso,121.4,343.6,7
+small,1,39385,ocioso,121.4,343.6,7
+small,1,39980,ocioso,121.4,343.6,7
+small,1,40604,ocioso,121.4,343.6,7
+small,1,41199,ocioso,121.4,343.6,7
+small,1,41789,ocioso,121.4,343.6,7
+small,1,42376,fluidez,123.6,346.0,7
+small,1,43020,fluidez,125.1,347.5,7
+small,1,43617,fluidez,124.8,348.1,7
+small,1,44219,fluidez,126.6,349.8,7
+small,1,44828,fluidez,126.4,349.4,7
+small,1,45469,fluidez,126.2,272.6,7
+small,1,46055,fluidez,125.0,252.5,7
+small,1,46657,fluidez,123.7,250.9,7
+small,1,47262,fluidez,126.1,253.5,7
+small,1,47875,fluidez,127.7,348.6,7
+small,1,48460,fluidez,127.9,368.7,7
+small,1,49047,fluidez,130.5,371.8,7
+small,1,49657,fluidez,127.1,370.0,7
+small,1,50290,fluidez,129.4,373.9,7
+small,1,50887,fluidez,130.0,374.9,7
+small,1,51482,fluidez,129.7,374.8,7
+small,1,52073,fluidez,128.1,372.7,7
+small,1,52700,fluidez,130.5,375.8,7
+small,1,53285,fim,129.9,374.7,7
+small,2,98,início,3.2,4.3,1
+small,2,671,navegação,4.5,5.9,1
+small,2,1233,navegação,4.5,5.9,1
+small,2,1793,navegação,4.5,5.9,1
+small,2,2424,navegação,81.6,203.8,7
+small,2,3015,navegação,81.5,203.5,7
+small,2,3607,lista rolada,94.2,226.6,7
+small,2,4192,lista rolada,94.3,226.6,7
+small,2,4819,lista rolada,94.3,226.6,7
+small,2,5413,conversa aberta,97.0,229.1,7
+small,2,5994,conversa aberta,97.0,229.1,7
+small,2,6580,conversa aberta,96.0,226.6,7
+small,2,7190,conversa inteira,115.7,246.4,7
+small,2,7772,conversa inteira,115.5,246.1,7
+small,2,8360,conversa inteira,115.5,246.1,7
+small,2,8951,busca,119.7,250.4,7
+small,2,9563,busca,119.5,250.1,7
+small,2,10150,busca,139.2,350.2,7
+small,2,10738,agenda,143.1,356.6,7
+small,2,11317,agenda,142.8,356.0,7
+small,2,11935,agenda,141.2,353.2,7
+small,2,12533,ocioso,139.6,384.4,7
+small,2,13124,ocioso,126.5,371.9,7
+small,2,13707,ocioso,126.2,371.4,7
+small,2,14336,ocioso,124.7,369.0,7
+small,2,14932,ocioso,124.7,369.0,7
+small,2,15523,ocioso,124.4,360.3,7
+small,2,16117,ocioso,124.5,350.0,7
+small,2,16739,ocioso,124.2,349.8,7
+small,2,17330,ocioso,124.2,349.8,7
+small,2,17919,ocioso,124.2,349.8,7
+small,2,18508,ocioso,123.8,349.4,7
+small,2,19130,ocioso,123.8,349.3,7
+small,2,19712,ocioso,123.8,349.3,7
+small,2,20296,ocioso,123.8,349.4,7
+small,2,20886,ocioso,123.8,349.4,7
+small,2,21509,ocioso,123.8,349.4,7
+small,2,22101,ocioso,123.8,349.4,7
+small,2,22689,ocioso,123.8,349.4,7
+small,2,23285,ocioso,123.8,349.4,7
+small,2,23907,ocioso,123.8,349.4,7
+small,2,24506,ocioso,123.8,349.4,7
+small,2,25093,ocioso,123.8,349.4,7
+small,2,25676,ocioso,123.8,349.4,7
+small,2,26305,ocioso,123.8,349.4,7
+small,2,26897,ocioso,123.8,349.4,7
+small,2,27482,ocioso,123.8,349.4,7
+small,2,28074,ocioso,123.8,349.4,7
+small,2,28689,ocioso,123.8,349.4,7
+small,2,29278,ocioso,123.8,349.4,7
+small,2,29858,ocioso,123.8,349.4,7
+small,2,30448,ocioso,124.4,350.3,7
+small,2,31068,ocioso,121.3,346.1,7
+small,2,31661,ocioso,121.3,346.1,7
+small,2,32253,ocioso,121.3,346.1,7
+small,2,32847,ocioso,121.2,345.9,7
+small,2,33473,ocioso,121.2,345.9,7
+small,2,34055,ocioso,121.2,345.9,7
+small,2,34648,ocioso,121.2,345.9,7
+small,2,35227,ocioso,121.2,345.9,7
+small,2,35846,ocioso,121.2,345.9,7
+small,2,36432,ocioso,121.2,345.9,7
+small,2,37011,ocioso,121.2,345.9,7
+small,2,37605,ocioso,121.2,345.9,7
+small,2,38234,ocioso,121.2,345.9,7
+small,2,38818,ocioso,121.2,345.9,7
+small,2,39399,ocioso,121.2,345.9,7
+small,2,39993,ocioso,121.2,345.9,7
+small,2,40616,ocioso,121.2,345.9,7
+small,2,41206,ocioso,121.2,345.9,7
+small,2,41785,ocioso,121.2,345.9,7
+small,2,42375,fluidez,121.2,346.2,7
+small,2,43013,fluidez,123.7,348.3,7
+small,2,43611,fluidez,126.2,351.8,7
+small,2,44207,fluidez,126.4,351.4,7
+small,2,44797,fluidez,125.5,350.3,7
+small,2,45425,fluidez,125.4,350.2,7
+small,2,46050,fluidez,124.6,250.1,7
+small,2,46642,fluidez,126.6,252.6,7
+small,2,47229,fluidez,126.0,251.4,7
+small,2,47855,fluidez,128.1,348.0,7
+small,2,48455,fluidez,127.2,372.8,7
+small,2,49047,fluidez,126.7,372.3,7
+small,2,49649,fluidez,128.8,376.0,7
+small,2,50285,fluidez,127.5,377.6,7
+small,2,50878,fluidez,128.7,378.0,7
+small,2,51463,fluidez,129.5,378.5,7
+small,2,52066,fluidez,130.7,379.8,7
+small,2,52697,fluidez,129.7,379.1,7
+small,2,53277,fim,127.6,376.6,7
+small,3,99,início,3.3,4.4,1
+small,3,659,navegação,4.5,6.0,1
+small,3,1223,navegação,4.5,6.0,1
+small,3,1780,navegação,4.5,6.0,1
+small,3,2426,navegação,78.6,193.8,7
+small,3,3013,navegação,78.0,192.8,7
+small,3,3605,lista rolada,91.7,221.1,7
+small,3,4201,lista rolada,91.7,221.1,7
+small,3,4814,lista rolada,91.5,220.9,7
+small,3,5401,conversa aberta,94.0,223.1,7
+small,3,5983,conversa aberta,94.0,223.1,7
+small,3,6570,conversa aberta,92.8,221.4,7
+small,3,7190,conversa inteira,113.6,242.4,7
+small,3,7774,conversa inteira,113.6,242.2,7
+small,3,8365,conversa inteira,113.7,242.4,7
+small,3,8940,busca,117.7,247.5,7
+small,3,9558,busca,117.4,247.1,7
+small,3,10164,busca,137.9,355.9,7
+small,3,10761,agenda,141.7,361.1,7
+small,3,11350,agenda,141.1,360.4,7
+small,3,11980,agenda,139.1,357.0,7
+small,3,12575,ocioso,123.9,367.1,7
+small,3,13169,ocioso,123.9,367.0,7
+small,3,13760,ocioso,123.9,367.0,7
+small,3,14370,ocioso,122.2,364.6,7
+small,3,14953,ocioso,122.2,364.6,7
+small,3,15531,ocioso,122.0,346.5,7
+small,3,16117,ocioso,122.0,346.5,7
+small,3,16744,ocioso,121.9,346.5,7
+small,3,17334,ocioso,121.9,346.4,7
+small,3,17925,ocioso,121.9,346.4,7
+small,3,18518,ocioso,121.6,344.3,7
+small,3,19136,ocioso,121.5,344.2,7
+small,3,19724,ocioso,121.6,344.3,7
+small,3,20309,ocioso,121.6,344.3,7
+small,3,20900,ocioso,121.6,344.3,7
+small,3,21517,ocioso,121.6,344.3,7
+small,3,22109,ocioso,121.6,344.3,7
+small,3,22703,ocioso,121.6,344.3,7
+small,3,23285,ocioso,121.6,344.3,7
+small,3,23916,ocioso,121.6,344.3,7
+small,3,24501,ocioso,121.6,344.3,7
+small,3,25075,ocioso,121.6,344.3,7
+small,3,25656,ocioso,121.6,344.3,7
+small,3,26289,ocioso,121.6,344.3,7
+small,3,26876,ocioso,121.6,344.3,7
+small,3,27459,ocioso,121.6,344.3,7
+small,3,28050,ocioso,121.6,344.3,7
+small,3,28662,ocioso,121.6,344.3,7
+small,3,29253,ocioso,121.6,344.3,7
+small,3,29841,ocioso,121.6,344.3,7
+small,3,30423,ocioso,122.1,345.1,7
+small,3,31053,ocioso,120.0,342.3,7
+small,3,31648,ocioso,119.9,342.3,7
+small,3,32229,ocioso,119.9,342.3,7
+small,3,32810,ocioso,119.9,342.2,7
+small,3,33426,ocioso,119.8,342.1,7
+small,3,34015,ocioso,119.8,342.1,7
+small,3,34596,ocioso,119.8,342.1,7
+small,3,35192,ocioso,119.8,342.1,7
+small,3,35818,ocioso,119.8,342.1,7
+small,3,36397,ocioso,119.8,342.1,7
+small,3,36990,ocioso,119.8,342.1,7
+small,3,37576,ocioso,119.8,342.1,7
+small,3,38212,ocioso,119.8,342.1,7
+small,3,38798,ocioso,119.8,342.1,7
+small,3,39390,ocioso,119.8,342.1,7
+small,3,39980,ocioso,119.8,342.1,7
+small,3,40597,ocioso,119.8,342.1,7
+small,3,41193,ocioso,119.8,342.1,7
+small,3,41786,ocioso,119.8,342.1,7
+small,3,42384,fluidez,121.8,344.5,7
+small,3,43018,fluidez,122.8,345.1,7
+small,3,43625,fluidez,122.5,344.8,7
+small,3,44221,fluidez,124.5,347.0,7
+small,3,44806,fluidez,124.1,346.4,7
+small,3,45440,fluidez,124.0,272.8,7
+small,3,46040,fluidez,122.9,248.1,7
+small,3,46635,fluidez,124.0,249.4,7
+small,3,47231,fluidez,124.2,249.9,7
+small,3,47858,fluidez,125.7,336.9,7
+small,3,48456,fluidez,125.4,355.5,7
+small,3,49050,fluidez,124.4,354.3,7
+small,3,49637,fluidez,126.8,361.1,7
+small,3,50274,fluidez,127.7,363.1,7
+small,3,50862,fluidez,128.5,363.0,7
+small,3,51471,fluidez,126.9,362.8,7
+small,3,52072,fluidez,127.4,365.0,7
+small,3,52700,fluidez,125.7,363.2,7
+small,3,53289,fim,125.5,362.7,7

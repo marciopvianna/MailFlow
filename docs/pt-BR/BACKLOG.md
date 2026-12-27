@@ -81,7 +81,7 @@ Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-1
 | 4.2 | Restauração completa em perfil novo, com volta ao anterior | P0 | G | Feito |
 | 4.3 | Importação de EML, MBOX, Maildir e Thunderbird (ADR 0018) | P0 | G | Feito e testado com arquivos fictícios; falta um perfil real do Thunderbird |
 | 4.8 | Remover a conta local de importados pela interface | P2 | P | Feito como "Tirar da lista", sem apagar arquivos; vale também para contas desconectadas (ADR 0025) |
-| 4.9 | Investigar a alta provável de memória na Fase 4 | P1 | P | Medido: cerca de 5 MB a mais que na Fase 3, 124 MB em repouso no cenário pequeno. Na 0.2.0 deu 119 MB, no limite da meta de 120 MB (PERFORMANCE.md). Causa não isolada; reduzir: a fazer |
+| 4.9 | Investigar a alta provável de memória na Fase 4 | P1 | P | Medido: cerca de 5 MB a mais que na Fase 3, 124 MB em repouso no cenário pequeno. Na 0.2.0 deu 119 MB, no limite da meta de 120 MB (PERFORMANCE.md). Causa não isolada. Desligar o processo gráfico do WebView economiza 19 MB numa janela comum, com custo em telas grandes: medido em 2026-12-27, aguardando a decisão do usuário |
 | 4.4 | Backup no Google Drive (OAuth, envio retomável, conferência) | P0 | G | Feito e testado contra um Drive simulado (ADR 0021); falta validar com credencial e conta reais |
 | 4.5 | Ações no servidor: marcar lida, arquivar, mover, excluir para a Lixeira | P1 | G | Feito, inclusive excluir uma só mensagem; testado no GreenMail e na janela (ADR 0019). Estrela e mover para pasta ou marcador do servidor: feitos, testados no GreenMail. Falta validar em conta real |
 | 4.10 | Trazer marcas mudadas em outro aparelho, com CONDSTORE | P1 | M | Feito para lida e não lida, testado no GreenMail; falta conta real |

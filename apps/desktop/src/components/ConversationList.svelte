@@ -376,6 +376,13 @@
     return hits?.length ?? 0;
   }
 
+  /** Usado pelo benchmark: um passo de rolagem contínua. */
+  export function scrollStep(px: number): void {
+    if (!scroller) return;
+    const end = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+    scroller.scrollTop = end ? 0 : scroller.scrollTop + px;
+  }
+
   /** Usado pelo benchmark: rola a lista carregando páginas até `rows` linhas. */
   export async function scrollThrough(rows: number): Promise<void> {
     while (items.length < rows && !done) await loadMore();
