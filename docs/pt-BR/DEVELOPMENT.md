@@ -58,6 +58,21 @@ Os dados ficam fora do repositório: no Windows em `%LOCALAPPDATA%\MailFlow-dev`
 
 Pastas de rede, mídia removível e pastas sincronizadas (OneDrive, Google Drive, Dropbox e similares) são recusadas, porque podem corromper o banco. Só uma instância pode abrir o mesmo perfil.
 
+### Teste de 24 horas (Windows)
+
+```powershell
+pnpm --filter mailflow-desktop tauri build --no-bundle
+cargo build -p mailflow-engine --example conta-de-teste
+powershell -ExecutionPolicy Bypass -File scripts\bench-24h.ps1 -Background
+```
+
+[scripts/bench-24h.ps1](../../scripts/bench-24h.ps1) abre uma cópia do app de release com uma conta fictícia e a mantém aberta por 24 horas. A cada 14 minutos, mais ou menos, repete o uso comum, e uma mensagem nova chega a cada 2 minutos. Uma vez por minuto grava memória, identificadores, threads, CPU, se a janela responde e quantas mensagens chegaram.
+
+- Precisa de Java e do `greenmail-standalone-2.1.8.jar` (Maven Central) em `%LOCALAPPDATA%\MailFlow-dev\greenmail`. O servidor só escuta em 127.0.0.1.
+- O perfil real não é usado. Os dados do teste e a senha fictícia, guardada no cofre do Windows durante o teste, são apagados no fim.
+- O computador não suspende durante o teste, mas reiniciar o interrompe. `-Summarize <arquivo-samples.csv>` resume o que foi gravado, e `-Clean` apaga o que sobrou.
+- Para terminar antes, crie um arquivo vazio chamado `parar` em `%LOCALAPPDATA%\MailFlow-dev\bench\24h`.
+
 ## Desempenho
 
 Metas: até 100 MB sem contas e até 150 MB em uso normal, somando todos os processos do app (incluindo o WebView). Os números medidos, com método e limitações, estão em [docs/PERFORMANCE.md](PERFORMANCE.md). Os scripts ficam em [scripts/](../../scripts/).

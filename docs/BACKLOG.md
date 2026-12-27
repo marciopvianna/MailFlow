@@ -125,7 +125,7 @@ Validation: with the user's real Gmail account (authorized by them on 2026-12-18
 | 7.3 | New version notice, without installing by itself | P1 | S | Done |
 | 7.4 | Accessibility: axe-core on all screens and colors, keyboard focus | P0 | M | Done; using real screen readers is missing |
 | 7.5 | License list and CycloneDX SBOM | P1 | S | Done |
-| 7.6 | Final benchmarks on Windows | P0 | M | Done (PERFORMANCE.md); the 24 h run is missing |
+| 7.6 | Final benchmarks on Windows | P0 | M | Done (PERFORMANCE.md); the 24 h run is scripted (`scripts/bench-24h.ps1`), its result is missing |
 | 7.7 | Windows digital signature | P1 | S | **Blocked:** requires a paid certificate |
 | 7.8 | Tests with real accounts and devices (PENDING_TESTS.md) | P0 | M | **Pending on the user** |
 | 7.9 | App in Portuguese, English and Spanish, with the option in Settings (ADR 0029). User request on 2026-12-27 | P1 | L | Done; native review of the translations is missing |

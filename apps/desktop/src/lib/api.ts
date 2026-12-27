@@ -378,7 +378,8 @@ export const inviteRespond = (inviteId: number, response: InviteResponse) =>
   invoke<InviteAnswer>('invite_respond', { inviteId, response });
 export const settingsGet = () => invoke<Settings>('settings_get');
 export const settingsUpdate = (settings: Settings) => invoke<Settings>('settings_update', { settings });
-export const benchEnabled = () => invoke<boolean>('bench_enabled');
+/** `null` fora do benchmark; 0 no roteiro único; segundos de repouso no teste de longa duração. */
+export const benchMode = () => invoke<number | null>('bench_mode');
 export const benchMark = (label: string) => invoke<void>('bench_mark', { label });
 
 // Fase 1: perfil, armazenamento e cofre.

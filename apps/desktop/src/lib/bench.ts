@@ -1,4 +1,4 @@
-// Roteiro de interação do benchmark (só roda com MAILFLOW_BENCH=1).
+// Roteiro de interação do benchmark (só roda com MAILFLOW_BENCH).
 // Cada etapa grava uma marca em <dados>/bench-marks.log; o script externo mede memória e CPU entre as marcas.
 import { benchMark } from './api';
 
@@ -7,7 +7,8 @@ export interface BenchHooks {
   scrollList: (rows: number) => Promise<void>;
   /** Move a lista um passo; volta ao topo quando chega ao fim. */
   scrollStep: (px: number) => void;
-  openBigConversation: () => Promise<boolean>;
+  /** Falso se a conversa não existe. */
+  openConversation: (id: number) => Promise<boolean>;
   loadWholeConversation: () => Promise<number>;
   search: (text: string) => Promise<number>;
   agendaWide: () => Promise<void>;
@@ -71,7 +72,7 @@ export async function runBench(h: BenchHooks): Promise<void> {
     await frames(10);
     await markHold('list_scrolled');
 
-    if (await h.openBigConversation()) {
+    if (await h.openConversation(1)) {
       await frames(10);
       await markHold('conv_opened');
       await h.loadWholeConversation();
@@ -104,4 +105,47 @@ export async function runBench(h: BenchHooks): Promise<void> {
     await h.backToConversations();
   }
   await mark('done');
+}
+
+/** Espera `work`, mas no máximo `ms`: com a janela coberta, o WebView2 para os quadros e a rolagem não termina. */
+async function atMost(ms: number, work: Promise<unknown>): Promise<boolean> {
+  return Promise.race([work.then(() => true), sleep(ms).then(() => false)]);
+}
+
+/** Conversas abertas a cada volta, além da maior. */
+const PER_ROUND = 5;
+
+/**
+ * Teste de longa duração (scripts/bench-24h.ps1): repete o uso comum e descansa
+ * `restSec` segundos, até o script encerrar o app. Marcas de cada volta `n`:
+ * `round_start_n`, `round_end_n_<etapas que falharam ou estouraram o tempo>`.
+ */
+export async function runEndurance(h: BenchHooks, restSec: number): Promise<never> {
+  await sleep(3000);
+  for (let n = 1; ; n++) {
+    await mark(`round_start_${n}`);
+    let missed = 0;
+    const step = async (work: () => Promise<unknown>) => {
+      try {
+        if (!(await atMost(30_000, work()))) missed++;
+      } catch {
+        missed++;
+      }
+      await sleep(1500);
+    };
+    await step(() => h.scrollList(500));
+    await step(async () => {
+      if (await h.openConversation(1)) await h.loadWholeConversation();
+    });
+    for (let k = 0; k < PER_ROUND; k++) {
+      // Conversas diferentes a cada volta; as que não existem são ignoradas.
+      await step(() => h.openConversation(2 + (((n - 1) * PER_ROUND + k) % 300)));
+    }
+    await step(() => h.search('proposta'));
+    await step(() => h.search(''));
+    await step(() => h.agendaWide());
+    await step(() => h.backToConversations());
+    await mark(`round_end_${n}_${missed}`);
+    await sleep(restSec * 1000);
+  }
 }

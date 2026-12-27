@@ -426,7 +426,7 @@ pub fn run() {
             commands::selftest_info,
             commands::selftest_canary,
             commands::selftest_finish,
-            commands::bench_enabled,
+            commands::bench_mode,
             commands::bench_mark,
         ])
         .build(tauri::generate_context!())

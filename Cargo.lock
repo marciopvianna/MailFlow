@@ -2665,6 +2665,7 @@ dependencies = [
  "mailflow-mail",
  "mailflow-storage",
  "mailflow-threading",
+ "mailflow-vault",
  "rcgen",
  "rusqlite",
  "rustls",

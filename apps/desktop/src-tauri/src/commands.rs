@@ -876,9 +876,17 @@ pub async fn selftest_finish(app: tauri::AppHandle, frame_loaded: bool) -> Res<(
     Ok(())
 }
 
+/// `None`: fora do benchmark. `Some(0)`: roteiro único. `Some(n)`: teste de longa
+/// duração, com `n` segundos de repouso entre as voltas (`MAILFLOW_BENCH=repeat=n`).
 #[tauri::command]
-pub async fn bench_enabled(state: State<'_, AppState>) -> Res<bool> {
-    Ok(state.bench.is_some())
+pub async fn bench_mode(state: State<'_, AppState>) -> Res<Option<u32>> {
+    if state.bench.is_none() {
+        return Ok(None);
+    }
+    let rest = std::env::var("MAILFLOW_BENCH")
+        .ok()
+        .and_then(|v| v.strip_prefix("repeat=")?.parse().ok());
+    Ok(Some(rest.unwrap_or(0)))
 }
 
 /// Registra uma marca de tempo do roteiro de benchmark.

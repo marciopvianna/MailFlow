@@ -19,11 +19,11 @@
   import WindowControls from './components/WindowControls.svelte';
   import IsolatedView from './components/IsolatedView.svelte';
   import { listen } from '@tauri-apps/api/event';
-  import { mark, runBench } from './lib/bench';
+  import { mark, runBench, runEndurance, type BenchHooks } from './lib/bench';
   import {
     ALL_CONVERSATIONS,
     accountsList,
-    benchEnabled,
+    benchMode,
     conversationGet,
     conversationUpdate,
     draftGet,
@@ -546,16 +546,18 @@
       // Dois quadros: a primeira página da lista já foi pintada.
       await new Promise(requestAnimationFrame);
       await new Promise(requestAnimationFrame);
-      if (await benchEnabled()) {
+      const benchRest = await benchMode();
+      if (benchRest !== null) {
         await mark('ui_ready');
-        void runBench({
+        const hooks: BenchHooks = {
           hasData: (dataset?.conversations ?? 0) > 0,
           scrollList: async (rows) => listRef?.scrollThrough(rows),
           scrollStep: (px) => listRef?.scrollStep(px),
           setAgendaWide: (w) => (wide = w),
           // Conversa 1 é sempre a "Projeto Aurora" do gerador (a maior, 500 mensagens).
-          openBigConversation: async () => {
-            await openConversation(1);
+          openConversation: async (id) => {
+            conversation = null;
+            await openConversation(id);
             if (!conversation) return false;
             await tick();
             return true;
@@ -573,7 +575,8 @@
             nav('conv', null);
             await tick();
           },
-        });
+        };
+        void (benchRest > 0 ? runEndurance(hooks, benchRest) : runBench(hooks));
       }
     } catch (e) {
       fatal = errorMessage(e);
