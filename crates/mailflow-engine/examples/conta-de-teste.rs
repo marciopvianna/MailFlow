@@ -4,6 +4,8 @@
 //!   conta-de-teste criar <endereço> <senha>   imprime o UUID da conta
 //!   conta-de-teste conferir                   mensagens, conversas, .eml, integridade
 //!   conta-de-teste apagar <uuid>              tira a senha do cofre do sistema
+//!
+//! `MAILFLOW_TESTE_PORTAS=<imaps>,<smtps>` troca as portas (padrão 3993,3465).
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -71,12 +73,14 @@ fn create(email: &str, password: &str) -> Res<()> {
             trust: TlsTrust::Pinned { sha256 },
         })
     };
+    let ports = std::env::var("MAILFLOW_TESTE_PORTAS").unwrap_or_else(|_| "3993,3465".into());
+    let (imaps, smtps) = ports.split_once(',').ok_or("portas inválidas")?;
     let settings = AccountSettings {
         display_name: "Teste de 24 horas".into(),
         email: email.into(),
         incoming_protocol: IncomingProtocol::Imap,
-        incoming: server(3993)?,
-        smtp: server(3465)?,
+        incoming: server(imaps.parse()?)?,
+        smtp: server(smtps.parse()?)?,
         sent_copy: SentCopy::None,
         signature: String::new(),
         signature_html: String::new(),

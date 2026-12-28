@@ -16,7 +16,7 @@ Em vez de caixas de entrada, enviados e respostas espalhadas, o MailFlow junta c
 
 ## O que ele faz
 
-- **Conversas:** mensagens em balões, sem cabeçalhos e citações repetidas. O e-mail original continua a um clique.
+- **Conversas:** mensagens em balões, sem cabeçalhos e citações repetidas. Avisos e boletins aparecem como foram montados. O e-mail original continua a um clique.
 - **Com quem você fala:** cargo, empresa, telefone e site, tirados da assinatura de cada pessoa e prontos para copiar.
 - **Busca e filtros:** procure em todas as mensagens ou veja só as não lidas, fixadas, com anexos ou para acompanhar.
 - **Pastas do seu jeito:** crie pastas e subpastas e arraste as conversas para elas.

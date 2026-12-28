@@ -71,6 +71,7 @@ Left out of Phase 1 on purpose: Contacts (Phase 3, needs real accounts); migrati
 | 3.16 | Subfolders, up to five levels; the folder also shows what is in the ones inside it. User request on 2026-12-19 | P1 | M | Done |
 | 3.17 | List filters in a button inside the search and folders in the title, always on one line; the last choice is remembered. User request on 2026-12-19 | P1 | M | Done (idea C of the mockup) |
 | 3.18 | Delete a custom folder (the conversations remain) | P2 | S | Done; the subfolders go with it, with a warning first |
+| 3.19 | Notices, newsletters and offers shown as designed inside the conversation, with links and unsubscribe (ADR 0031). User request on 2026-12-27 | P1 | M | Done, tested with fictional emails |
 
 Validation: with the user's real Gmail account (authorized by them on 2026-12-18), read-only; checked by counts and in the interface itself, without copying content to the repository.
 

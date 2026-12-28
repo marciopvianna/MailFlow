@@ -289,6 +289,10 @@ pub struct MessageItem {
     /// Há `.eml` guardado: a conversa oferece "Ver original".
     #[serde(default)]
     pub has_original: bool,
+    /// E-mail montado (aviso, boletim, oferta): o domínio de quem enviou. A
+    /// conversa o mostra como foi desenhado, no visualizador isolado.
+    #[serde(default)]
+    pub designed: Option<String>,
     /// Na ordem do `.eml`; a posição identifica o anexo ao salvar.
     pub attachments: Vec<Attachment>,
     pub invite: Option<Invite>,

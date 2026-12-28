@@ -26,6 +26,7 @@ const MAX_INLINE_TOTAL: usize = 12 * 1024 * 1024;
 /// HTML de corpo maior que isso é cortado (o `.eml` continua completo).
 const MAX_HTML: usize = 4 * 1024 * 1024;
 const MAX_TEXT: usize = 2 * 1024 * 1024;
+const MAX_LINKS: usize = 2000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sanitized {
@@ -34,6 +35,8 @@ pub struct Sanitized {
     pub remote_blocked: u32,
     /// URLs das imagens `<img>` remotas retiradas (para carregar sob confirmação).
     pub remote_urls: Vec<String>,
+    /// Destinos dos links, na ordem do número que os substituiu no HTML.
+    pub links: Vec<String>,
 }
 
 fn is_remote(v: &str) -> bool {
@@ -88,6 +91,21 @@ pub fn sanitize_with(
     cid: HashMap<String, String>,
     loaded: HashMap<String, String>,
 ) -> Sanitized {
+    sanitize_links(html, cid, loaded, None)
+}
+
+/// Como [`sanitize_with`]; com `link_prefix`, cada link `http`/`https` vira
+/// `<prefixo><número>`, um pedido ao próprio visualizador: o destino nunca vai
+/// no HTML, e quem decide abrir é o app, depois de perguntar (ADR 0031).
+fn sanitize_links(
+    html: &str,
+    cid: HashMap<String, String>,
+    loaded: HashMap<String, String>,
+    link_prefix: Option<&str>,
+) -> Sanitized {
+    let links = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let links_in = links.clone();
+    let link_prefix = link_prefix.map(str::to_string);
     let remote = Arc::new(AtomicU32::new(0));
     let counter = remote.clone();
     let urls = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
@@ -125,8 +143,18 @@ pub fn sanitize_with(
         .strip_comments(true)
         .attribute_filter(move |el, attr, value| -> Option<Cow<'_, str>> {
             match (el, attr) {
-                // Links não navegam no visualizador isolado.
-                ("a", "href") => None,
+                // Links não navegam no visualizador isolado: ou viram um
+                // número (ver `link_prefix`) ou saem.
+                ("a", "href") => {
+                    let prefix = link_prefix.as_ref()?;
+                    let url = value.trim();
+                    let mut all = links_in.lock().ok()?;
+                    if all.len() >= MAX_LINKS || !crate::designed::web_link(url) {
+                        return None;
+                    }
+                    all.push(url.to_string());
+                    Some(Cow::Owned(format!("{prefix}{}", all.len() - 1)))
+                }
                 // O `src` basta; `srcset` (variações de resolução) sai sempre.
                 (_, "srcset") => None,
                 ("img", "src") => {
@@ -169,10 +197,12 @@ pub fn sanitize_with(
     // também ali (a CSP já bloquearia; isto evita a tentativa e conta).
     let html = neuter_style_blocks(&cleaned, &remote);
     let remote_urls = urls.lock().map(|u| u.clone()).unwrap_or_default();
+    let links = links.lock().map(|l| l.clone()).unwrap_or_default();
     Sanitized {
         html,
         remote_blocked: remote.load(Ordering::Relaxed),
         remote_urls,
+        links,
     }
 }
 
@@ -367,6 +397,8 @@ pub struct OriginalMeta {
     pub remote_blocked: u32,
     /// O corpo veio de HTML (falso: texto simples).
     pub html: bool,
+    /// A empresa informou uma página de cancelamento (RFC 2369).
+    pub unsubscribe: bool,
     /// O usuário mandou sempre carregar as imagens deste remetente
     /// (preenchido pelo app, que consulta o banco).
     pub images_trusted: bool,
@@ -376,15 +408,76 @@ pub struct Original {
     pub meta: OriginalMeta,
     /// Documento completo para o visualizador isolado.
     pub document: String,
+    /// Destinos dos links, quando pedidos com `link_prefix`.
+    pub links: Vec<String>,
+    /// Página de cancelamento da inscrição.
+    pub unsubscribe: Option<String>,
+}
+
+/// Como montar o documento do original.
+#[derive(Debug, Clone, Default)]
+pub struct ViewOptions {
+    /// O usuário confirmou: as imagens remotas são baixadas pelo backend
+    /// ([`crate::remote`]) e embutidas como `data:`.
+    pub load_remote: bool,
+    /// Caminho que recebe o clique num link, sem o número dele.
+    pub link_prefix: Option<String>,
+    /// Caminho que recebe a altura do conteúdo, sem o valor.
+    pub height_prefix: Option<String>,
 }
 
 const DOC_HEAD: &str = "<!DOCTYPE html><html><head><meta charset=\"utf-8\">\
 <meta name=\"color-scheme\" content=\"light\">\
 <style>html,body{margin:0;background:#fff;color:#1f2328}\
-body{padding:16px;font:14px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}\
+body{padding:16px;font:14px/1.5 system-ui,sans-serif;overflow-wrap:break-word}\
 img{max-width:100%;height:auto}table{max-width:100%}\
-pre.mf-text{white-space:pre-wrap;font:inherit;margin:0}</style></head><body>";
+pre.mf-text{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0}\
+@media(max-width:640px){img{max-width:100%!important;height:auto!important}\
+table,div,p{max-width:100%!important;min-width:0!important}\
+td,th{min-width:0!important}table[width]:not([width$=\"%\"]){width:100%!important}}\
+</style></head><body>";
 const DOC_TAIL: &str = "</body></html>";
+
+/// Faixas de altura (px): de 16 em 16 até 2.400 e depois 5% por faixa.
+fn height_steps() -> impl Iterator<Item = (u32, u32)> {
+    let mut from = 0u32;
+    std::iter::from_fn(move || {
+        if from >= MAX_HEIGHT {
+            return None;
+        }
+        let to = if from < 2400 {
+            from + 16
+        } else {
+            from + from / 20
+        };
+        let step = (from, to);
+        from = to;
+        Some(step)
+    })
+}
+const MAX_HEIGHT: u32 = 40_000;
+
+/// Informa a altura do conteúdo sem script nenhum: um elemento do tamanho do
+/// conteúdo e consultas CSS (`@container`), das quais só uma vale por vez. A
+/// que vale pede uma imagem ao próprio visualizador, e o caminho diz a altura.
+fn with_height(body: &str, prefix: &str) -> String {
+    let mut css = String::from(
+        "<style>html,body{height:auto!important;min-height:0!important;margin:0!important;\
+padding:0!important}#mf-in{position:relative!important;display:flow-root!important;\
+padding:12px!important;height:auto!important;min-height:0!important;box-sizing:border-box}\
+@media(max-width:640px){#mf-in{padding:8px!important}}\
+#mf-h{position:absolute!important;inset:0!important;max-width:none!important;\
+container:mf/size!important;pointer-events:none!important;z-index:-1!important}\
+#mf-h i{display:block!important;width:1px!important;height:1px!important}",
+    );
+    for (from, to) in height_steps() {
+        css.push_str(&format!(
+            "@container mf (height>={from}px) and (height<{to}px){{#mf-h i{{background:url({prefix}{to})}}}}"
+        ));
+    }
+    // Depois do conteúdo: o CSS do e-mail não vem por último.
+    format!("<div id=\"mf-in\">{body}<div id=\"mf-h\"><i></i></div></div>{css}</style>")
+}
 
 /// Documento de aviso para mensagem ilegível ou ausente do disco.
 pub fn unreadable_document() -> String {
@@ -442,16 +535,17 @@ pub(crate) fn text_document(text: &str) -> String {
 /// Monta a visualização do original: HTML sanitizado (ou o texto escapado)
 /// e os cabeçalhos. Mensagem ilegível vira um documento com aviso.
 pub fn original(raw: &[u8]) -> Original {
-    original_with(raw, false)
+    original_with(raw, &ViewOptions::default())
 }
 
-/// `load_remote`: o usuário confirmou; as imagens remotas são baixadas pelo
-/// backend ([`crate::remote`]) e embutidas como `data:`.
-pub fn original_with(raw: &[u8], load_remote: bool) -> Original {
+/// Monta a visualização conforme `opts`.
+pub fn original_with(raw: &[u8], opts: &ViewOptions) -> Original {
     let Some(msg) = MessageParser::default().parse(raw) else {
         return Original {
             meta: OriginalMeta::default(),
             document: unreadable_document(),
+            links: Vec::new(),
+            unsubscribe: None,
         };
     };
     let summary = crate::mime::summarize(raw);
@@ -470,14 +564,18 @@ pub fn original_with(raw: &[u8], load_remote: bool) -> Original {
         });
     }
     let has_html = msg.html_body().any(|p| p.is_content_type("text", "html"));
-    let (body, remote_blocked) = if has_html {
+    let unsubscribe = crate::designed::unsubscribe(&msg);
+    let mut links = Vec::new();
+    let (mut body, remote_blocked) = if has_html {
         let (html, cid) = html_and_images(&msg);
         let html = html.as_str();
-        let mut s = sanitize_with(html, cid.clone(), HashMap::new());
-        if load_remote && !s.remote_urls.is_empty() {
+        let prefix = opts.link_prefix.as_deref();
+        let mut s = sanitize_links(html, cid.clone(), HashMap::new(), prefix);
+        if opts.load_remote && !s.remote_urls.is_empty() {
             let loaded = crate::remote::fetch_images(&s.remote_urls);
-            s = sanitize_with(html, cid, loaded);
+            s = sanitize_links(html, cid, loaded, prefix);
         }
+        links = s.links;
         (s.html, s.remote_blocked)
     } else {
         let mut text = String::new();
@@ -498,8 +596,13 @@ pub fn original_with(raw: &[u8], load_remote: bool) -> Original {
             0,
         )
     };
+    if let Some(prefix) = &opts.height_prefix {
+        body = with_height(&body, prefix);
+    }
     Original {
+        links,
         meta: OriginalMeta {
+            unsubscribe: unsubscribe.is_some(),
             subject: summary.subject,
             from: summary.from,
             to: summary.to,
@@ -510,6 +613,7 @@ pub fn original_with(raw: &[u8], load_remote: bool) -> Original {
             html: has_html,
             images_trusted: false,
         },
+        unsubscribe,
         document: format!("{DOC_HEAD}{body}{DOC_TAIL}"),
     }
 }
@@ -697,6 +801,38 @@ Content-Transfer-Encoding: base64\r\n\r\nQUJDRA==\r\n--m--\r\n";
         assert_eq!(blocked, 1);
         assert!(!doc.contains("example.test/foto"));
         assert!(doc.contains("Fulano"));
+    }
+
+    #[test]
+    fn links_become_numbers_and_the_target_stays_out() {
+        let raw = b"From: a@x.test\r\nContent-Type: text/html\r\n\r\n\
+<a href=\"https://e.test/a?t=1\">um</a><a href=\"javascript:x()\">dois</a>\
+<a href=\"file:///c:/x\">tr\xc3\xaas</a><a href=\"/rel\">q</a><a href=\"http://e.test/b\">c</a>";
+        let opts = ViewOptions {
+            link_prefix: Some("/link/7/9/".into()),
+            ..ViewOptions::default()
+        };
+        let o = original_with(raw, &opts);
+        assert_eq!(o.links, vec!["https://e.test/a?t=1", "http://e.test/b"]);
+        assert_eq!(o.document.matches("href=").count(), 2);
+        assert!(o.document.contains(r#"href="/link/7/9/0""#));
+        assert!(o.document.contains(r#"href="/link/7/9/1""#));
+        assert!(!o.document.contains("e.test"));
+        // Sem o pedido, nenhum link sai.
+        assert!(!original(raw).document.contains("href="));
+    }
+
+    #[test]
+    fn height_steps_cover_everything_without_gaps() {
+        let steps: Vec<_> = height_steps().collect();
+        assert_eq!(steps[0].0, 0);
+        assert!(steps.windows(2).all(|w| w[0].1 == w[1].0));
+        assert!(steps.last().unwrap().1 >= MAX_HEIGHT);
+        assert!(steps.len() < 250);
+        let doc = with_height("<p>oi</p>", "/height/5/");
+        assert!(
+            doc.contains("(height>=0px) and (height<16px){#mf-h i{background:url(/height/5/16)}}")
+        );
     }
 
     #[test]

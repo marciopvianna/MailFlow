@@ -16,7 +16,7 @@ Instead of scattering messages across Inbox, Sent and replies, MailFlow puts eac
 
 ## What it does
 
-- **Conversations:** messages shown as bubbles, without repeated headers and quotes. The original email is one click away.
+- **Conversations:** messages shown as bubbles, without repeated headers and quotes. Notices and newsletters appear as they were designed. The original email is one click away.
 - **Who you're talking to:** job title, company, phone and website, taken from each person's signature and ready to copy.
 - **Search and filters:** search every message, or see only what is unread, pinned, has attachments or needs a follow-up.
 - **Folders your way:** create folders and subfolders, and drag conversations into them.

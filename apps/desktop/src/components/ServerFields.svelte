@@ -2,6 +2,7 @@
   import { t, type Key } from '../lib/i18n.svelte';
   // Protocolo, servidores e certificado de uma conta.
   import { errorMessage, mailCertificateProbe, type AccountSettings } from '../lib/api';
+  import { ask } from '../lib/ask';
   import { defaultPort } from '../lib/providers';
 
   let { form = $bindable(), id }: { form: AccountSettings; id: string } = $props();
@@ -19,8 +20,10 @@
     try {
       const sha = await mailCertificateProbe(s.host.trim(), s.port);
       const pretty = sha.match(/.{2}/g)?.join(':').toUpperCase() ?? sha;
-      const ok = confirm(
+      const ok = await ask(
         `${t('Certificado apresentado por {host}:{port}', { host: s.host, port: s.port })}\n\nSHA-256:\n${pretty}\n\n${t('Confira esta impressão digital com o administrador do servidor. Se confiar, o MailFlow passa a aceitar somente este certificado exato para este servidor. Confiar?')}`,
+        'Confiar',
+        true,
       );
       if (ok) form[kind].trust = { kind: 'pinned', sha256: sha };
     } catch (e) {

@@ -84,6 +84,8 @@ export interface MessageItem {
   /** O corpo é só o texto conversacional; o completo vem de messageFullText. */
   trimmed: boolean;
   has_original: boolean;
+  /** E-mail montado (aviso, boletim, oferta): domínio de quem enviou. */
+  designed: string | null;
   /** Na ordem do e-mail; a posição identifica o anexo ao salvar. */
   attachments: { name: string; size: number }[];
   invite: Invite | null;
@@ -261,6 +263,8 @@ export interface OriginalMeta {
   remote_blocked: number;
   html: boolean;
   images_trusted: boolean;
+  /** A empresa informou uma página de cancelamento da inscrição. */
+  unsubscribe: boolean;
 }
 export const messageOriginalMeta = (id: number) => invoke<OriginalMeta>('message_original_meta', { id });
 export const openOriginalWindow = (id: number) => invoke<void>('open_original_window', { id });
@@ -353,7 +357,11 @@ export const contactConversations = (address: string) =>
 
 export const signaturePreview = (html: string, images = false) =>
   invoke<{ src: string; remote_blocked: number }>('signature_preview', { html, images });
-export const originalViewUrl = (id: number, images: boolean) => invoke<string>('original_view_url', { id, images });
+/** `view` identifica o quadro nos avisos `mail_view` (clique num link e altura). */
+export const originalViewUrl = (id: number, images: boolean, view: number, height: boolean) =>
+  invoke<string>('original_view_url', { id, images, view, height });
+/** Destino de um link do e-mail; com `open`, abre no navegador. `link` nulo: cancelar inscrição. */
+export const messageLink = (id: number, link: number | null, open: boolean) => invoke<string>('message_link', { id, link, open });
 export const imageSenderSet = (address: string, trusted: boolean) => invoke<void>('image_sender_set', { address, trusted });
 export const foldersList = () => invoke<Folder[]>('folders_list');
 export const folderCreate = (name: string, parentId: number | null) =>

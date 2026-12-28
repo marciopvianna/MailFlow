@@ -3,6 +3,7 @@
   // Mensagem nova (ADR 0015): ocupa o lugar da conversa e vira rascunho
   // sozinha enquanto se digita.
   import { onDestroy, onMount, untrack } from 'svelte';
+  import { ask } from '../lib/ask';
   import Icon from '../lib/Icon.svelte';
   import RecipientField from './RecipientField.svelte';
   import { fileSize } from '../lib/format';
@@ -126,8 +127,8 @@
 
   async function send() {
     if (!canSend) return;
-    if (!picked.length && mentionsAttachment(text) && !confirm(t('O texto fala em anexo, mas nada foi anexado. Enviar assim mesmo?'))) return;
-    if (!subject.trim() && !confirm(t('Enviar sem assunto?'))) return;
+    if (!picked.length && mentionsAttachment(text) && !(await ask(t('O texto fala em anexo, mas nada foi anexado. Enviar assim mesmo?'), 'Enviar'))) return;
+    if (!subject.trim() && !(await ask(t('Enviar sem assunto?'), 'Enviar'))) return;
     busy = true;
     error = null;
     try {
@@ -161,7 +162,7 @@
   }
 
   async function discard() {
-    if (!blank && !confirm(t('Apagar este rascunho?'))) return;
+    if (!blank && !(await ask(t('Apagar este rascunho?'), 'Apagar', true))) return;
     busy = true;
     await saver.drop(id);
     saved = false;

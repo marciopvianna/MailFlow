@@ -6,6 +6,7 @@
 
 pub mod clean;
 pub mod compose;
+pub mod designed;
 pub mod html;
 pub mod ical;
 pub mod imap;

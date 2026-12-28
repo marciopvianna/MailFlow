@@ -241,7 +241,7 @@ pub fn run() {
             let app = ctx.app_handle().clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let st = app.state::<AppState>();
-                responder.respond(viewer::handle(&st, &req));
+                responder.respond(viewer::handle(&app, &st, &req));
             });
         })
         .setup(move |app| {
@@ -325,6 +325,7 @@ pub fn run() {
             commands::messages_page,
             commands::message_full_text,
             commands::message_original_meta,
+            commands::message_link,
             commands::open_original_window,
             commands::original_view_url,
             commands::image_sender_set,

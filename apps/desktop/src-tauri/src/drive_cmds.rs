@@ -201,9 +201,15 @@ pub fn open_browser(url: &str) -> bool {
         "https://myaccount.google.com/",
         mailflow_mail::update::RELEASES_PAGE,
     ];
-    if !ours.iter().any(|o| url.starts_with(o)) {
-        return false;
-    }
+    ours.iter().any(|o| url.starts_with(o)) && browse(url)
+}
+
+/// Abre um link de e-mail, depois que a pessoa confirmou o endereço.
+pub fn open_mail_link(url: &str) -> bool {
+    mailflow_mail::designed::web_link(url) && browse(url)
+}
+
+fn browse(url: &str) -> bool {
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::Shell::ShellExecuteW;

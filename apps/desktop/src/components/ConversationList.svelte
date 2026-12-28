@@ -3,6 +3,7 @@
   import { ANDROID } from '../lib/platform';
   import { folderTree, isInside } from '../lib/folders';
   import { tick, untrack } from 'svelte';
+  import { ask } from '../lib/ask';
   import Icon from '../lib/Icon.svelte';
   import { fixedRange } from '../lib/virtual';
   import MessageMenu, { type MenuItem } from './MessageMenu.svelte';
@@ -109,7 +110,7 @@
   const MODE_TEXT = { new: 'Mensagem nova', reply: 'Resposta', reply_all: 'Resposta a todos', forward: 'Encaminhamento' } as const;
 
   async function removeDraft(d: DraftSummary) {
-    if (!confirm(t('Apagar este rascunho?'))) return;
+    if (!(await ask(t('Apagar este rascunho?'), 'Apagar', true))) return;
     try {
       await draftDelete(d.id);
       draftsChanged.n++;

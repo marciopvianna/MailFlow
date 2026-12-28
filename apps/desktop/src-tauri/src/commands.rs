@@ -12,7 +12,7 @@ use mailflow_core::{
     DatasetInfo, Folder, Invite, InviteResponse, MessageItem, Page, SearchPage, SearchQuery,
     ServerFolder, Settings,
 };
-use mailflow_mail::{compose, mime};
+use mailflow_mail::{compose, designed, mime};
 use mailflow_storage::contacts::Contact;
 use mailflow_storage::eml::{EmlRef, EmlStats, RecoveryReport};
 use mailflow_storage::mail::OutgoingState;
@@ -467,11 +467,52 @@ pub async fn signature_preview(
     })
 }
 
-/// URL do original no visualizador isolado (a janela monta o iframe).
+/// URL do original no visualizador isolado (a janela monta o iframe). `view`
+/// identifica o iframe nos avisos de clique e de altura.
 #[tauri::command]
-pub fn original_view_url(id: i64, images: bool) -> String {
-    let q = if images { "?images=1" } else { "" };
-    viewer_url(&format!("/message/{id}{q}"))
+pub fn original_view_url(id: i64, images: bool, view: u32, height: bool) -> String {
+    let images = if images { "&images=1" } else { "" };
+    let height = if height { "&height=1" } else { "" };
+    viewer_url(&format!("/message/{id}?view={view}{images}{height}"))
+}
+
+/// Destino de um link do e-mail (`None`: a página de cancelamento). Devolve o
+/// endereço, para a janela perguntar; com `open`, abre no navegador. A janela
+/// nunca informa o endereço: ele é lido de novo do `.eml`.
+#[tauri::command]
+pub async fn message_link(
+    state: State<'_, AppState>,
+    id: i64,
+    link: Option<usize>,
+    open: bool,
+) -> Res<String> {
+    let r = with_store(&state, |s| {
+        let eml = s
+            .messages_eml(&[id])?
+            .remove(&id)
+            .ok_or(CoreError::NotFound)?;
+        s.eml_ref(&eml)
+    })?;
+    let root = state.profile.location.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let raw = r.read(&root).map_err(CmdError::from)?;
+        let opts = mailflow_mail::html::ViewOptions {
+            link_prefix: Some(String::new()),
+            ..Default::default()
+        };
+        let mut o = mailflow_mail::html::original_with(&raw, &opts);
+        let url = match link {
+            Some(n) if n < o.links.len() => o.links.swap_remove(n),
+            Some(_) => return Err(CoreError::NotFound.into()),
+            None => o.unsubscribe.ok_or(CoreError::NotFound)?,
+        };
+        if open && !crate::drive_cmds::open_mail_link(&url) {
+            return Err(crate::drive_cmds::no_browser());
+        }
+        Ok(url)
+    })
+    .await
+    .map_err(|_| CmdError::new("internal", "Leitura interrompida.".into()))?
 }
 
 /// Texto completo de uma mensagem real exibido na conversa. O HTML formal
@@ -509,7 +550,13 @@ pub async fn messages_page(
         .filter(|m| !m.attachments.is_empty())
         .map(|m| m.id)
         .collect();
-    let mut bodies: std::collections::HashMap<i64, (String, bool, Option<Vec<Attachment>>)> =
+    struct Body {
+        text: String,
+        trimmed: bool,
+        files: Option<Vec<Attachment>>,
+        designed: Option<String>,
+    }
+    let mut bodies: std::collections::HashMap<i64, Body> =
         tauri::async_runtime::spawn_blocking(move || {
             refs.into_iter()
                 .map(|(id, r)| {
@@ -526,14 +573,18 @@ pub async fn messages_page(
                                     })
                                     .collect()
                             });
-                            (c.text, c.trimmed, files)
+                            Body {
+                                text: c.text,
+                                trimmed: c.trimmed,
+                                files,
+                                designed: designed::sender_domain(&raw),
+                            }
                         })
-                        .unwrap_or_else(|| {
-                            (
-                                "(não foi possível ler esta mensagem do disco)".into(),
-                                false,
-                                None,
-                            )
+                        .unwrap_or_else(|| Body {
+                            text: "(não foi possível ler esta mensagem do disco)".into(),
+                            trimmed: false,
+                            files: None,
+                            designed: None,
                         });
                     (id, body)
                 })
@@ -543,10 +594,11 @@ pub async fn messages_page(
         .map_err(|_| CmdError::new("internal", "Leitura interrompida.".into()))?;
     for m in &mut page.items {
         m.has_original = with_eml.contains(&m.id);
-        if let Some((b, trimmed, files)) = bodies.remove(&m.id) {
-            m.body = b;
-            m.trimmed = trimmed;
-            if let Some(f) = files {
+        if let Some(b) = bodies.remove(&m.id) {
+            m.body = b.text;
+            m.trimmed = b.trimmed;
+            m.designed = b.designed.filter(|_| !m.is_sent);
+            if let Some(f) = b.files {
                 m.attachments = f;
             }
         }
@@ -843,7 +895,7 @@ pub struct SelfTestInfo {
     sandboxed: bool,
 }
 
-fn viewer_url(path: &str) -> String {
+pub(crate) fn viewer_url(path: &str) -> String {
     // Windows/Android: http://<esquema>.localhost; demais: <esquema>://localhost.
     if cfg!(any(windows, target_os = "android")) {
         format!("http://{}.localhost{path}", crate::viewer::SCHEME)

@@ -6,33 +6,25 @@
   import { onMount } from 'svelte';
   import Icon from '../lib/Icon.svelte';
   import { ANDROID } from '../lib/platform';
-  import IsolatedView from '../components/IsolatedView.svelte';
+  import MailFrame from '../components/MailFrame.svelte';
   import WindowControls from '../components/WindowControls.svelte';
-  import { errorMessage, imageSenderSet, messageOriginalMeta, originalViewUrl, settingsGet, type OriginalMeta, type MailAddr } from '../lib/api';
+  import { errorMessage, imageSenderSet, messageOriginalMeta, settingsGet, type OriginalMeta, type MailAddr } from '../lib/api';
   import { fileSize } from '../lib/format';
 
   let { id }: { id: number } = $props();
 
   let meta = $state<OriginalMeta | null>(null);
-  let src = $state('');
+  let shown = $state(false);
   let error = $state('');
   /** Imagens externas: baixadas pelo backend e embutidas (a janela segue sem rede). */
   let images = $state(false);
   let loading = $state(false);
   let note = $state('');
 
-  async function show(withImages: boolean) {
+  function show(withImages: boolean) {
     images = withImages;
     loading = withImages;
-    src = await originalViewUrl(id, withImages);
-  }
-
-  async function loadImages() {
-    try {
-      await show(true);
-    } catch (e) {
-      note = errorMessage(e);
-    }
+    shown = true;
   }
 
   async function trustSender(trusted: boolean) {
@@ -41,7 +33,7 @@
     try {
       await imageSenderSet(addr, trusted);
       meta.images_trusted = trusted;
-      if (trusted && !images) await show(true);
+      if (trusted && !images) show(true);
     } catch (e) {
       note = errorMessage(e);
     }
@@ -61,7 +53,7 @@
       .catch(() => {});
     try {
       meta = await messageOriginalMeta(id);
-      await show(meta.images_trusted && meta.remote_blocked > 0);
+      show(meta.images_trusted && meta.remote_blocked > 0);
       if (meta.subject) document.title = `${meta.subject} — MailFlow`;
     } catch {
       error = t('Não foi possível ler esta mensagem do disco.');
@@ -90,21 +82,21 @@
       </dl>
       {#if meta.remote_blocked > 0}
         <p class="note">
-          {#if !images} {count(meta.remote_blocked, '1 imagem externa bloqueada para proteger sua privacidade (abrir avisa o remetente).', '{n} imagens externas bloqueadas para proteger sua privacidade (abrir avisa o remetente).')} <button type="button" class="rb" onclick={loadImages}>{t('Carregar imagens')}</button>
+          {#if !images} {count(meta.remote_blocked, '1 imagem externa bloqueada para proteger sua privacidade (abrir avisa o remetente).', '{n} imagens externas bloqueadas para proteger sua privacidade (abrir avisa o remetente).')} <button type="button" class="rb" onclick={() => show(true)}>{t('Carregar imagens')}</button>
             {#if meta.from}
               <button type="button" class="rb" onclick={() => trustSender(true)}>{t('Sempre carregar de {email}', { email: meta.from.email })}</button>
             {/if}
           {:else if loading} {t('Carregando imagens…')} {:else} {meta.images_trusted ? t('Imagens externas carregadas (sempre para este remetente).') : t('Imagens externas carregadas.')} {#if meta.images_trusted}
               <button type="button" class="rb" onclick={() => trustSender(false)}>{t('Não carregar mais automaticamente')}</button>
             {/if}
-          {/if} {t('Links não abrem nesta visualização.')} </p>
+          {/if} </p>
       {/if}
       {#if note}<p class="note" role="alert">{note}</p>{/if}
     {:else}
       <p>{t('Carregando…')}</p>
     {/if}
   </header>
-  {#if src && !error}
-    <IsolatedView {src} title={t('Conteúdo original do e-mail')} onload={() => (loading = false)} />
+  {#if shown && !error}
+    <MailFrame {id} {images} title={t('Conteúdo original do e-mail')} onload={() => (loading = false)} onerror={(x) => (note = x)} />
   {/if}
 </div>

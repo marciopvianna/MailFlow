@@ -9,8 +9,18 @@
 //! original de cada mensagem (`/message/<id>`): o `.eml` é lido do disco,
 //! conferido pelo SHA-256 e o HTML sanitizado (`mailflow_mail::html`). O
 //! recorte da assinatura (`/signature/<id>`) segue o mesmo caminho.
+//!
+//! Dois pedidos vêm de dentro do documento, sem script e sem sair do app
+//! (ADR 0031): `/link/<vista>/<n>`, o clique num link, e `/height/<vista>/<px>`,
+//! a altura do conteúdo. `<vista>` é um número sorteado por quem montou o
+//! iframe. A resposta é vazia (204: o iframe não navega) e a janela recebe só
+//! esses números.
 
+use serde::Serialize;
 use tauri::http::{Request, Response, StatusCode, header};
+use tauri::{AppHandle, Emitter};
+
+use mailflow_mail::html::ViewOptions;
 
 use crate::AppState;
 use crate::selftest::SelfTest;
@@ -18,10 +28,53 @@ use crate::selftest::SelfTest;
 pub const SCHEME: &str = "mfview";
 
 /// CSP aplicada a todo documento servido pelo visualizador. `sandbox` repete,
-/// no próprio documento, as restrições do atributo do iframe.
-pub const VIEW_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; \
-     font-src 'none'; media-src 'none'; frame-src 'none'; form-action 'none'; \
-     base-uri 'none'; sandbox";
+/// no próprio documento, as restrições do atributo do iframe. Além de `data:`,
+/// as imagens só alcançam o caminho que recebe a altura.
+fn view_csp() -> String {
+    format!(
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data: {}; \
+         font-src 'none'; media-src 'none'; frame-src 'none'; form-action 'none'; \
+         base-uri 'none'; sandbox",
+        crate::commands::viewer_url("/height/")
+    )
+}
+
+/// O que o documento informou, por números: nada do e-mail vai no evento.
+#[derive(Clone, Serialize)]
+struct ViewEvent {
+    view: u32,
+    link: Option<u32>,
+    height: Option<u32>,
+}
+
+/// `Some`: era um pedido de dentro do documento, já repassado à janela.
+fn signal(app: &AppHandle, path: &str) -> Option<Response<Vec<u8>>> {
+    let event = parse_signal(path)?;
+    let _ = app.emit("mail_view", event);
+    Some(
+        Response::builder()
+            .status(StatusCode::NO_CONTENT)
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Vec::new())
+            .expect("resposta vazia"),
+    )
+}
+
+fn parse_signal(path: &str) -> Option<ViewEvent> {
+    let mut parts = path.strip_prefix('/')?.split('/');
+    let kind = parts.next()?;
+    let view = parts.next()?.parse().ok()?;
+    let n = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let (link, height) = match kind {
+        "link" => (Some(n), None),
+        "height" => (None, Some(n)),
+        _ => return None,
+    };
+    Some(ViewEvent { view, link, height })
+}
 
 fn not_found() -> Response<Vec<u8>> {
     Response::builder()
@@ -40,21 +93,38 @@ fn html_response(body: Vec<u8>, csp: bool) -> Response<Vec<u8>> {
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer");
     if csp {
-        b = b.header("Content-Security-Policy", VIEW_CSP);
+        b = b.header("Content-Security-Policy", view_csp());
     }
     b.body(body).expect("resposta do visualizador")
 }
 
 /// Chamado fora da thread da janela (protocolo assíncrono): lê e sanitiza.
-pub fn handle(st: &AppState, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+pub fn handle(app: &AppHandle, st: &AppState, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let path = req.uri().path();
+    if let Some(r) = signal(app, path) {
+        return r;
+    }
     if let Some(id) = path.strip_prefix("/message/") {
         // `?images=1`: o usuário confirmou carregar as imagens externas.
-        let load = req
+        // `view=<n>`: quem mostra quer os cliques; `height=1`: e a altura.
+        let has = |k: &str| {
+            req.uri()
+                .query()
+                .is_some_and(|q| q.split('&').any(|p| p == k))
+        };
+        let view = req
             .uri()
             .query()
-            .is_some_and(|q| q.split('&').any(|p| p == "images=1"));
-        return message(st, id, load);
+            .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("view=")))
+            .and_then(|v| v.parse::<u32>().ok());
+        let opts = ViewOptions {
+            load_remote: has("images=1"),
+            link_prefix: view.map(|v| format!("/link/{v}/")),
+            height_prefix: view
+                .filter(|_| has("height=1"))
+                .map(|v| format!("/height/{v}/")),
+        };
+        return message(st, id, &opts);
     }
     if let Some(id) = path.strip_prefix("/signature/") {
         let load = req
@@ -119,11 +189,43 @@ fn signature(st: &AppState, id: &str, load_remote: bool) -> Response<Vec<u8>> {
     }
 }
 
-fn message(st: &AppState, id: &str, load_remote: bool) -> Response<Vec<u8>> {
+fn message(st: &AppState, id: &str, opts: &ViewOptions) -> Response<Vec<u8>> {
     let doc = match read_message(st, id) {
         None => return not_found(),
-        Some(Some(raw)) => mailflow_mail::html::original_with(&raw, load_remote).document,
+        Some(Some(raw)) => mailflow_mail::html::original_with(&raw, opts).document,
         Some(None) => mailflow_mail::html::unreadable_document(),
     };
     html_response(doc.into_bytes(), true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signals_carry_only_numbers() {
+        let e = parse_signal("/link/7/3").unwrap();
+        assert_eq!((e.view, e.link, e.height), (7, Some(3), None));
+        let e = parse_signal("/height/7/480").unwrap();
+        assert_eq!((e.view, e.link, e.height), (7, None, Some(480)));
+        for bad in [
+            "/message/7",
+            "/link/7",
+            "/link/7/3/1",
+            "/link/x/3",
+            "/link/7/-1",
+            "/height/7/https:",
+            "",
+        ] {
+            assert!(parse_signal(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn images_reach_only_the_height_path() {
+        let csp = view_csp();
+        assert!(csp.contains("localhost/height/;"));
+        assert!(csp.contains("default-src 'none'") && csp.ends_with("sandbox"));
+        assert!(!csp.contains("script-src"));
+    }
 }

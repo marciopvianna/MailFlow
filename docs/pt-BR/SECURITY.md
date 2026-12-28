@@ -50,7 +50,11 @@ Fase 3 (responder/encaminhar, ADR 0012): cabeçalhos, citação e anexos do orig
 
 Imagens externas (ADR 0009 adendo 2): só depois de confirmação ou para remetente marcado como confiável. O backend baixa as imagens (sem rede local, só bitmaps verificados pelos bytes, com limites de tamanho e tempo) e as embute como `data:`; o WebView continua sem rede.
 
-Riscos conhecidos: WebKitGTK sem teste de isolamento; segredos sem zeroização em memória; links de e-mail não abrem no visualizador; imagens externas ainda sem opção de carregar.
+Riscos conhecidos: WebKitGTK sem teste de isolamento; segredos sem zeroização em memória; links do tipo `mailto:` não abrem.
+
+E-mails montados na conversa ([ADR 0031](adr/0031-designed-emails-in-the-conversation.md)): mesmo visualizador e mesmo `sandbox=""`. O documento só pede `/height/` e `/link/`, com números, e nada vai para a rede. Um link abre no navegador depois que o app mostra o site e o endereço completo; só `http` e `https`.
+
+Confirmações: até a 0.5.0, perguntas como "Desconectar a conta?" e "Confiar neste certificado?" não apareciam e valiam como "sim". Corrigido na 0.6.0, com um teste contra o `confirm` do navegador.
 
 ## Checklist permanente
 - [ ] Nenhum segredo/body/assunto/destinatário em logs ou eventos.

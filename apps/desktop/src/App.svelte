@@ -19,6 +19,7 @@
   import WindowControls from './components/WindowControls.svelte';
   import IsolatedView from './components/IsolatedView.svelte';
   import { listen } from '@tauri-apps/api/event';
+  import { ask } from './lib/ask';
   import { mark, runBench, runEndurance, type BenchHooks } from './lib/bench';
   import {
     ALL_CONVERSATIONS,
@@ -411,9 +412,11 @@
 
   async function deleteFolder(f: Folder) {
     const inside = folderTree(folders).filter((n) => n.folder.id !== f.id && isInside(folders, n.folder.id, f.id)).length;
-    if (!confirm(
+    if (!(await ask(
       `${inside === 0 ? t('Excluir a pasta "{name}"?', { name: f.name }) : count(inside, 'Excluir a pasta "{name}" e a subpasta dela?', 'Excluir a pasta "{name}" e as {n} subpastas dela?', { name: f.name })} ${t('As conversas não são apagadas: continuam em Conversas, sem pasta.')}`,
-    )) return;
+      'Excluir',
+      true,
+    ))) return;
     try {
       if (isInside(folders, folderId, f.id)) await setList({ folder_id: null });
       await folderDelete(f.id);

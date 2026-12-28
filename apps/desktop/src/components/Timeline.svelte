@@ -4,8 +4,10 @@
   import Icon from '../lib/Icon.svelte';
   import InviteCard from './InviteCard.svelte';
   import Composer from './Composer.svelte';
+  import MailCard from './MailCard.svelte';
   import MessageMenu, { type MenuItem } from './MessageMenu.svelte';
   import { VarList } from '../lib/virtual';
+  import { openMailLink } from '../lib/maillink';
   import { dayLabel, fileSize, sameDay, timeHM } from '../lib/format';
   import { ANDROID, device } from '../lib/platform';
   import { attachmentSave, errorMessage, exportRun, messageFullText, messagesPage, openOriginalWindow, type ConversationSummary, type Invite, type MessageItem } from '../lib/api';
@@ -46,6 +48,20 @@
   let generation = 0;
   /** Texto completo (com histórico e assinatura) das mensagens expandidas. */
   let full = $state<Record<number, string>>({});
+
+  /** E-mails montados que a pessoa preferiu ler como texto. */
+  let asText = $state<Record<number, true>>({});
+  /** Mensagens cuja empresa informou como cancelar a inscrição. */
+  let unsubscribe = $state<Record<number, boolean>>({});
+  const designed = (m: MessageItem) => m.designed !== null && !asText[m.id];
+
+  async function cancelSubscription(id: number) {
+    try {
+      await openMailLink(id, null);
+    } catch (e) {
+      onnotice(errorMessage(e));
+    }
+  }
 
   async function openOriginal(id: number) {
     // No celular não há segunda janela: o original abre nesta, e Voltar retorna.
@@ -107,7 +123,16 @@
         { label: t('Encaminhar'), run: () => composer?.start('forward', m.id) },
       );
     }
-    if (m.trimmed) {
+    if (m.designed !== null) {
+      items.push({
+        label: asText[m.id] ? t('Mostrar como foi montado') : t('Mostrar só o texto'),
+        run: () => {
+          if (asText[m.id]) delete asText[m.id];
+          else asText[m.id] = true;
+        },
+      });
+    }
+    if (m.trimmed && !designed(m)) {
       items.push({
         label: full[m.id] !== undefined ? t('Mostrar só a mensagem') : t('Mostrar texto completo'),
         run: () => toggleFull(m),
@@ -157,10 +182,11 @@
   let stick = true;
   let composer = $state<Composer>();
   /** Mensagem mais recente com .eml: alvo padrão de "Responder". */
-  const lastMessageId = $derived.by(() => {
-    for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].has_original) return msgs[i].id;
+  const lastMessage = $derived.by(() => {
+    for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].has_original) return msgs[i];
     return null;
   });
+  const lastMessageId = $derived(lastMessage?.id ?? null);
 
   const range = $derived.by(() => {
     void version;
@@ -176,7 +202,7 @@
   });
 
   function groupStart(i: number): boolean {
-    if (i === 0) return true;
+    if (i === 0 || designed(msgs[i])) return true;
     const a = msgs[i - 1];
     const b = msgs[i];
     return a.sender !== b.sender || a.is_sent !== b.is_sent || b.sent_at - a.sent_at > 600 || !sameDay(a.sent_at, b.sent_at);
@@ -225,6 +251,8 @@
   async function loadInitial() {
     generation++;
     full = {};
+    asText = {};
+    unsubscribe = {};
     msgs = [];
     cursor = null;
     done = false;
@@ -241,6 +269,8 @@
       version++;
       await tick();
       if (el) el.scrollTop = el.scrollHeight;
+      // Um e-mail montado se lê do começo.
+      if (msgs.length && designed(msgs[msgs.length - 1])) toStart(msgs.length - 1);
       if (focusMessageId !== null) await jumpTo(focusMessageId);
     } catch (e) {
       error = errorMessage(e);
@@ -269,6 +299,13 @@
     } finally {
       loading = false;
     }
+  }
+
+  function toStart(i: number) {
+    if (!el) return;
+    stick = false;
+    el.scrollTop = list.offsetOf(i);
+    scrollTop = el.scrollTop;
   }
 
   async function jumpTo(messageId: number) {
@@ -317,7 +354,8 @@
     if (!el) return;
     menu = null;
     scrollTop = el.scrollTop;
-    stick = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+    // O e-mail montado ainda cresce depois de aberto: não puxa para o fim dele.
+    stick = el.scrollHeight - el.scrollTop - el.clientHeight < 8 && !(msgs.length && designed(msgs[msgs.length - 1]));
     if (scrollTop < 400) loadOlder();
   }
 
@@ -362,10 +400,10 @@
         {@const atts = shownAttachments(m)}
         <div class="row" data-index={i} use:measure style:transform="translateY({offsets[i]}px)">
           {#if newDay(i)}<div class="day">{dayLabel(m.sent_at)}</div>{/if}
-          <div class="m" class:me={m.is_sent}>
+          <div class="m" class:me={m.is_sent} class:dz={designed(m)}>
             {#if groupStart(i)}
               <div class="mh">
-                {#if !m.is_sent}<b>{marker(m.sender)}</b>{/if}<time>{timeHM(m.sent_at)}</time>
+                {#if !m.is_sent}<b>{marker(m.sender)}</b>{/if}{#if m.designed}<span class="via">{t('via {domain}', { domain: m.designed })}</span>{/if}<time>{timeHM(m.sent_at)}</time>{#if designed(m)}{@render options(m)}{/if}
               </div>
             {/if}
             {#if m.invite_counter}
@@ -383,6 +421,8 @@
                 </div>{@render options(m)}
               </div>
               {#if full[m.id] !== undefined}<div class="bw"><div class="bb">{full[m.id]}</div></div>{/if}
+            {:else if designed(m)}
+              <MailCard id={m.id} {onnotice} onmeta={(o) => (unsubscribe[m.id] = o.unsubscribe)} />
             {:else if m.body}
               <div class="bw"><div class="bb">{full[m.id] ?? m.body}</div>{@render options(m)}</div>
             {/if}
@@ -402,9 +442,9 @@
                     <button class="lnk" onclick={() => saveAttachment(m, null)}>{t('Salvar os {n} anexos', { n: atts.length })}</button>
                   {/if}
                 </div>
-                {#if !m.body && !m.invite_reply}{@render options(m)}{/if}
+                {#if !m.body && !m.invite_reply && !designed(m)}{@render options(m)}{/if}
               </div>
-            {:else if !m.body && !m.invite_reply}
+            {:else if !m.body && !m.invite_reply && !designed(m)}
               <div class="bw">{@render options(m)}</div>
             {/if}
           </div>
@@ -425,5 +465,7 @@
     <MessageMenu anchor={convMenu} items={menuFor(conversation)} label={t('Opções da conversa')} onclose={() => (convMenu = null)} />
   {/if}
 
-  <Composer bind:this={composer} conversationId={conversation.id} {lastMessageId} {onnotice} />
+  <Composer bind:this={composer} conversationId={conversation.id} {lastMessageId} {onnotice}
+    compact={lastMessage !== null && designed(lastMessage)}
+    onunsubscribe={lastMessage && unsubscribe[lastMessage.id] ? () => cancelSubscription(lastMessage.id) : undefined} />
 </section>

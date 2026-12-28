@@ -431,6 +431,7 @@ impl Store {
                         sent_at: r.get(5)?,
                         body: r.get(6)?,
                         trimmed: false,
+                        designed: None,
                         has_original: false,
                         attachments: att_name
                             .map(|name| Attachment {

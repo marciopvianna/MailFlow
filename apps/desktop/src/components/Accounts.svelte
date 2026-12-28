@@ -3,6 +3,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
   import AppPassword from './AppPassword.svelte';
+  import { ask } from '../lib/ask';
   import Icon from '../lib/Icon.svelte';
   import AccountNew from './AccountNew.svelte';
   import ServerFields from './ServerFields.svelte';
@@ -250,8 +251,10 @@
   }
 
   async function remove(a: MailAccountView) {
-    const ok = confirm(
+    const ok = await ask(
       t('Desconectar a conta {email}?\n\nA senha sai do cofre do sistema. As mensagens já baixadas continuam guardadas neste {device} e nada mais é apagado no servidor. Se conectar esta conta de novo, ela volta como estava.', { email: a.settings.email, device: device() }),
+      'Desconectar',
+      true,
     );
     if (!ok) return;
     try {
@@ -286,8 +289,10 @@
 
   async function decide(accountId: string, o: OutgoingRow, resend: boolean) {
     if (resend && o.state === 'uncertain') {
-      const ok = confirm(
+      const ok = await ask(
         t('Esta mensagem pode já ter sido entregue. Reenviar pode fazer o destinatário recebê-la duas vezes. Reenviar mesmo assim?'),
+        'Reenviar',
+        true,
       );
       if (!ok) return;
     }

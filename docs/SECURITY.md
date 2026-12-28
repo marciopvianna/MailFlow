@@ -50,7 +50,11 @@ Phase 3 (reply/forward, ADR 0012): headers, quote and attachments of the origina
 
 External images (ADR 0009 addendum 2): only after confirmation, or for a sender marked as trusted. The backend downloads the images (no local network, only bitmaps verified by their bytes, with size and time limits) and embeds them as `data:`; the WebView still has no network.
 
-Known risks: WebKitGTK without an isolation test; secrets without zeroization in memory; email links do not open in the viewer; external images still without a load option.
+Known risks: WebKitGTK without an isolation test; secrets without zeroization in memory; links of `mailto:` type do not open.
+
+Designed emails in the conversation ([ADR 0031](adr/0031-designed-emails-in-the-conversation.md)): same viewer and same `sandbox=""`. The document asks only for `/height/` and `/link/`, with numbers, and nothing goes to the network. A link opens in the browser after the app shows the site and the full address; only `http` and `https`.
+
+Confirmations: until 0.5.0, questions such as "Disconnect the account?" and "Trust this certificate?" did not appear and counted as "yes". Fixed in 0.6.0, with a test against the browser's `confirm`.
 
 ## Permanent checklist
 - [ ] No secret/body/subject/recipient in logs or events.

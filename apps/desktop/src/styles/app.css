@@ -252,6 +252,20 @@ svg { flex: none; }
 .bw { display: flex; align-items: flex-start; gap: 4px; max-width: 100%; }
 .me .bw { flex-direction: row-reverse; }
 .bw .bb { min-width: 0; }
+/* E-mail montado (aviso, boletim, oferta): largura toda, no fundo branco dele. */
+.m.dz { max-width: 760px; width: 100%; }
+.m.dz .mh { align-items: center; }
+.mh .via { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m.dz .mh time { margin-left: auto; }
+.m.dz .mh .mopt { margin: 0; }
+.mc { border: 1px solid var(--mf-line); border-radius: var(--mf-radius-l); overflow: hidden; background: #fff; }
+.mcf { overflow: hidden; }
+.mc .isolated { display: block; height: 100%; min-height: 0; border: 0; border-radius: 0; }
+.mca { display: block; width: 100%; min-height: 44px; border: 0; border-top: 1px solid var(--mf-line); background: var(--mf-received); color: var(--mf-ink); font: inherit; font-weight: 700; cursor: pointer; }
+.mca:hover { background: var(--mf-hover); }
+.mca:focus-visible { outline-offset: -3px; }
+.mci { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; color: var(--mf-ink-2); }
+.mci .rb { color: var(--mf-ink); font-size: 13px; }
 .mopt svg, .cmp-mode svg { stroke-width: 3; }
 .ib.mopt { flex: none; width: 30px; height: 30px; margin-top: 4px; color: var(--mf-ink-2); }
 .ib.mopt[aria-expanded="true"] { background: var(--mf-hover); color: var(--mf-ink); }
@@ -318,6 +332,9 @@ svg { flex: none; }
 .hint.bad { color: var(--mf-danger); }
 /* Compositor: uma caixa só, com cabeçalho, campos, texto e rodapé. */
 .cmp { background: var(--mf-desk); padding: 4px 22px 14px; }
+.cmp-min { display: flex; gap: 10px; padding-top: 10px; }
+.cmp-min .rb { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border-color: var(--mf-control-line); }
+.app[data-android] .cmp-min .rb { flex: 1; }
 .cmp-box { background: var(--mf-paper); border: 1px solid var(--mf-control-line); border-radius: 12px; overflow: hidden; }
 .cmp-box:focus-within { border-color: var(--mf-ink-2); }
 .cmp-head { display: flex; align-items: center; padding: 4px 6px 4px 16px; font-size: 13px; font-weight: 700; }
@@ -615,6 +632,13 @@ textarea.fi { resize: vertical; }
 .th .ib[aria-haspopup] svg { stroke-width: 3; }
 .atl .att b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px; }
 .menu.msgmenu { max-height: calc(100vh - 12px); overflow-y: auto; }
+.ask { width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 20px; border: 1px solid var(--mf-control-line); border-radius: var(--mf-radius-l); background: var(--mf-paper); color: var(--mf-ink); }
+.ask::backdrop { background: rgb(0 0 0 / .5); }
+.ask p { margin: 0 0 18px; white-space: pre-line; overflow-wrap: anywhere; }
+.ask div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.ask .rb { min-height: 44px; border-color: var(--mf-control-line); color: var(--mf-ink); }
+.ask .rb.pri { border-color: transparent; color: var(--mf-on-accent); }
+.ask .rb.del { border-color: var(--mf-danger); color: var(--mf-danger); }
 .toast {
   position: absolute; left: calc(var(--sw) + 14px); bottom: 14px; z-index: 30; max-width: min(420px, calc(100% - var(--sw) - 28px));
   display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 16px; border-radius: 10px;
@@ -667,6 +691,8 @@ textarea.fi { resize: none; }
 .app[data-android] .nav { min-height: 46px; }
 .app[data-android] .frow .ib { opacity: 1; }
 .app[data-android] .m { max-width: 88%; }
+/* O e-mail montado usa a largura toda da tela. */
+.app[data-android] .m.dz { max-width: none; width: calc(100% + 28px); margin-inline: -14px; }
 .app[data-android] .toast { left: 14px; right: 14px; max-width: none; }
 .app[data-android] .settings { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .app[data-android][data-pane="detail"] .sm, .app[data-android][data-pane="list"] .sr { display: none; }

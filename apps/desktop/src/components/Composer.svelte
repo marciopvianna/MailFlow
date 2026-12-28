@@ -1,9 +1,10 @@
 <script lang="ts">
   import { t, type Key } from '../lib/i18n.svelte';
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   // Compositor da conversa (Fase 3, ADR 0012): responder, responder a todos
   // e encaminhar. A UI manda só a mensagem de origem, o modo e o que foi
   // digitado; citação, cabeçalhos e anexos do original saem do backend.
+  import { ask } from '../lib/ask';
   import Icon from '../lib/Icon.svelte';
   import MessageMenu, { type MenuItem } from './MessageMenu.svelte';
   import RecipientField from './RecipientField.svelte';
@@ -29,7 +30,16 @@
     /** Mensagem mais recente com .eml (alvo padrão de "Responder"). */
     lastMessageId,
     onnotice,
-  }: { conversationId: number; lastMessageId: number | null; onnotice: (text: string) => void } = $props();
+    compact = false,
+    onunsubscribe,
+  }: {
+    conversationId: number;
+    lastMessageId: number | null;
+    onnotice: (text: string) => void;
+    /** Depois de um aviso ou oferta: só botões, até a pessoa querer responder. */
+    compact?: boolean;
+    onunsubscribe?: () => void;
+  } = $props();
 
   const MODES: [ComposeMode, Key, Key?][] = [
     ['reply_all', 'Responder a todos', 'padrão'],
@@ -228,6 +238,7 @@
   export async function start(m: ComposeMode, messageId: number) {
     await restoring;
     await prepare(m, messageId);
+    await tick();
     textarea?.focus();
   }
 
@@ -281,7 +292,7 @@
   async function send() {
     if (!canSend || target === null) return;
     const originals = mode === 'forward' && includeOriginal && init!.original_attachments.length > 0;
-    if (!picked.length && !originals && mentionsAttachment(text) && !confirm(t('O texto fala em anexo, mas nada foi anexado. Enviar assim mesmo?'))) return;
+    if (!picked.length && !originals && mentionsAttachment(text) && !(await ask(t('O texto fala em anexo, mas nada foi anexado. Enviar assim mesmo?'), 'Enviar'))) return;
     const sentFrom = conversationId;
     // Montado antes de qualquer espera: trocar de conversa não muda o que sai.
     const req: ComposeRequest = {
@@ -327,6 +338,11 @@
 {#if lastMessageId === null}
   <div class="cmp">
     <div class="cmp-note">{t('Responder e encaminhar funcionam nas conversas de contas conectadas.')}</div>
+  </div>
+{:else if compact && !open && !dirty && !status}
+  <div class="cmp cmp-min">
+    {#if onunsubscribe}<button type="button" class="rb" onclick={onunsubscribe}>{t('Cancelar inscrição')}</button>{/if}
+    <button type="button" class="rb" onclick={() => void start('reply', lastMessageId!)}><Icon name="reply" size={18} />{t('Responder')}</button>
   </div>
 {:else}
   <div class="cmp">
