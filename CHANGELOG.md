@@ -6,6 +6,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 The notes for each version are in [docs/releases](docs/releases/).
 
+## 0.6.0 (2026-12-28)
+
+- Notices, newsletters and offers appear in the conversation as they were designed, fitted to the width of the screen. The "⋯" menu switches to text only.
+- Links in these emails and in "View original" open in the browser, after the app shows the address.
+- "Unsubscribe" opens the company's page, when the email provides one.
+- **Fixed, important:** the app's confirmation questions did not appear, and the action went ahead. This covered disconnecting an account, deleting a folder or a draft, resending a message, sending without a subject and trusting a certificate.
+- Fixed: on the phone, "View original" squeezed tables, one letter per line.
+
 ## 0.5.0 (2026-12-27)
 
 - Android: import `.eml` and MBOX, export to a folder, save a message or all attachments, and back up to a folder, memory card or USB drive. A backup made on the phone opens on the computer.

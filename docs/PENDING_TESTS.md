@@ -2,7 +2,7 @@
 
 # Pending tests
 
-What MailFlow 0.5.0 already does, but nobody has checked outside the test environment. On 2026-12-26 the user authorized finishing the roadmap and publishing with these tests open. **The gates of Phases 4, 5, 6 and 7 only close after them.**
+What MailFlow 0.6.0 already does, but nobody has checked outside the test environment. On 2026-12-26 the user authorized finishing the roadmap and publishing with these tests open. **The gates of Phases 4, 5, 6 and 7 only close after them.**
 
 Use a test account whenever the item changes something on the server. Before you start, have a copy of whatever is important.
 
@@ -15,7 +15,7 @@ They protect against losing messages.
 | [ ] | **Restore a backup of yours.** In Settings, Backup, make a copy in a folder, save the key and restore to a day from the list | The messages come back in a new folder, and the current ones stay where they are |
 | [ ] | **Actions on Gmail.** In a test account, mark as read, star, archive, move to a label and delete | The same shows up on the Gmail website. The deleted one goes to the Trash there |
 | [ ] | **POP3.** Connect a POP3 account | The messages appear in the conversations, including the ones already downloaded, and nothing leaves the server |
-| [ ] | **Update from 0.1.2.** Install 0.5.0 over it on Windows | Accounts, conversations and folders are still there |
+| [ ] | **Update from 0.1.2.** Install 0.6.0 over it on Windows | Accounts, conversations and folders are still there |
 
 ## Google Drive
 
@@ -44,7 +44,7 @@ In Settings, Devices.
 
 | Done | Test | What should happen |
 |---|---|---|
-| [ ] | Install 0.5.0 over 0.1.2 or newer | The data is still there. Coming from 0.1.0 or 0.1.1, you have to uninstall first |
+| [ ] | Install 0.6.0 over 0.1.2 or newer | The data is still there. Coming from 0.1.0 or 0.1.1, you have to uninstall first |
 | [ ] | Open each item in Settings and go back with the Android gesture or button | It returns to the grouped list, without closing the app |
 | [ ] | Add a Google account using the buttons in the steps | The Google pages open in the browser. When you come back, what you typed is still there, and the app password connects |
 | [ ] | Connect an account, read, reply with an attachment | Works as on the computer |
@@ -77,6 +77,7 @@ It is off by default. Test only with an account that holds nothing important.
 | [ ] | Put the computer to sleep and wake it up | New messages appear within 15 minutes |
 | [ ] | Import your Thunderbird profile | The number of messages matches, and Thunderbird does not change |
 | [ ] | Open the details of your own conversations and click the people | The signature belongs to the right person. What the app does not recognize appears as text, and "View original" shows only the signature |
+| [ ] | Open real newsletters and notices, on the computer and on the phone | They appear as the company designed them, fit the width, and a link asks before opening the browser. Messages from people stay as text |
 | [ ] | Reply to a real meeting invite | The person who invited you gets the response |
 | [ ] | Use it with Narrator or NVDA, and with TalkBack on the phone | You can read and answer a conversation without seeing the screen |
 

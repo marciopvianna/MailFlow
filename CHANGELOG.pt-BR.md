@@ -6,6 +6,14 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As notas de cada versão estão em [docs/releases](docs/pt-BR/releases/).
 
+## 0.6.0 (2026-12-28)
+
+- Avisos, boletins e ofertas aparecem na conversa como foram montados, ajustados à largura da tela. O menu "⋯" troca para só o texto.
+- Os links desses e-mails e do "Ver original" abrem no navegador, depois que o app mostra o endereço.
+- "Cancelar inscrição" abre a página da empresa, quando o e-mail informa uma.
+- **Corrigido, importante:** as perguntas de confirmação do app não apareciam, e a ação seguia. Isso incluía desconectar conta, excluir pasta ou rascunho, reenviar mensagem, enviar sem assunto e confiar num certificado.
+- Corrigido: no celular, o "Ver original" espremia as tabelas, uma letra por linha.
+
 ## 0.5.0 (2026-12-27)
 
 - Android: importar `.eml` e MBOX, exportar para uma pasta, salvar uma mensagem ou todos os anexos e fazer backup numa pasta, cartão de memória ou pendrive. Um backup feito no celular abre no computador.
