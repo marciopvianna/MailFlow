@@ -72,6 +72,8 @@ Fora da Fase 1, de propósito: Contatos (Fase 3, precisa de contas reais); migra
 | 3.17 | Filtros da lista num botão dentro da busca e pastas no título, sempre em uma linha; a última escolha fica guardada. Pedido do usuário em 2026-12-19 | P1 | M | Feito (ideia C do mockup) |
 | 3.18 | Excluir pasta personalizada (as conversas continuam) | P2 | P | Feito; as subpastas vão junto, com aviso antes |
 | 3.19 | Avisos, boletins e ofertas mostrados como foram montados dentro da conversa, com links e cancelar inscrição (ADR 0031). Pedido do usuário em 2026-12-27 | P1 | M | Feito, testado com e-mails fictícios |
+| 3.20 | Arrastar a conversa na lista: para a esquerda exclui, para a direita marca como lida. Com o dedo ou o mouse; com o mouse, arrastar até uma pasta continua movendo. Pedido do usuário em 2026-12-28 | P1 | P | Feito |
+| 3.21 | Selecionar várias conversas, ou todas, e excluir, arquivar, marcar, pôr estrela, fixar, acompanhar ou mover. Pedido do usuário em 2026-12-28 | P1 | M | Feito; até 5.000 por vez. Não vale nos resultados da busca |
 
 Validação: com a conta Gmail real do usuário (autorizada por ele em 2026-12-18), só leitura; conferência por contagens e pela própria interface, sem copiar conteúdo para o repositório.
 

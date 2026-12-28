@@ -323,6 +323,25 @@ pub async fn conversation_update(
     with_store(&state, |s| s.conversation_update(id, &patch))
 }
 
+/// Números das conversas da lista em uso, para "Selecionar todas".
+#[tauri::command]
+pub async fn conversation_ids(
+    state: State<'_, AppState>,
+    query: ConversationQuery,
+) -> Res<Vec<i64>> {
+    with_store(&state, |s| s.conversation_ids(&query))
+}
+
+#[tauri::command]
+pub async fn conversations_update(
+    state: State<'_, AppState>,
+    ids: Vec<i64>,
+    patch: ConversationPatch,
+) -> Res<()> {
+    crate::mail_cmds::check_bulk(&ids)?;
+    with_store(&state, |s| s.conversations_update(&ids, &patch))
+}
+
 #[tauri::command]
 pub async fn contacts_list(
     state: State<'_, AppState>,

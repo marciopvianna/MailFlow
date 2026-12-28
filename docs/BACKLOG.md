@@ -72,6 +72,8 @@ Left out of Phase 1 on purpose: Contacts (Phase 3, needs real accounts); migrati
 | 3.17 | List filters in a button inside the search and folders in the title, always on one line; the last choice is remembered. User request on 2026-12-19 | P1 | M | Done (idea C of the mockup) |
 | 3.18 | Delete a custom folder (the conversations remain) | P2 | S | Done; the subfolders go with it, with a warning first |
 | 3.19 | Notices, newsletters and offers shown as designed inside the conversation, with links and unsubscribe (ADR 0031). User request on 2026-12-27 | P1 | M | Done, tested with fictional emails |
+| 3.20 | Drag a conversation in the list: left deletes, right marks as read. Finger or mouse; with the mouse, dragging to a folder still moves. User request on 2026-12-28 | P1 | S | Done |
+| 3.21 | Select several conversations, or all of them, and delete, archive, mark, star, pin, follow or move. User request on 2026-12-28 | P1 | M | Done; up to 5,000 at a time. Not available in search results |
 
 Validation: with the user's real Gmail account (authorized by them on 2026-12-18), read-only; checked by counts and in the interface itself, without copying content to the repository.
 

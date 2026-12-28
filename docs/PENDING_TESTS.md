@@ -78,6 +78,7 @@ It is off by default. Test only with an account that holds nothing important.
 | [ ] | Import your Thunderbird profile | The number of messages matches, and Thunderbird does not change |
 | [ ] | Open the details of your own conversations and click the people | The signature belongs to the right person. What the app does not recognize appears as text, and "View original" shows only the signature |
 | [ ] | Open real newsletters and notices, on the computer and on the phone | They appear as the company designed them, fit the width, and a link asks before opening the browser. Messages from people stay as text |
+| [ ] | In the list, drag a conversation left and right with the finger, on the phone; select several and delete them | Left deletes, with Undo; right marks as read; scrolling the list still works. The deleted ones are in the Trash of the server |
 | [ ] | Reply to a real meeting invite | The person who invited you gets the response |
 | [ ] | Use it with Narrator or NVDA, and with TalkBack on the phone | You can read and answer a conversation without seeing the screen |
 

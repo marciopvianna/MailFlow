@@ -94,10 +94,16 @@ async fn pin(port: u16) -> TlsTrust {
     }
 }
 
+/// `MAILFLOW_TESTE_DESLOCA=1000` usa um GreenMail nas portas 4xxx.
+fn port(base: u16) -> u16 {
+    let shift = std::env::var("MAILFLOW_TESTE_DESLOCA");
+    base + shift.map_or(0, |s| s.parse::<u16>().unwrap())
+}
+
 async fn settings(user: &str, proto: IncomingProtocol, sent_copy: SentCopy) -> AccountSettings {
-    let port = match proto {
-        IncomingProtocol::Imap => 3993,
-        IncomingProtocol::Pop3 => 3995,
+    let incoming = match proto {
+        IncomingProtocol::Imap => port(3993),
+        IncomingProtocol::Pop3 => port(3995),
     };
     AccountSettings {
         display_name: "Teste".into(),
@@ -105,17 +111,17 @@ async fn settings(user: &str, proto: IncomingProtocol, sent_copy: SentCopy) -> A
         incoming_protocol: proto,
         incoming: ServerConfig {
             host: HOST.into(),
-            port,
+            port: incoming,
             security: Security::Tls,
             username: user.into(),
-            trust: pin(port).await,
+            trust: pin(incoming).await,
         },
         smtp: ServerConfig {
             host: HOST.into(),
-            port: 3465,
+            port: port(3465),
             security: Security::Tls,
             username: user.into(),
-            trust: pin(3465).await,
+            trust: pin(port(3465)).await,
         },
         sent_copy,
         signature: String::new(),
@@ -192,7 +198,9 @@ async fn raw_imap(
     user: &str,
     pass: &str,
 ) -> async_imap::Session<tokio_rustls::client::TlsStream<tokio::net::TcpStream>> {
-    let stream = tls::connect(HOST, 3993, &pin(3993).await).await.unwrap();
+    let stream = tls::connect(HOST, port(3993), &pin(port(3993)).await)
+        .await
+        .unwrap();
     let mut c = async_imap::Client::new(stream);
     c.read_response().await.unwrap();
     c.login(user, pass).await.map_err(|(e, _)| e).unwrap()
@@ -1680,6 +1688,43 @@ async fn actions_never_guess_the_target() {
     assert!(!c.engine.has_due_actions(&id, now()).unwrap());
     assert_eq!(c.engine.run_actions(&id, later).await.unwrap().done, 1);
     assert_eq!(on_server(&user, "INBOX").await, boxed(&[("vizinha", true)]));
+}
+
+/// Ação em lote: uma falha não impede as outras, e desfazer vale para todas.
+#[tokio::test]
+#[ignore]
+async fn bulk_actions_reach_every_selected_conversation_and_can_be_undone() {
+    use mailflow_core::ConversationAction as A;
+    let (c, id, user) = action_setup("bulk").await;
+    let ids = [conv(&c, "alvo").0, conv(&c, "vizinha").0, 999_999];
+
+    let q = c.engine.queue_actions(&ids, A::Read, now).unwrap();
+    assert_eq!((q.done, q.skipped, q.wait), (2, 1, 0));
+    assert_eq!(q.error, Some(EngineError::NotOnServer.to_string()));
+    assert_eq!(q.accounts, std::slice::from_ref(&id));
+    assert_eq!(c.engine.run_actions(&id, now()).await.unwrap().done, 2);
+    assert_eq!(
+        on_server(&user, "INBOX").await,
+        boxed(&[("alvo", true), ("vizinha", true)])
+    );
+
+    // O prazo de desfazer conta do fim do lote.
+    let q = c.engine.queue_actions(&ids, A::Trash, now).unwrap();
+    assert_eq!((q.done, q.batches.len()), (2, 2));
+    assert!(conv(&c, "alvo").1 && conv(&c, "vizinha").1);
+    assert_eq!(c.engine.run_actions(&id, now()).await.unwrap().done, 0);
+    let (late, accounts) = c.engine.undo_actions(&q.batches, &q.archived).unwrap();
+    assert_eq!((late, accounts), (0, vec![id.clone()]));
+    c.engine.index_account(&id, &|_| {}).unwrap();
+    assert!(!conv(&c, "alvo").1 && !conv(&c, "vizinha").1);
+
+    let q = c.engine.queue_actions(&ids, A::Trash, now).unwrap();
+    let later = now() + mailflow_engine::UNDO_SECS + 1;
+    let r = c.engine.run_actions(&id, later).await.unwrap();
+    assert_eq!((r.moved, r.failed), (2, 0));
+    assert_eq!(on_server(&user, "INBOX").await.len(), 0);
+    assert_eq!(on_server(&user, "Lixeira").await.len(), 2);
+    assert_eq!(c.engine.undo_actions(&q.batches, &[]).unwrap().0, 2);
 }
 
 /// Lida em outro aparelho: chega aqui abrindo só "Todos os e-mails", e só

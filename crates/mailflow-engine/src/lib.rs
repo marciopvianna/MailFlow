@@ -35,7 +35,7 @@ use mailflow_mail::pop3::Pop3Session;
 use mailflow_storage::Store;
 use serde::Serialize;
 
-pub use actions::{ActionReport, Queued, UNDO_SECS};
+pub use actions::{ActionReport, Queued, QueuedMany, UNDO_SECS};
 pub use export::{ExportReport, export_name};
 pub use index::{IndexProgress, IndexReport};
 pub use retention::{RetentionPlan, RetentionReport};

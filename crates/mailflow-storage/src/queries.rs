@@ -2,8 +2,8 @@ use mailflow_core::{
     Account, Attachment, Attendee, ConversationFilter, ConversationPatch, ConversationQuery,
     ConversationSummary, CoreError, Cursor, DatasetInfo, Density, FilterCounts, Folder, FolderKind,
     Invite, InviteCounter, InviteResponse, LIST_WIDTH_COMPACT, LIST_WIDTH_RANGE, Lang, Language,
-    MAX_AGENDA_RANGE_SECS, MAX_PAGE, MessageItem, Page, Palette, Settings, Theme, clamp_limit,
-    validate_folder_name,
+    MAX_AGENDA_RANGE_SECS, MAX_BULK, MAX_PAGE, MessageItem, Page, Palette, Settings, Theme,
+    clamp_limit, validate_folder_name,
 };
 use rusqlite::types::Value;
 use rusqlite::{OptionalExtension, Row, params, params_from_iter};
@@ -331,6 +331,42 @@ impl Store {
             None
         };
         Ok(Page { items, next_cursor })
+    }
+
+    /// Só os números das conversas que a lista mostraria, das mais recentes para
+    /// as mais antigas, até [`MAX_BULK`]; `cursor` e `limit` são ignorados.
+    pub fn conversation_ids(&self, q: &ConversationQuery) -> Result<Vec<i64>, CoreError> {
+        let mut args: Vec<Value> = Vec::new();
+        let sql = format!(
+            "SELECT id FROM conversations WHERE {} AND {}{} ORDER BY last_at DESC, id DESC LIMIT {MAX_BULK}",
+            filter_sql(q.filter),
+            archived_sql(q, q.filter),
+            self.conversation_scope(q, &mut args)?
+        );
+        self.conn
+            .prepare_cached(&sql)
+            .and_then(|mut s| {
+                s.query_map(params_from_iter(args), |r| r.get(0))?
+                    .collect::<Result<_, _>>()
+            })
+            .map_err(db_err)
+    }
+
+    /// A mesma mudança local em várias conversas: todas ou nenhuma.
+    pub fn conversations_update(
+        &self,
+        ids: &[i64],
+        p: &ConversationPatch,
+    ) -> Result<(), CoreError> {
+        let tx = self.conn.unchecked_transaction().map_err(db_err)?;
+        for id in ids {
+            match self.conversation_update(*id, p) {
+                // Sumiu numa sincronização enquanto estava selecionada.
+                Err(CoreError::NotFound) if self.conversation_get(*id).is_err() => {}
+                r => drop(r?),
+            }
+        }
+        tx.commit().map_err(db_err)
     }
 
     pub fn conversation_get(&self, id: i64) -> Result<ConversationSummary, CoreError> {

@@ -11,6 +11,11 @@ use serde::Serialize;
 
 use crate::{Engine, EngineError};
 
+/// Mensagens por comando IMAP: há servidor que recusa linhas longas.
+const MAX_UIDS: usize = 200;
+/// Enquanto o lote é montado, nada sai; se o app fechar no meio, sai depois.
+const HOLD_SECS: i64 = 3600;
+
 /// Tempo para desfazer antes de mover algo no servidor.
 pub const UNDO_SECS: i64 = 10;
 
@@ -22,6 +27,21 @@ pub struct Queued {
     pub account_id: Option<String>,
     pub messages: u32,
     /// Segundos até ir ao servidor.
+    pub wait: i64,
+}
+
+/// O que ficou na fila depois de uma ação em várias conversas.
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+pub struct QueuedMany {
+    pub batches: Vec<i64>,
+    /// Conversas arquivadas, para devolver à lista ao desfazer.
+    pub archived: Vec<i64>,
+    pub accounts: Vec<String>,
+    /// Conversas mudadas e conversas em que não havia o que fazer ou falhou.
+    pub done: u32,
+    pub skipped: u32,
+    /// Texto da primeira falha.
+    pub error: Option<String>,
     pub wait: i64,
 }
 
@@ -81,6 +101,71 @@ impl Engine {
             }
             other => other,
         }
+    }
+
+    /// A mesma ação em várias conversas, de uma ou mais contas. Uma falha não
+    /// impede as outras. O prazo de desfazer só começa com o lote pronto.
+    pub fn queue_actions(
+        &self,
+        ids: &[i64],
+        action: ConversationAction,
+        clock: impl Fn() -> i64,
+    ) -> Result<QueuedMany, EngineError> {
+        let mut out = QueuedMany::default();
+        for id in ids {
+            match self.queue_action(*id, action, None, clock() + HOLD_SECS) {
+                Ok(q) => {
+                    out.done += 1;
+                    out.wait = out.wait.max(q.wait);
+                    out.batches.extend(q.batch);
+                    if let Some(a) = q.account_id
+                        && !out.accounts.contains(&a)
+                    {
+                        out.accounts.push(a);
+                    }
+                    if action == ConversationAction::Archive {
+                        out.archived.push(*id);
+                    }
+                }
+                Err(EngineError::Poisoned) => return Err(EngineError::Poisoned),
+                Err(e) => {
+                    out.skipped += 1;
+                    out.error.get_or_insert_with(|| match e {
+                        // O detalhe do banco não é para a tela.
+                        EngineError::Core(_) => "Algo deu errado. Tente de novo.".into(),
+                        e => e.to_string(),
+                    });
+                }
+            }
+        }
+        self.db()?
+            .actions_release(&out.batches, clock() + out.wait)?;
+        Ok(out)
+    }
+
+    /// Desfaz o que ainda não foi ao servidor. Devolve quantos lotes já tinham
+    /// ido e as contas a remontar.
+    pub fn undo_actions(
+        &self,
+        batches: &[i64],
+        archived: &[i64],
+    ) -> Result<(u32, Vec<String>), EngineError> {
+        let (mut late, mut accounts) = (0, Vec::new());
+        for b in batches {
+            let (ok, account) = self.undo_action(Some(*b), None)?;
+            late += u32::from(!ok);
+            if let Some(a) = account
+                && !accounts.contains(&a)
+            {
+                accounts.push(a);
+            }
+        }
+        if late == 0 {
+            for id in archived {
+                self.db()?.conversation_archive(*id, false)?;
+            }
+        }
+        Ok((late, accounts))
     }
 
     /// Exclui uma mensagem só: vai para a Lixeira do servidor.
@@ -201,7 +286,11 @@ impl Engine {
         };
         let mut left = rows.as_slice();
         while let Some(first) = left.first() {
-            let n = left.iter().take_while(|r| same_group(first, r)).count();
+            let n = left
+                .iter()
+                .take(MAX_UIDS)
+                .take_while(|r| same_group(first, r))
+                .count();
             let group = &left[..n];
             match apply(&mut session, group, can_move).await {
                 Ok(()) => {

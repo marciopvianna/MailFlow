@@ -16,7 +16,7 @@ use mailflow_core::ConversationAction;
 use mailflow_core::account::{AccountSettings, IncomingProtocol, MailAccount};
 use mailflow_engine::{
     ActionReport, ConnectionCheck, Engine, EngineError, IndexProgress, OutgoingDraft, QueueReport,
-    Queued, Secrets, SyncReport,
+    Queued, QueuedMany, Secrets, SyncReport,
 };
 use mailflow_storage::mail::{AccountCounts, MailboxRow, OutgoingRow};
 use mailflow_storage::stored::StoredAccount;
@@ -659,6 +659,54 @@ pub async fn conversation_action(
     Ok(queued)
 }
 
+pub(crate) fn check_bulk(ids: &[i64]) -> Res<()> {
+    if ids.len() > mailflow_core::MAX_BULK {
+        return Err(CmdError::new("invalid", "Seleção grande demais.".into()));
+    }
+    Ok(())
+}
+
+/// A mesma ação em todas as conversas selecionadas.
+#[tauri::command]
+pub async fn conversations_action(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<i64>,
+    action: ConversationAction,
+) -> Res<QueuedMany> {
+    check_bulk(&ids)?;
+    let worker = engine(&state);
+    let queued =
+        tauri::async_runtime::spawn_blocking(move || worker.queue_actions(&ids, action, now))
+            .await
+            .map_err(|_| CmdError::from(EngineError::Poisoned))??;
+    for account in &queued.accounts {
+        run_account_later(&app, &state, account.clone(), queued.wait);
+    }
+    Ok(queued)
+}
+
+/// Quantos lotes já tinham ido ao servidor; zero: tudo desfeito.
+#[tauri::command]
+pub async fn conversations_action_undo(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    batches: Vec<i64>,
+    archived: Vec<i64>,
+) -> Res<u32> {
+    check_bulk(&batches)?;
+    check_bulk(&archived)?;
+    let worker = engine(&state);
+    let (late, accounts) =
+        tauri::async_runtime::spawn_blocking(move || worker.undo_actions(&batches, &archived))
+            .await
+            .map_err(|_| CmdError::from(EngineError::Poisoned))??;
+    for id in &accounts {
+        spawn_index_soon(&app, &engine(&state), &state.mail_busy, id);
+    }
+    Ok(late)
+}
+
 /// Pastas e marcadores do servidor para onde a conversa pode ir. Vazio se a
 /// conta não é IMAP ou não está conectada.
 #[tauri::command]
@@ -705,12 +753,15 @@ pub async fn message_trash(app: AppHandle, state: State<'_, AppState>, id: i64) 
 /// Vai ao servidor depois do tempo de desfazer. As marcas esperam um pouco
 /// para que abrir várias conversas seguidas use uma conexão só.
 fn run_actions_later(app: &AppHandle, state: &State<'_, AppState>, queued: &Queued) {
+    if let Some(account) = queued.account_id.clone() {
+        run_account_later(app, state, account, queued.wait);
+    }
+}
+
+fn run_account_later(app: &AppHandle, state: &State<'_, AppState>, account: String, wait: i64) {
     const GATHER_SECS: u64 = 3;
-    let Some(account) = queued.account_id.clone() else {
-        return;
-    };
     let (app, engine, busy) = (app.clone(), engine(state), state.mail_busy.clone());
-    let wait = (queued.wait.max(0) as u64).max(GATHER_SECS);
+    let wait = (wait.max(0) as u64).max(GATHER_SECS);
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(wait)).await;
         run_actions(&app, &engine, &busy, &account).await;

@@ -49,3 +49,10 @@ Until now MailFlow only read from the server (ADR 0010). Item 4.5 asks for marki
 - A star is `\Flagged`, through the same queue. Marking puts the star on the most recent message; removing clears the whole conversation. Star and read do not cancel each other.
 - Moving to a folder: the user chooses from the list of the account's own folders and has 10 s to undo. On Gmail the other labels stay.
 - Evidence: GreenMail `star_and_move_to_a_server_folder`; unit test `gmail_move_keeps_other_labels_and_star_does_not_cancel_read`. **Not tested** on real Gmail.
+
+## Addendum (2026-12-28): several conversations at once
+- The same queue and the same exact targets, one batch per conversation. A failure does not stop the others, and the count is shown.
+- While the selection enters the queue, nothing leaves (`not_before` one hour ahead). The 10 seconds to undo start when all of it is ready, and undo covers the whole selection.
+- "All" uses the ids of the list in use, up to 5,000, including conversations not loaded on the screen. Deleting more than one asks first.
+- Each IMAP command carries at most 200 messages.
+- Evidence: GreenMail test (`bulk_actions_reach_every_selected_conversation_and_can_be_undone`) and the release app on Windows with 1,500 fictional conversations: marking took 2.3 s and deleting 3.3 s until the list changed; undo brought all of them back; after the time limit the server had the same as the app. Not tested with real accounts.

@@ -78,6 +78,7 @@ Vem desligada. Teste só com uma conta sem nada importante.
 | [ ] | Importar o seu perfil do Thunderbird | A quantidade de mensagens bate, e o Thunderbird não muda |
 | [ ] | Abrir os detalhes de conversas suas e clicar nas pessoas | A assinatura é a da pessoa certa. O que o app não reconhece aparece como texto, e "Ver original" mostra só a assinatura |
 | [ ] | Abrir boletins e avisos de verdade, no computador e no celular | Aparecem como a empresa montou, cabem na largura, e um link pergunta antes de abrir o navegador. As mensagens de pessoas continuam como texto |
+| [ ] | Na lista, arrastar uma conversa para a esquerda e para a direita com o dedo, no celular; selecionar várias e excluir | Para a esquerda exclui, com Desfazer; para a direita marca como lida; rolar a lista continua funcionando. As excluídas estão na Lixeira do servidor |
 | [ ] | Responder a um convite de reunião real | Quem convidou recebe a resposta |
 | [ ] | Usar com o Narrador ou o NVDA, e com o TalkBack no celular | Dá para ler e responder uma conversa sem ver a tela |
 

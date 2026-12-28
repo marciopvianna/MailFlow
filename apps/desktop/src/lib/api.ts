@@ -240,6 +240,26 @@ export interface FolderChoice {
   id: number;
   label: string;
 }
+/** Limite de conversas numa ação em lote, igual ao do backend. */
+export const MAX_BULK = 5000;
+/** Todas as conversas da lista em uso, não só as já carregadas. */
+export const conversationIds = (view: ListView) => invoke<number[]>('conversation_ids', { query: { ...view, limit: 1 } });
+export interface QueuedMany {
+  batches: number[];
+  archived: number[];
+  accounts: string[];
+  done: number;
+  skipped: number;
+  error: string | null;
+  wait: number;
+}
+export const conversationsAction = (ids: number[], action: ConversationAction) =>
+  invoke<QueuedMany>('conversations_action', { ids, action });
+/** Devolve quantos lotes já tinham ido ao servidor. */
+export const conversationsActionUndo = (batches: number[], archived: number[]) =>
+  invoke<number>('conversations_action_undo', { batches, archived });
+export const conversationsUpdate = (ids: number[], patch: ConversationPatch) =>
+  invoke<void>('conversations_update', { ids, patch });
 /** Pastas do servidor para onde a conversa pode ir. */
 export const moveTargets = (id: number) => invoke<FolderChoice[]>('conversation_move_targets', { id });
 export const messageTrash = (id: number) => invoke<QueuedAction>('message_trash', { id });

@@ -49,3 +49,10 @@ Até aqui o MailFlow só lia o servidor (ADR 0010). O item 4.5 pede marcar como 
 - Estrela é `\Flagged`, pela mesma fila. Marcar põe a estrela na mensagem mais recente; tirar limpa a conversa toda. Estrela e lida não se cancelam entre si.
 - Mover para uma pasta: o usuário escolhe na lista das pastas da própria conta e tem 10 s para desfazer. No Gmail os outros marcadores ficam.
 - Evidência: GreenMail `star_and_move_to_a_server_folder`; unitário `gmail_move_keeps_other_labels_and_star_does_not_cancel_read`. **Não testado** no Gmail real.
+
+## Adendo (2026-12-28): várias conversas de uma vez
+- A mesma fila e os mesmos alvos exatos, um lote por conversa. Uma falha não impede as outras, e a contagem aparece.
+- Enquanto a seleção entra na fila, nada sai (`not_before` uma hora à frente). Os 10 segundos para desfazer começam com tudo pronto, e desfazer vale para a seleção inteira.
+- "Todas" usa os números da lista em uso, até 5.000, inclusive conversas ainda não carregadas na tela. Excluir mais de uma pergunta antes.
+- Cada comando IMAP leva no máximo 200 mensagens.
+- Evidência: teste com GreenMail (`bulk_actions_reach_every_selected_conversation_and_can_be_undone`) e o app de release no Windows com 1.500 conversas fictícias: marcar levou 2,3 s e excluir 3,3 s até a lista mudar; desfazer trouxe todas de volta; passado o prazo, o servidor tinha o mesmo que o app. Sem teste com contas reais.

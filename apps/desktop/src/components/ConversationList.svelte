@@ -1,17 +1,20 @@
 <script lang="ts">
-  import { type Key, known, marker, number, t } from '../lib/i18n.svelte';
+  import { count, type Key, known, marker, number, t } from '../lib/i18n.svelte';
   import { ANDROID } from '../lib/platform';
   import { folderTree, isInside } from '../lib/folders';
   import { tick, untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { ask } from '../lib/ask';
   import Icon from '../lib/Icon.svelte';
   import { fixedRange } from '../lib/virtual';
   import MessageMenu, { type MenuItem } from './MessageMenu.svelte';
   import { firstPerson, listTime, personInitials, personTint, timeHM, dayLabel } from '../lib/format';
   import { draftsChanged } from '../lib/drafts.svelte';
-  import { startDrag } from '../lib/drag.svelte';
+  import { startDrag, swipe } from '../lib/drag.svelte';
   import {
     ALL_CONVERSATIONS,
+    MAX_BULK,
+    conversationIds,
     conversationsList,
     draftDelete,
     draftsList,
@@ -20,6 +23,7 @@
     search,
     serverFolders,
     type Account,
+    type ConversationAction,
     type ConversationFilter,
     type ConversationSummary,
     type Density,
@@ -44,6 +48,10 @@
     ondraft,
     menuFor,
     onmove,
+    onswipe,
+    selecting = $bindable(false),
+    onbulk,
+    bulkMenu,
   }: {
     accounts: Account[];
     folders: Folder[];
@@ -60,6 +68,14 @@
     /** Ações de uma conversa (fixar, acompanhar, mover). */
     menuFor: (c: ConversationSummary) => MenuItem[];
     onmove: (c: ConversationSummary, folderId: number) => void;
+    /** Arrastar a linha para o lado: exclui ou marca como lida. */
+    onswipe?: (c: ConversationSummary, action: 'trash' | 'read') => Promise<void>;
+    /** Escolhendo várias conversas: tocar marca em vez de abrir. */
+    selecting?: boolean;
+    /** Falso: não foi feito, e a seleção continua. Ausente: sem seleção. */
+    onbulk?: (ids: number[], action: ConversationAction) => Promise<boolean>;
+    /** O resto das opções da seleção; `done` encerra a seleção. */
+    bulkMenu?: (ids: number[], done: () => void) => MenuItem[];
   } = $props();
 
   const ROW: Record<Density, number> = { compact: 58, normal: 68, comfortable: 78 };
@@ -88,7 +104,7 @@
   let scroller = $state<HTMLDivElement>();
   let scrollTop = $state(0);
   let viewport = $state(600);
-  let menu = $state.raw<{ kind: 'filter' | 'folder' | 'server'; anchor: HTMLElement } | null>(null);
+  let menu = $state.raw<{ kind: 'filter' | 'folder' | 'server' | 'bulk'; anchor: HTMLElement } | null>(null);
   let boxes = $state.raw<ServerFolder[]>([]);
   let counts = $state.raw<FilterCounts | null>(null);
   const mailbox = $derived(boxes.find((b) => b.id === mailboxId) ?? null);
@@ -129,6 +145,81 @@
       else items.splice(i, 1);
     } else if (stays && insert) void reload();
   }
+
+  const picked = new SvelteSet<number>();
+  /** Última conversa marcada: Shift+clique vai dela até a clicada. */
+  let anchorId: number | null = null;
+  let busy = $state(false);
+  /** "Todas" foi usado e nada mudou desde então. */
+  let all = $state(false);
+
+  function startSelecting(id?: number) {
+    picked.clear();
+    all = false;
+    anchorId = id ?? null;
+    if (id !== undefined) picked.add(id);
+    selecting = true;
+  }
+
+  function stopSelecting() {
+    selecting = false;
+  }
+  $effect(() => {
+    if (!selecting) untrack(() => (picked.clear(), (anchorId = null)));
+  });
+  $effect(() => {
+    if (compact || showDrafts || hits !== null) untrack(stopSelecting);
+  });
+  $effect(() => stopSelecting);
+
+  async function selectAll() {
+    if (!onbulk) return;
+    try {
+      const ids = await conversationIds(view);
+      if (!selecting) startSelecting();
+      picked.clear();
+      for (const id of ids) picked.add(id);
+      all = ids.length > 0;
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  function toggle(id: number, range: boolean) {
+    all = false;
+    const [a, b] = [items.findIndex((c) => c.id === anchorId), items.findIndex((c) => c.id === id)];
+    if (range && a >= 0 && b >= 0) for (const c of items.slice(Math.min(a, b), Math.max(a, b) + 1)) picked.add(c.id);
+    else if (!picked.delete(id)) picked.add(id);
+    anchorId = id;
+  }
+
+  function clickRow(c: ConversationSummary, e: MouseEvent) {
+    const many = e.ctrlKey || e.metaKey || e.shiftKey;
+    if (!selecting && !(many && onbulk && !compact)) return onopen(c.id);
+    if (!selecting) {
+      // Shift parte da conversa aberta; Ctrl começa pela clicada.
+      startSelecting();
+      if (e.shiftKey) anchorId = selectedId;
+    }
+    toggle(c.id, e.shiftKey);
+  }
+
+  async function bulk(action: ConversationAction) {
+    if (busy || !picked.size || !onbulk) return;
+    busy = true;
+    try {
+      if (await onbulk([...picked], action)) stopSelecting();
+    } finally {
+      busy = false;
+    }
+  }
+
+  function openBulkMenu(anchor: HTMLElement) {
+    menu = menu ? null : { kind: 'bulk', anchor };
+  }
+
+  const rowItems = (c: ConversationSummary): MenuItem[] =>
+    onbulk && !compact ? [{ label: t('Selecionar'), run: () => startSelecting(c.id) }, ...menuFor(c)] : menuFor(c);
 
   function openRowMenu(c: ConversationSummary, anchor: HTMLElement, at: { x: number; y: number } | null) {
     rowMenu = { c, anchor, at };
@@ -184,6 +275,40 @@
     return loadMore();
   }
 
+  /** Busca de novo o que está à vista, sem sair do lugar na lista. */
+  export async function refresh(): Promise<void> {
+    if (hits !== null && pending > 0) runSearch();
+    const gen = ++generation;
+    const want = Math.ceil((scrollTop + viewport) / rowH) + PAGE;
+    let list: ConversationSummary[] = [];
+    let next: string | null = null;
+    loading = true;
+    try {
+      do {
+        const page = await conversationsList({ cursor: next, filter, folder_id: folderId, account_id: accountId, mailbox_id: mailboxId, limit: PAGE });
+        if (gen !== generation) return;
+        list = list.concat(page.items);
+        next = page.next_cursor;
+      } while (next !== null && list.length < want);
+      items = list;
+      cursor = next;
+      done = next === null;
+      error = null;
+    } catch (e) {
+      if (gen === generation) error = errorMessage(e);
+    } finally {
+      if (gen === generation) loading = false;
+    }
+  }
+
+  const swipeFor = (c: ConversationSummary) =>
+    onswipe && !compact && !selecting
+      ? {
+          can: (side: 'left' | 'right') => (side === 'left' ? place() !== 'trash' : c.unread > 0),
+          run: (side: 'left' | 'right') => onswipe(c, side === 'left' ? 'trash' : 'read'),
+        }
+      : undefined;
+
   // Recarrega quando filtro, pasta ou conta mudam.
   $effect(() => {
     void filter;
@@ -191,6 +316,7 @@
     void accountId;
     void mailboxId;
     untrack(() => {
+      stopSelecting();
       showDrafts = false;
       reload();
       // A busca vale para a conta e a pasta escolhidas.
@@ -252,7 +378,8 @@
 
   const num = (n: number) => (n > 0 ? number(n) : undefined);
 
-  function menuItems(kind: 'filter' | 'folder' | 'server', anchor: HTMLElement): MenuItem[] {
+  function menuItems(kind: 'filter' | 'folder' | 'server' | 'bulk', anchor: HTMLElement): MenuItem[] {
+    if (kind === 'bulk') return bulkMenu?.([...picked], stopSelecting) ?? [];
     if (kind === 'folder')
       return [
         { label: t('Todas as conversas'), checked: !showDrafts && !scoped, run: () => choose({ folder_id: null, mailbox_id: null }) },
@@ -297,6 +424,17 @@
   }
 
   function onkey(e: KeyboardEvent) {
+    if (onbulk && !compact && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      return void selectAll();
+    }
+    if (selecting) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        stopSelecting();
+      } else if (e.key === 'Delete' && place() !== 'trash') void bulk('trash');
+      return;
+    }
     if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
       const c = items.find((x) => x.id === selectedId);
       const row = scroller?.querySelector<HTMLElement>('.cv.on');
@@ -404,6 +542,26 @@
       <button class="ib" class:on={narrowed} title={narrowed ? t('{title}: filtro ou busca em uso. Expandir a lista', { title }) : t('Buscar e filtrar (expande a lista)')}
         aria-label={t('Expandir a lista para buscar e filtrar')} onclick={expand}><Icon name="search" size={18} /></button>
     </div>
+  {:else if selecting}
+  <div class="lh sel" aria-busy={busy}>
+    <div class="lt">
+      {#if !ANDROID}<button class="ib" title={t('Cancelar seleção')} aria-label={t('Cancelar seleção')} onclick={stopSelecting}><Icon name="x" size={19} /></button>{/if}
+      <h1 role="status">{picked.size ? count(picked.size, '1 selecionada', '{n} selecionadas') : t('Selecione')}</h1>
+      <button class="lnk" disabled={busy} title={all ? undefined : t('Todas as conversas desta lista')} onclick={() => (all ? startSelecting() : void selectAll())}>{all ? t('Nenhuma') : t('Todas')}</button>
+    </div>
+    <div class="sa" role="toolbar" aria-label={t('Ações da seleção')}>
+      {#if place() !== 'trash'}<button disabled={busy || !picked.size} title={t('Vai para a Lixeira do servidor')} onclick={() => bulk('trash')}><Icon name="trash" />{t('Excluir')}</button>{/if}
+      <button disabled={busy || !picked.size} title={t('Marcar como lida')} onclick={() => bulk('read')}><Icon name="mail" />{t('Lida')}</button>
+      <button disabled={busy || !picked.size} title={t('Marcar como não lida')} onclick={() => bulk('unread')}><Icon name="unread" />{t('Não lida')}</button>
+      {#if ['trash', 'junk', 'archived'].includes(place() ?? '')}
+        <button disabled={busy || !picked.size} title={t('Voltar para a lista')} onclick={() => bulk('restore')}><Icon name="reply" />{t('Devolver')}</button>
+      {:else}
+        <button disabled={busy || !picked.size} title={t('Tira da lista e da Caixa de entrada do servidor')} onclick={() => bulk('archive')}><Icon name="archive" />{t('Arquivar')}</button>
+      {/if}
+      <button disabled={busy || !picked.size} aria-haspopup="menu" aria-expanded={menu?.kind === 'bulk'} onclick={(e) => openBulkMenu(e.currentTarget)}><Icon name="more" />{t('Mais')}</button>
+    </div>
+    {#if picked.size === MAX_BULK}<p class="note">{t('O máximo por vez é {n}, a partir das mais recentes.', { n: number(MAX_BULK) })}</p>{/if}
+  </div>
   {:else}
   <div class="lh">
     <div class="lt">
@@ -419,6 +577,9 @@
           <option value="">{t('Todas as contas')}</option>
           {#each accounts as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
         </select>
+      {/if}
+      {#if onbulk && items.length > 0 && hits === null && !showDrafts}
+        <button class="ib" title={t('Selecionar conversas')} aria-label={t('Selecionar conversas')} onclick={() => startSelecting()}><Icon name="select" size={19} /></button>
       {/if}
     </div>
     <div class="search">
@@ -487,28 +648,39 @@
       bind:clientHeight={viewport}
       {onscroll}
       onkeydown={onkey}
-      {...items.length ? { role: 'listbox', tabindex: 0 } : { role: 'group' }}
+      {...items.length ? { role: 'listbox', tabindex: 0, 'aria-multiselectable': selecting } : { role: 'group' }}
       aria-label={t('Conversas')}
     >
       <div class="spacer-box" style:height="{items.length * rowH + (done ? 0 : 40)}px">
         {#each visible as c, i (c.id)}
           {@const who = firstPerson(marker(c.participants))}
           {@const [bg, fg] = personTint(who)}
+          {@const moved = swipe.id === c.id}
+          {#if moved && swipe.dx !== 0}
+            {@const del = swipe.dx < 0}
+            <div class="swp" class:del class:armed={swipe.armed} aria-hidden="true" style:height="{rowH}px" style:transform="translateY({(range.start + i) * rowH}px)">
+              <span><Icon name={del ? 'trash' : 'check'} size={19} />{del ? (place() === 'trash' ? t('Já está na Lixeira') : t('Excluir')) : c.unread > 0 ? t('Marcar como lida') : t('Já está lida')}</span>
+            </div>
+          {/if}
           <button
             class="cv"
-            class:on={c.id === selectedId}
+            class:moved
+            class:held={moved && swipe.held}
+            style:translate={moved ? `${swipe.dx}px 0` : null}
+            class:on={selecting ? picked.has(c.id) : c.id === selectedId}
             class:un={c.unread > 0}
             role="option"
-            aria-selected={c.id === selectedId}
+            aria-selected={selecting ? picked.has(c.id) : c.id === selectedId}
             tabindex="-1"
             style:height="{rowH}px"
             style:transform="translateY({(range.start + i) * rowH}px)"
-            onclick={() => onopen(c.id)}
-            onpointerdown={(e) => startDrag(c, e, (f) => onmove(c, f))}
-            oncontextmenu={(e) => { e.preventDefault(); openRowMenu(c, e.currentTarget, { x: e.clientX, y: e.clientY }); }}
+            onclick={(e) => clickRow(c, e)}
+            onpointerdown={(e) => selecting || startDrag(c, e, (f) => onmove(c, f), swipeFor(c))}
+            oncontextmenu={(e) => { e.preventDefault(); if (swipe.id === null && !selecting) openRowMenu(c, e.currentTarget, { x: e.clientX, y: e.clientY }); }}
             title={compact ? `${marker(c.title)}\n${c.last_preview}` : accounts.length > 1 ? acctById.get(c.account_id)?.address : undefined}
           >
-            <span class="av" style:background={bg} style:color={fg}>{personInitials(who)}</span>
+            {#if selecting}<span class="av pk" class:on={picked.has(c.id)}>{#if picked.has(c.id)}<Icon name="check" size={20} />{/if}</span>
+            {:else}<span class="av" style:background={bg} style:color={fg}>{personInitials(who)}</span>{/if}
             <b>{marker(c.title)}</b>
             <time>{listTime(c.last_at)}</time>
             <span class="pv">{c.last_preview}</span>
@@ -533,12 +705,12 @@
   {/if}
   {#if menu}
     {#key menu}
-      <MessageMenu anchor={menu.anchor} items={menuItems(menu.kind, menu.anchor)} width={260} alignEnd={menu.kind !== 'folder'} label={menu.kind === 'filter' ? t('Filtros') : t('Pastas')} onclose={() => (menu = null)} />
+      <MessageMenu anchor={menu.anchor} items={menuItems(menu.kind, menu.anchor)} width={260} alignEnd={menu.kind !== 'folder'} label={menu.kind === 'filter' ? t('Filtros') : menu.kind === 'bulk' ? t('Ações da seleção') : t('Pastas')} onclose={() => (menu = null)} />
     {/key}
   {/if}
   {#if rowMenu}
     {#key rowMenu}
-      <MessageMenu anchor={rowMenu.anchor} at={rowMenu.at} items={menuFor(rowMenu.c)} label={t('Opções da conversa')} onclose={() => (rowMenu = null)} />
+      <MessageMenu anchor={rowMenu.anchor} at={rowMenu.at} items={rowItems(rowMenu.c)} label={t('Opções da conversa')} onclose={() => (rowMenu = null)} />
     {/key}
   {/if}
 </section>

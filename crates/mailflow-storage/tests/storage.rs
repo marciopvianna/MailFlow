@@ -464,6 +464,33 @@ fn conversation_actions_are_local_and_undoable() {
     assert!(s.conversation_update(1, &into(imap)).is_err());
     assert!(s.conversation_update(1, &into(9_999)).is_err());
     assert!(s.conversation_update(9_999_999, &into(target)).is_err());
+
+    // Em lote: a que sumiu é pulada; pasta inválida não muda nenhuma.
+    assert!(s.conversations_update(&[2, 3], &into(imap)).is_err());
+    let kept = [2, 3].map(|i| s.conversation_get(i).unwrap().folder_id);
+    s.conversations_update(&[2, 9_999_999, 3], &into(target))
+        .unwrap();
+    let q = |filter, folder_id| ConversationQuery {
+        filter,
+        folder_id,
+        limit: 1,
+        ..Default::default()
+    };
+    let ids = s
+        .conversation_ids(&q(ConversationFilter::All, Some(target)))
+        .unwrap();
+    assert_eq!(
+        ids,
+        all_conversations(&s, ConversationFilter::All, Some(target), 50)
+    );
+    assert!(ids.contains(&2) && ids.contains(&3));
+    for (i, folder_id) in [2, 3].into_iter().zip(kept) {
+        let p = ConversationPatch {
+            folder_id: Some(folder_id.filter(|f| *f != imap)),
+            ..Default::default()
+        };
+        s.conversations_update(&[i], &p).unwrap();
+    }
     assert_eq!(s.conversation_get(1).unwrap().folder_id, None);
 }
 

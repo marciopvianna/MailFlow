@@ -421,6 +421,19 @@ impl Store {
         Ok((n as u32, account))
     }
 
+    /// Conta de novo o prazo de desfazer de um lote que acabou de ser montado.
+    pub fn actions_release(&self, batches: &[i64], not_before: i64) -> Result<(), CoreError> {
+        let tx = self.conn.unchecked_transaction().map_err(db_err)?;
+        for b in batches {
+            tx.execute(
+                "UPDATE server_actions SET not_before = ?2 WHERE batch = ?1 AND state = 'pending'",
+                params![b, not_before],
+            )
+            .map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)
+    }
+
     pub fn actions_due(&self, account_id: &str, at: i64) -> Result<bool, CoreError> {
         self.conn
             .query_row(

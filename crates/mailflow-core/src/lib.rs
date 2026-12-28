@@ -13,6 +13,8 @@ pub use lang::Lang;
 
 /// Maior página aceita em listagens (conversas, mensagens).
 pub const MAX_PAGE: u32 = 100;
+/// Conversas numa ação em lote ("Selecionar todas").
+pub const MAX_BULK: usize = 5000;
 /// Maior página aceita na busca.
 pub const MAX_SEARCH_PAGE: u32 = 50;
 /// Tamanho máximo do texto de busca, em caracteres.

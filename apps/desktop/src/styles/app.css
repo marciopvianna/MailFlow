@@ -178,7 +178,35 @@ svg { flex: none; }
   display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 1px 11px; align-items: center;
   padding: 0 14px; border: 0; border-bottom: 1px solid var(--mf-line); background: none; text-align: left; width: 100%;
 }
+.cv { touch-action: pan-y; }
 .cv:hover { background: var(--mf-hover); }
+/* selecionar várias */
+.lh.sel { gap: 6px; padding: 10px 8px 6px; }
+.lh.sel .lt { padding-right: 6px; }
+.lh.sel h1 { flex: 1; font-size: 18px; font-variant-numeric: tabular-nums; }
+.lh.sel .note { margin: 0 6px; font-size: 12.5px; color: var(--mf-ink-2); }
+.lt h1 ~ .ib { margin-left: auto; }
+.sa { display: flex; }
+.sa button {
+  flex: 1 1 0; min-width: 0; min-height: 46px; display: grid; justify-items: center; align-content: center; gap: 2px;
+  border: 0; border-radius: 8px; padding: 2px; background: none; color: var(--mf-ink); font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.sa button:hover:enabled, .sa button[aria-expanded="true"] { background: var(--mf-hover); }
+.sa button:disabled, .lh.sel .lnk:disabled { opacity: .45; }
+.av.pk { background: none !important; border: 2px solid var(--mf-ink-2); width: 24px; height: 24px; border-radius: 7px; margin: 0 7px; color: transparent; }
+.av.pk.on { background: var(--mf-ink) !important; border-color: var(--mf-ink); color: var(--mf-paper) !important; }
+/* arrastar para o lado: a linha desliza e mostra a ação embaixo */
+.cv.moved { background: var(--mf-paper); user-select: none; }
+.cv.held { cursor: grabbing; }
+@media (prefers-reduced-motion: no-preference) { .cv { transition: translate .18s var(--mf-ease); } .cv.held { transition: none; } }
+.swp {
+  position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; padding: 0 18px;
+  background: var(--mf-desk); color: var(--mf-ink-2); font-size: 14px; font-weight: 700;
+}
+.swp.del { justify-content: flex-end; }
+.swp span { display: flex; align-items: center; gap: 8px; }
+.swp.armed { background: var(--mf-sent); color: #fff; }
+.swp.del.armed { background: var(--mf-danger); color: var(--mf-paper); }
 .cv.on { background: var(--mf-selected); }
 /* Nas cores sóbrias os quadros usam uma só tinta; !important vence a tinta por pessoa, que é inline. */
 :root:is([data-palette="graphite"], [data-palette="pine"]) .av { background: var(--mf-avatar) !important; color: var(--mf-ink) !important; }

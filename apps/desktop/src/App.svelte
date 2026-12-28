@@ -27,6 +27,9 @@
     benchMode,
     conversationGet,
     conversationUpdate,
+    conversationsAction,
+    conversationsActionUndo,
+    conversationsUpdate,
     draftGet,
     datasetEnsure,
     errorMessage,
@@ -209,7 +212,7 @@
       else if (conversation?.id === c.id) Object.assign(conversation, await conversationGet(c.id));
       const undo = action === 'archive' || action === 'trash' || action === 'move';
       notify(t(ACTION_NOTICE[action]), undo ? () => void undoServerAction(q.batch, action === 'archive' ? c.id : null) : undefined);
-      await Promise.all([refreshPending(), listRef?.reload()]);
+      await Promise.all([refreshPending(), listRef?.refresh()]);
     } catch (e) {
       notify(errorMessage(e));
     }
@@ -250,7 +253,85 @@
       notify(errorMessage(e));
       return;
     }
-    if (batch === null) await Promise.all([refreshPending(), listRef?.reload()]);
+    if (batch === null) await Promise.all([refreshPending(), listRef?.refresh()]);
+  }
+
+  const BULK_NOTICE: Record<Exclude<ConversationAction, 'move'>, Key> = {
+    read: '{n} conversas marcadas como lidas.',
+    unread: '{n} conversas marcadas como não lidas.',
+    archive: '{n} conversas arquivadas.',
+    trash: '{n} conversas excluídas: vão para a Lixeira do servidor.',
+    restore: '{n} conversas vão voltar para a lista.',
+    star: '{n} conversas marcadas com estrela.',
+    unstar: 'Estrela retirada de {n} conversas.',
+  };
+
+  /** A mesma ação nas conversas selecionadas. Falso: nada foi feito. */
+  async function bulkAction(ids: number[], action: ConversationAction): Promise<boolean> {
+    if (action === 'move') return false;
+    if (action === 'trash' && ids.length > 1 && !(await ask(`${count(ids.length, 'Excluir {n} conversas?', 'Excluir {n} conversas?')}\n\n${t('Elas vão para a Lixeira do servidor.')}`, 'Excluir', true))) return false;
+    try {
+      const q = await conversationsAction(ids, action);
+      const flag = action === 'read' || action === 'unread' || action === 'star' || action === 'unstar';
+      if (q.done === 0) {
+        notify(flag || !q.error ? t('Nada para mudar nas conversas selecionadas.') : known(q.error));
+        return false;
+      }
+      if (conversation && ids.includes(conversation.id)) {
+        if (action === 'trash' || action === 'archive') conversation = null;
+        else Object.assign(conversation, await conversationGet(conversation.id));
+      }
+      const text = count(q.done, ACTION_NOTICE[action], BULK_NOTICE[action]);
+      const left = !flag && q.skipped > 0 ? ` ${count(q.skipped, '1 não mudou: {why}', '{n} não mudaram: {why}', { why: known(q.error ?? '') })}` : '';
+      notify(text + left, action === 'archive' || action === 'trash' ? () => void undoBulk(q.batches, q.archived) : undefined);
+      await Promise.all([refreshPending(), listRef?.refresh()]);
+      return true;
+    } catch (e) {
+      notify(errorMessage(e));
+      return false;
+    }
+  }
+
+  async function undoBulk(batches: number[], archived: number[]) {
+    try {
+      notify((await conversationsActionUndo(batches, archived)) === 0 ? t('Desfeito.') : t('Já foi ao servidor. Para trazer de volta, abra a pasta em "Pastas do servidor".'));
+      await Promise.all([refreshPending(), listRef?.refresh()]);
+    } catch (e) {
+      notify(errorMessage(e));
+    }
+  }
+
+  async function bulkUpdate(ids: number[], patch: ConversationPatch, text: string, done: () => void) {
+    try {
+      await conversationsUpdate(ids, patch);
+      done();
+      if (conversation && ids.includes(conversation.id)) Object.assign(conversation, await conversationGet(conversation.id));
+      notify(text);
+      await Promise.all([refreshFolders(), listRef?.refresh()]);
+    } catch (e) {
+      notify(errorMessage(e));
+    }
+  }
+
+  function bulkMenu(ids: number[], done: () => void): MenuItem[] {
+    const server = async (a: ConversationAction) => {
+      if (await bulkAction(ids, a)) done();
+    };
+    const here = (patch: ConversationPatch, text: string) => void bulkUpdate(ids, patch, text, done);
+    return [
+      { label: t('Marcar com estrela'), title: t('A estrela aparece também nos outros programas'), run: () => void server('star') },
+      { label: t('Tirar estrela'), run: () => void server('unstar') },
+      { group: '', label: t('Fixar'), run: () => here({ pinned: true }, count(ids.length, 'Conversa fixada.', '{n} conversas fixadas.')) },
+      { label: t('Desafixar'), run: () => here({ pinned: false }, count(ids.length, 'Conversa desafixada.', '{n} conversas desafixadas.')) },
+      { label: t('Acompanhar'), run: () => here({ follow_up: true }, count(ids.length, 'Você está acompanhando esta conversa.', 'Você está acompanhando {n} conversas.')) },
+      { label: t('Parar de acompanhar'), run: () => here({ follow_up: false }, t('Você parou de acompanhar.')) },
+      ...folderTree(folders).filter((n) => n.folder.kind === 'local').map(({ folder: f, path }, i): MenuItem => ({
+        group: i === 0 ? t('Mover para') : undefined,
+        label: path,
+        run: () => here({ folder_id: f.id }, count(ids.length, 'Movida para {name}.', '{n} conversas movidas para {name}.', { name: f.name })),
+      })),
+      { label: t('Tirar da pasta'), run: () => here({ folder_id: null }, count(ids.length, 'Tirada da pasta.', '{n} conversas tiradas da pasta.')) },
+    ];
   }
 
   function moveConversation(c: ConversationSummary, id: number | null) {
@@ -330,6 +411,7 @@
   }
 
   let listRef = $state<ConversationList>();
+  let selecting = $state(false);
   let timelineRef = $state<Timeline>();
 
   const folder = $derived(folders.find((f) => f.id === conversation?.folder_id));
@@ -439,7 +521,7 @@
   const detail = $derived(
     (view === 'conv' && (!!writing || !!conversation)) || (view === 'agenda' && !!conversation) || (view === 'contacts' && contactOpen) || (view === 'settings' && settingsOpen),
   );
-  const layer = $derived(ANDROID && (drawer || detail));
+  const layer = $derived(ANDROID && (drawer || detail || selecting));
   let pushed = false;
   function track() {
     if (layer === pushed) return;
@@ -455,6 +537,7 @@
     if (!pushed) return;
     pushed = false;
     if (drawer) drawer = false;
+    else if (selecting && !detail) selecting = false;
     else {
       await flushDrafts().catch(() => {});
       if (view === 'contacts') contactsRef?.close();
@@ -528,7 +611,7 @@
       }
       inviteVersion++;
       await refreshPending();
-      await listRef?.reload();
+      await listRef?.refresh();
     } catch (e) {
       console.error(errorMessage(e));
     }
@@ -667,6 +750,10 @@
           ondraft={openDraft}
           menuFor={conversationMenu}
           onmove={moveConversation}
+          onswipe={dataset?.synthetic ? undefined : serverAction}
+          bind:selecting
+          onbulk={dataset?.synthetic ? undefined : bulkAction}
+          {bulkMenu}
         />
       {:else if view === 'contacts'}
         <Contacts
@@ -741,9 +828,9 @@
       </main>
       {#if ANDROID}
         {#if drawer}<button class="scrim" aria-label={t('Fechar menu')} onclick={() => (drawer = false)}></button>{/if}
-        <button class="ib mbk" aria-label={detail ? t('Voltar') : t('Menu')} onclick={() => (detail ? history.back() : (drawer = true))}>
-          <Icon name={detail ? 'back' : 'menu'} size={22} />
-          {#if !detail && (unread > 0 || pendingInvites > 0)}<i class="dot"></i>{/if}
+        <button class="ib mbk" aria-label={detail ? t('Voltar') : selecting ? t('Cancelar seleção') : t('Menu')} onclick={() => (detail || selecting ? history.back() : (drawer = true))}>
+          <Icon name={detail ? 'back' : selecting ? 'x' : 'menu'} size={22} />
+          {#if !detail && !selecting && (unread > 0 || pendingInvites > 0)}<i class="dot"></i>{/if}
         </button>
       {:else}
         <WindowControls />
