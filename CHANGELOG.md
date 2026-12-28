@@ -6,7 +6,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 The notes for each version are in [docs/releases](docs/releases/).
 
-## Unreleased
+## 0.7.0 (2026-12-28)
 
 - Drag a conversation in the list: left deletes it, right marks it as read.
 - Select several conversations, or all in the list, to delete, archive, mark as read or unread, star, pin, follow or move to a folder. Deleting and archiving can be undone.

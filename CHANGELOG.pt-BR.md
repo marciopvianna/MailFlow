@@ -6,7 +6,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 As notas de cada versão estão em [docs/releases](docs/pt-BR/releases/).
 
-## Ainda não publicado
+## 0.7.0 (2026-12-28)
 
 - Arrastar uma conversa na lista: para a esquerda exclui, para a direita marca como lida.
 - Selecionar várias conversas, ou todas da lista, para excluir, arquivar, marcar como lida ou não lida, pôr estrela, fixar, acompanhar ou mover para uma pasta. Excluir e arquivar podem ser desfeitos.
